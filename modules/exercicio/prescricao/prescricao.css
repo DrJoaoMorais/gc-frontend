@@ -2097,3 +2097,32 @@ details.gcwo-gym-catalog:not([open])>:not(summary),details.gcwo-exercicio-expand
 .gcwo-care-cardio-panel .gcwo-session-details summary { padding:7px 10px; }
 .gcwo-care-cardio-panel .gcwo-review-strip { padding:6px 10px; }
 .gcwo-care-cardio-panel .gcwo-panel-footer { padding:8px 12px; }
+
+.gcwo-coifa-comparacao {
+  width: min(660px, calc(100vw - 32px));
+  max-height: 85vh;
+  overflow: auto;
+  border: 1px solid #d6e0ea;
+  border-radius: 12px;
+  padding: 20px;
+}
+.gcwo-coifa-comparacao::backdrop { background: rgb(16 43 73 / 48%); }
+.gcwo-coifa-comparacao form { float: right; }
+.gcwo-coifa-comparacao label { display: inline-flex; gap: 8px; align-items: center; margin: 0 12px 10px 0; }
+.gcwo-coifa-comparacao select { font: inherit; max-width: 100%; }
+.gcwo-coifa-comparacao table { width: 100%; border-collapse: collapse; }
+.gcwo-coifa-comparacao th, .gcwo-coifa-comparacao td {
+  border-bottom: 1px solid #e1e8ef;
+  padding: 8px;
+  text-align: left;
+}
+
+.gcwo-pat-layout.gcwo-coifa-layout { display: block; }
+.gcwo-coifa-columns { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.gcwo-coifa-actions, .gcwo-coifa-seguimento { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-block: 12px; }
+.gcwo-coifa-seguimento p { flex-basis: 100%; margin: 0; }
+.gcwo-coifa-actions [aria-pressed=true] { border-color: #487db6; background: #e2eefc; }
+.gcwo-coifa-columns details { border-top: 1px solid #d6e0ea; padding: 8px 0; }
+.gcwo-coifa-columns summary { cursor: pointer; font-weight: 650; }
+#gcwoCoifaInstrucao { width: 100%; font: inherit; }
+@media (max-width: 760px) { .gcwo-coifa-columns { grid-template-columns: 1fr; } }
