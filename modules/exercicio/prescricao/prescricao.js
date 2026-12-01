@@ -769,7 +769,8 @@ export async function initCarePrescription({ patientId, clinicId, portalLinkId, 
     hasUnsavedChanges() { return haSessoesPorGravar() || !!_criarTreino?.dirty || !!_panelDraft || !!_pendingSlot; },
     open(mode) {
       if (_embeddedCare.saving) return;
-      if (mode === 'pathology' && !step2EmEdicao()) abrirPatologia();
+      if (mode === 'coifa' && !step2EmEdicao()) abrirPatologia({ abrirCoifa: true });
+      else if (mode === 'pathology' && !step2EmEdicao()) abrirPatologia();
       else if (mode === 'previous' && !step2EmEdicao()) openHistoryModal();
       else if (mode === 'catalog' && !step2EmEdicao()) initCatalogo({ onVoltar: voltarDaCatalogo });
       else if (mode === 'blank' && !_patologia && !step2EmEdicao() && !_criarTreino) abrirCriarTreino();
@@ -1487,7 +1488,7 @@ function patientPickerHtml() {
     </div>`;
 }
 
-function wirePatientPicker({ focus = false } = {}) {
+function wirePatientPicker({ focus = false, onChoose = null } = {}) {
   const input = document.getElementById('gcwoPatientQuery');
   const resHost = document.getElementById('gcwoPatientResults');
   if (focus) input.focus();
@@ -1550,6 +1551,7 @@ function wirePatientPicker({ focus = false } = {}) {
         const p = results.find(r => r.id === pid);
         if (!p) return;
         const selectedClinicId = p.active_clinic_id || _state.clinicId;
+        if (onChoose) { onChoose(p, selectedClinicId); return; }
         if (_step1Destination === 'acompanhamento') {
           if (!selectedClinicId) {
             alert('Este doente não tem uma clínica ativa identificada.');
@@ -4329,7 +4331,7 @@ function filteredCatalogForPanel() {
   if (_panelCatalogFavoritos || _panelCatalogFiltro === 'favoritos') list = list.filter(e => e.is_favorite);
   if (!['todos','favoritos'].includes(_panelCatalogFiltro)) list = list.filter(e => Array.isArray(e.categoria) && e.categoria.includes(_panelCatalogFiltro));
   list = list.filter(e => pertenceFinalidade(e, _panelFinalidade) && exercicioBateFiltroEquipamento(organizarExercicio(e), _panelEquipFiltro));
-  if (busca) list = list.filter(e => (e.name || '').toLowerCase().includes(busca));
+  if (busca) list = list.filter(e => busca.split(/\s+/).every(termo => normalizarPesquisaPatologia(e.name).includes(termo)));
   return list;
 }
 
@@ -6944,11 +6946,16 @@ function semanasPosCirurgiaPatologia() {
   return Math.floor((diasEntreInclusivo(_patologia.dataCirurgia, hoje) - 1) / 7);
 }
 
-function abrirPatologia({ biblioteca = false } = {}) {
+async function abrirPatologia({ biblioteca = false, abrirCoifa = false } = {}) {
   _patologia = freshPatologia();
   _patologia.biblioteca = biblioteca;
+  const alvo = _patologia;
   renderPatologia();
-  carregarProtocolosCatalogo();
+  await carregarProtocolosCatalogo();
+  if (abrirCoifa && _patologia === alvo) {
+    const protocolo = alvo.protocolos.find(eProtocoloCoifa);
+    if (protocolo) await carregarFasesPatologia(protocolo.id);
+  }
 }
 
 async function carregarProtocolosCatalogo() {
@@ -7080,22 +7087,25 @@ async function carregarExerciciosFasePatologia(faseId) {
   renderPatologiaBody();
 }
 
+function definirSelecaoExercicioPatologia(exId) {
+  const row = _patologia.exercicios.find(r => r.exercise_id === exId);
+  _patologia.selecionados.set(exId, row
+    ? { origem: 'protocolo', context: row.context, is_optional: row.is_optional, prescription_defaults: row.prescription_defaults || {}, clinical_note: row.clinical_note }
+    : { origem: 'catalogo', context: null, is_optional: false, prescription_defaults: coifaEmSeguimento() ? {} : doseInicialGenerica(_state.exercisesCatalog.find(e => e.id === exId) || {}), clinical_note: null });
+}
+
 function alternarSelecaoExercicioPatologia(exId) {
-  if (_patologia.selecionados.has(exId)) {
-    _patologia.selecionados.delete(exId);
-  } else {
-    const row = _patologia.exercicios.find(r => r.exercise_id === exId);
-    _patologia.selecionados.set(exId, row
-      ? { origem: 'protocolo', context: row.context, is_optional: row.is_optional, prescription_defaults: row.prescription_defaults || {}, clinical_note: row.clinical_note }
-      : { origem: 'catalogo', context: null, is_optional: false, prescription_defaults: doseInicialGenerica(_state.exercisesCatalog.find(e => e.id === exId) || {}), clinical_note: null });
-  }
+  if (_patologia.selecionados.has(exId)) _patologia.selecionados.delete(exId);
+  else definirSelecaoExercicioPatologia(exId);
   renderPatologiaBody();
 }
 
 function adicionarExercicioCatalogoPatologia(exId) {
-  if (_patologia.selecionados.has(exId)) return; // já está seleccionado (era sugestão do protocolo, p.ex.)
-  _patologia.selecionados.set(exId, { origem: 'catalogo', context: null, is_optional: false, prescription_defaults: doseInicialGenerica(_state.exercisesCatalog.find(e => e.id === exId) || {}), clinical_note: null });
-  if (!_patologia.adicionadosCatalogo.includes(exId)) _patologia.adicionadosCatalogo.push(exId);
+  if (_patologia.selecionados.has(exId)) return;
+  definirSelecaoExercicioPatologia(exId);
+  if (!_patologia.exercicios.some(row => row.exercise_id === exId) && !_patologia.adicionadosCatalogo.includes(exId)) {
+    _patologia.adicionadosCatalogo.push(exId);
+  }
   renderPatologiaBody();
 }
 function removerAdicionadoPatologia(exId) {
@@ -7693,10 +7703,14 @@ async function recuperarRevisaoCoifa(alvo = _patologia) {
   if (_patologia !== alvo || alvo.protocoloId !== protocoloId) return;
   await carregarExerciciosFasePatologia(fase.id);
   if (_patologia !== alvo || alvo.faseId !== fase.id || revisaoAtualCoifa(alvo)?.id !== anterior?.id) return;
-  for (const id of dados.exercises || []) {
-    if (alvo.exercicios.some(row => row.exercise_id === id) &&
-        _state.exercisesCatalog.some(ex => ex.id === id) && !alvo.selecionados.has(id)) alternarSelecaoExercicioPatologia(id);
+  if (!Array.isArray(dados.exercises)) return;
+  alvo.selecionados.clear();
+  for (const id of dados.exercises) {
+    if (!_state.exercisesCatalog.some(ex => ex.id === id) || alvo.selecionados.has(id)) continue;
+    definirSelecaoExercicioPatologia(id);
+    if (!alvo.exercicios.some(row => row.exercise_id === id)) alvo.adicionadosCatalogo.push(id);
   }
+  renderPatologiaBody();
 }
 
 function dadosRevisaoCoifa(fase) {
@@ -7858,6 +7872,33 @@ async function abrirHistoricoPlanoCoifa() {
   }
 }
 
+function escolherDoenteParaCoifa() {
+  const host = document.getElementById('gcwoPatLayout');
+  const dialog = document.createElement('dialog');
+  dialog.className = 'gcwo-coifa-comparacao';
+  dialog.setAttribute('aria-label', 'Escolher doente para o plano da coifa');
+  dialog.innerHTML = `<form method="dialog"><button class="gcBtnGhost">Fechar</button></form>
+    <h3>Escolher doente</h3>${patientPickerHtml()}`;
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  host.append(dialog);
+  dialog.showModal();
+  wirePatientPicker({ focus: true, onChoose: (doente, clinicId) => {
+    if (!clinicId) { window.alert('Este doente não tem uma clínica ativa identificada.'); return; }
+    dialog.close();
+    openPatientCare(doente.id, clinicId, 'coifa');
+  } });
+}
+
+function selecionarSugestoesCoifa() {
+  if (!coifaEmSeguimento() || _patologia.loading) return;
+  for (const row of _patologia.exercicios) {
+    if (_patologia.selecionados.has(row.exercise_id) || regrasExercicioCoifa(row.exercise_id).length ||
+        !_state.exercisesCatalog.some(ex => ex.id === row.exercise_id)) continue;
+    definirSelecaoExercicioPatologia(row.exercise_id);
+  }
+  renderPatologiaBody();
+}
+
 function renderFaseCoifa() {
   const alvo = _patologia;
   const fase = alvo.fases.find(f => f.id === alvo.faseId);
@@ -7883,11 +7924,16 @@ function renderFaseCoifa() {
       ${renderModificadoresCirurgicosPatologia({ consulta: alvo.biblioteca })}
       <div class="gcwo-coifa-columns">
         <section class="gcwo-pat-fase-detalhe"><div class="gcwo-coifa-exercise-head"><h4>Exercícios da fase</h4>
-          ${alvo.biblioteca ? `<button type="button" class="gcBtnPrimary" data-pat-adicionar-fase ${alvo.loading || !_state.catalogLoaded || alvo.erro ? 'disabled' : ''}>+ Adicionar exercícios</button>` : ''}
+          ${alvo.biblioteca ? (bankart
+            ? `<button type="button" class="gcBtnPrimary" data-pat-adicionar-fase ${alvo.loading || !_state.catalogLoaded || alvo.erro ? 'disabled' : ''}>+ Adicionar exercícios</button>`
+            : '<button type="button" class="gcBtnPrimary" id="gcwoCoifaEscolherDoente">Preparar plano para um doente</button>')
+            : '<button type="button" class="gcBtnPrimary" id="gcwoPatAdicionarExercicio">+ Procurar no catálogo</button>'}
         </div>
-          <p>Opções para seleção clínica. A dose é definida na prescrição.</p>
+          ${coifaEmSeguimento() ? `<div class="gcwo-coifa-actions">
+            <button type="button" class="gcBtnGhost" id="gcwoCoifaSelecionarSugestoes" ${alvo.loading ? 'disabled' : ''}>Selecionar sugestões disponíveis</button>
+            <span>${alvo.selecionados.size} selecionados para ${escHtml(_state.patient.full_name || 'o doente')}</span>
+          </div>` : '<p>Opções para seleção clínica. A dose é definida na prescrição.</p>'}
           ${renderListaExerciciosPatologia()}
-          ${alvo.biblioteca ? '' : '<button type="button" class="gcBtnGhost" id="gcwoPatAdicionarExercicio">+ Adicionar exercício</button>'}
         </section>
         <section class="gcwo-pat-fase-detalhe"><h4>Restrições da fase</h4>
           <div id="gcwoPatCuidadosWrap">${renderCuidadosEspecificosPatologia()}</div>
@@ -8173,14 +8219,14 @@ function renderLinhaExercicioPatologia(ex, meta, origemTag) {
   const temDefaults = doseProtocoloCompleta(meta.prescription_defaults);
   return `
     <div class="gcwo-pat-exercicio-row${marcado ? ' on' : ''}">
-      ${_patologia.biblioteca ? '' : origemTag === 'protocolo'
-        ? `<label class="gcwo-pat-exercicio-check-wrap"><input type="checkbox" class="gcwo-pat-exercicio-check" data-pat-exid="${escAttr(ex.id)}" ${marcado ? 'checked' : ''}></label>`
+      ${_patologia.biblioteca ? '' : origemTag === 'protocolo' || coifaEmSeguimento()
+        ? `<label class="gcwo-pat-exercicio-check-wrap"><input type="checkbox" class="gcwo-pat-exercicio-check" data-pat-exid="${escAttr(ex.id)}" aria-label="Incluir ${escAttr(ex.name)} no plano" ${marcado ? 'checked' : ''}></label>`
         : `<button type="button" class="gcwo-pat-remove-btn" data-pat-remover="${escAttr(ex.id)}" title="Remover">${ICON_CLOSE}</button>`}
       ${ex.photo_url ? `<img class="gcwo-pat-exercicio-foto" src="${escAttr(ex.photo_url)}" alt="">` : `<span class="gcwo-pat-exercicio-foto empty"></span>`}
       <span class="gcwo-pat-exercicio-info">
         <span class="gcwo-pat-exercicio-nome">${escHtml(ex.name)}</span>
         <span class="gcwo-pat-exercicio-meta">
-          <span class="gcwo-pat-origem-tag ${origemTag}">${escHtml(origemLabel)}</span>
+          <span class="gcwo-pat-origem-tag ${origemTag}">${escHtml(origemTag === 'catalogo' && coifaEmSeguimento() ? 'Só neste plano' : origemLabel)}</span>
           ${meta.context ? `<span class="gcwo-pat-context-tag">${escHtml(meta.context)}</span>` : ''}
           ${meta.is_optional ? `<span class="gcwo-pat-optional-tag">Opcional</span>` : ''}
           ${temDefaults ? `<span class="gcwo-pat-defaults-tag">Dose inicial individualizável</span>` : `<span class="gcwo-pat-defaults-tag">Definir dose antes de prescrever</span>`}
@@ -8194,7 +8240,7 @@ function renderLinhaExercicioPatologia(ex, meta, origemTag) {
 /* ── "+ Adicionar exercício" — reaproveita filtros/pesquisa do catálogo (secção 1), com
    destino diferente (a selecção da patologia em vez de s.items) ── */
 function filteredCatalogoPatologia() {
-  const busca = (_patologia.catalogBusca || '').trim().toLowerCase();
+  const busca = normalizarPesquisaPatologia(_patologia.catalogBusca);
   let list = _state.exercisesCatalog;
   if (_patologia.catalogFiltro === 'favoritos') list = list.filter(e => e.is_favorite);
   else if (_patologia.catalogFiltro !== 'todos') list = list.filter(e => Array.isArray(e.categoria) && e.categoria.includes(_patologia.catalogFiltro));
@@ -8208,7 +8254,7 @@ function renderCatalogoPatologiaOverlay() {
   return `
     <div class="gcwo-modal-overlay" id="gcwoPatCatalogOverlay">
       <div class="gcwo-modal gcwo-pat-catalog-modal">
-        <div class="gcwo-modal-head"><h3>Adicionar exercício do catálogo</h3><button type="button" id="gcwoPatCatalogFechar" title="Fechar">${ICON_CLOSE}</button></div>
+        <div class="gcwo-modal-head"><h3>${coifaEmSeguimento() ? 'Acrescentar ao plano do doente' : 'Adicionar exercício do catálogo'}</h3><button type="button" id="gcwoPatCatalogFechar" title="Fechar">${ICON_CLOSE}</button></div>
         <div class="gcwo-modal-body">
           <div class="gcwo-filter-line"><span class="gcwo-filter-label">Mostrar</span><div class="gcwo-chips">
             ${CATALOG_FILTROS.map(f => `<button type="button" class="gcwo-chip${_patologia.catalogFiltro === f.value ? ' on' : ''}" data-pat-cat-filtro="${escAttr(f.value)}">${escHtml(f.label)}</button>`).join('')}
@@ -8222,11 +8268,11 @@ function renderCatalogoPatologiaOverlay() {
           </div>
           <div class="gcwo-catpick-grid">
             ${_state.catalogLoaded ? (list.length ? list.map(ex => `
-              <div class="gcwo-catpick-card${_patologia.selecionados.has(ex.id) ? ' added' : ''}" data-pat-cat-exid="${escAttr(ex.id)}" role="button" tabindex="0">
+              <button type="button" class="gcwo-catpick-card${_patologia.selecionados.has(ex.id) ? ' added' : ''}" data-pat-cat-exid="${escAttr(ex.id)}" aria-pressed="${_patologia.selecionados.has(ex.id)}">
                 ${ex.photo_url ? `<span class="gcwo-catpick-photo"><img src="${escAttr(ex.photo_url)}" alt=""></span>` : `<span class="gcwo-catpick-photo empty"></span>`}
                 <span class="gcwo-catpick-name">${escHtml(ex.name)}</span>
                 ${_patologia.selecionados.has(ex.id) ? `<span class="gcwo-catpick-check">✓</span>` : ''}
-              </div>`).join('') : `<div class="gcwo-muted">Nenhum exercício encontrado.</div>`) : `<div class="gcwo-muted">A carregar catálogo…</div>`}
+              </button>`).join('') : `<div class="gcwo-muted">Nenhum exercício encontrado.</div>`) : `<div class="gcwo-muted">A carregar catálogo…</div>`}
           </div>
         </div>
       </div>
@@ -8271,6 +8317,8 @@ function wirePatologiaBody() {
       if (status) status.textContent = ' Texto selecionado para copiar.';
     }
   });
+  document.getElementById('gcwoCoifaEscolherDoente')?.addEventListener('click', escolherDoenteParaCoifa);
+  document.getElementById('gcwoCoifaSelecionarSugestoes')?.addEventListener('click', selecionarSugestoesCoifa);
   host.querySelectorAll('#gcwoPatEditarBase, [data-pat-adicionar-fase]').forEach(button => button.addEventListener('click', () => {
     const fase = _patologia.fases.find(f => f.id === _patologia.faseId);
     abrirEditorProtocolo({
@@ -8352,6 +8400,7 @@ function wirePatologiaBody() {
   document.getElementById('gcwoPatAdicionarExercicio')?.addEventListener('click', () => {
     _patologia.catalogAberto = true;
     renderPatologiaBody();
+    document.getElementById('gcwoPatCatalogBusca')?.focus();
   });
   document.getElementById('gcwoPatAvancar')?.addEventListener('click', avancarParaPrescricaoPatologia);
 
@@ -8375,10 +8424,25 @@ function wirePatologiaBody() {
   document.getElementById('gcwoPatCatalogBusca')?.addEventListener('input', (e) => {
     _patologia.catalogBusca = e.target.value;
     if (patBuscaTimer) clearTimeout(patBuscaTimer);
-    patBuscaTimer = setTimeout(renderPatologiaBody, 150);
+    const alvo = _patologia;
+    const campo = e.target;
+    patBuscaTimer = setTimeout(() => {
+      if (_patologia !== alvo || !alvo.catalogAberto || !campo.isConnected) return;
+      const foco = document.activeElement === campo;
+      const posicao = campo.selectionStart;
+      renderPatologiaBody();
+      if (foco) {
+        const novoCampo = document.getElementById('gcwoPatCatalogBusca');
+        novoCampo?.focus();
+        if (posicao !== null) novoCampo?.setSelectionRange(posicao, posicao);
+      }
+    }, 150);
   });
   host.querySelectorAll('[data-pat-cat-exid]').forEach(card => card.addEventListener('click', () => {
-    adicionarExercicioCatalogoPatologia(card.getAttribute('data-pat-cat-exid'));
+    const id = card.dataset.patCatExid;
+    if (coifaEmSeguimento() && _patologia.selecionados.has(id)) alternarSelecaoExercicioPatologia(id);
+    else adicionarExercicioCatalogoPatologia(id);
+    document.querySelector(`[data-pat-cat-exid="${CSS.escape(id)}"]`)?.focus();
   }));
 }
 
