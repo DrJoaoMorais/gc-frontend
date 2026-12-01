@@ -6976,6 +6976,7 @@ async function carregarFasesPatologia(protocolId) {
   _patologia.coifaMensagem = ''; _patologia.coifaErro = ''; _patologia.coifaInstrucao = '';
   _patologia.coifaEnvioErro = ''; _patologia.coifaCarregando = false;
   _patologia.coifaMostrarDoente = false;
+  _patologia.coifaConfirmacoes = {};
   _patologia.faseId = null;
   _patologia.fases = [];
   _patologia.faseExerciciosCount = {};
@@ -7192,7 +7193,23 @@ function avancarParaPrescricaoPatologia() {
       return;
     }
   }
-  if (coifaEmSeguimento() && Object.values(_patologia.surgicalModifiers).some(Boolean) && !_patologia.coifaInstrucao?.trim()) {
+  const confirmacoes = coifaEmSeguimento() ? [...grupos.values()].flat()
+    .map(({ex}) => ex).filter(ex => regrasExercicioCoifa(ex.id).length) : [];
+  const pendenteConfirmar = confirmacoes.find(ex => !confirmacaoExercicioCoifa(ex.id));
+  if (pendenteConfirmar) {
+    _patologia.coifaMostrarDoente = false;
+    _patologia.coifaEnvioErro = `Confirme as condições de «${pendenteConfirmar.name}» ou retire-o da seleção.`;
+    renderPatologiaBody();
+    document.querySelector(`[data-coifa-confirmar="${CSS.escape(pendenteConfirmar.id)}"]`)?.focus();
+    return;
+  }
+  if (confirmacoes.some(ex => revisaoAtualCoifa(_patologia)?.settings?.exercise_confirmations?.[_patologia.faseId]?.[ex.id] !== confirmacaoExercicioCoifa(ex.id))) {
+    _patologia.coifaEnvioErro = 'Guarde a revisão clínica para confirmar as instruções dos exercícios.';
+    renderPatologiaBody();
+    return;
+  }
+  if (coifaEmSeguimento() && Object.entries(_patologia.surgicalModifiers).some(([key, ativo]) =>
+    ativo && !confirmacoes.some(ex => regrasExercicioCoifa(ex.id).some(regra => regra.key === key))) && !_patologia.coifaInstrucao?.trim()) {
     _patologia.coifaEnvioErro = 'Registe em Texto para o doente as indicações individuais aplicáveis a esta cirurgia.';
     renderPatologiaBody();
     return;
@@ -7217,7 +7234,12 @@ function avancarParaPrescricaoPatologia() {
   const fase = _patologia.fases.find(f => f.id === _patologia.faseId);
   const gruposArr = [];
   grupos.forEach((entradas, local) => {
-    gruposArr.push({ local, items: entradas.map(({ ex, info }) => criarItemPatologia(ex, info)) });
+    gruposArr.push({ local, items: entradas.map(({ ex, info }) => {
+      const item = criarItemPatologia(ex, info);
+      const instrucao = confirmacoes.some(c => c.id === ex.id) && confirmacaoExercicioCoifa(ex.id);
+      if (instrucao) item.prescription_note = [textoParaDoente(instrucao), item.prescription_note].filter(Boolean).join('\n\n');
+      return item;
+    }) });
   });
   const eCoifa = eProtocoloCoifa(protocolo);
   const faseDoente = eCoifa ? faseParaDoenteCoifa(fase) : fase;
@@ -7532,6 +7554,38 @@ function eProtocoloCoifa(protocolo) {
     normalizarPesquisaPatologia(protocolo.name) === 'sutura da coifa';
 }
 
+const REGRAS_EXERCICIOS_COIFA = [
+  { key: 'bicepsTenodesis', ids: ['3eb1a9fa-e078-4a56-9c32-84c90837900a'],
+    detalhe: 'Tenodese · indique se o cotovelo se move com ajuda ou ativamente e se é permitida carga.' },
+  { key: 'subscapular', ids: ['37456953-6f3b-4071-bfdf-7f7e21360d95', 'c5c1c721-70fd-44eb-94ab-7761253f611c'],
+    detalhe: 'Subescapular · confirme a autorização e escreva o limite de rotação externa.' },
+  { key: 'subscapular', ids: ['ec1134a2-523c-42e8-9bb4-48ff667a9495'],
+    detalhe: 'Subescapular · confirme a autorização para rotação interna contra resistência e indique o limite aplicável.' },
+  { key: 'extensiveOrRevision', ids: ['7b3e8df2-0afc-48c3-b13a-74e3f7d574a7', 'e62a352c-ea41-4fe2-ab52-0db7f30aca4d'],
+    detalhe: 'Rotura extensa ou revisão · confirme se a mobilização do ombro está autorizada e em que condições.' },
+];
+
+function regrasExercicioCoifa(id) {
+  return REGRAS_EXERCICIOS_COIFA.filter(regra => _patologia.surgicalModifiers[regra.key] && regra.ids.includes(id));
+}
+
+function confirmacaoExercicioCoifa(id) {
+  return _patologia.coifaConfirmacoes?.[_patologia.faseId]?.[id] || '';
+}
+
+function renderConfirmacaoExercicioCoifa(ex, marcado) {
+  if (!coifaEmSeguimento()) return '';
+  const regras = regrasExercicioCoifa(ex.id);
+  if (!regras.length) return '';
+  const instrucao = confirmacaoExercicioCoifa(ex.id);
+  return `<span class="gcwo-pat-optional-tag">${instrucao ? 'Condições confirmadas' : 'Requer confirmação'}</span>
+    ${marcado ? `<label class="gcwo-field gcwo-pat-restricao-texto">
+      <span>${regras.map(r => escHtml(r.detalhe)).join(' ')}</span>
+      <textarea data-coifa-confirmar="${escAttr(ex.id)}" rows="2" maxlength="600"
+        placeholder="Escreva a instrução autorizada para o doente.">${escHtml(instrucao)}</textarea>
+    </label>` : ''}`;
+}
+
 function coifaEmSeguimento() {
   return !_patologia.biblioteca && _state.patient?.id && _state.clinicId &&
     eProtocoloCoifa(_patologia.protocolos.find(p => p.id === _patologia.protocoloId));
@@ -7560,6 +7614,7 @@ async function recuperarRevisaoCoifa(alvo = _patologia) {
   alvo.surgicalModifiers = { ...dados.modifiers };
   alvo.surgicalModifiersText = { ...dados.restrictions };
   alvo.coifaInstrucao = dados.patient_instruction || '';
+  alvo.coifaConfirmacoes = structuredClone(dados.exercise_confirmations || {});
   alvo.coifaMensagem = '';
   const fase = alvo.fases.find(f => f.id === anterior?.phase_id) ||
     alvo.fases.find(f => f.phase_order === dados.phase_order) || faseInicialPatologia();
@@ -7600,7 +7655,7 @@ async function guardarRevisaoCoifa() {
     const { error } = await window.sb.from('wo_coifa_reviews').insert({
       patient_id: _state.patient.id, clinic_id: _state.clinicId,
       surgery_date: alvo.dataCirurgia, operated_side: alvo.coifaLado, phase_id: fase.id,
-      previous_id: anterior?.id || null, settings: { ...dados, exercises: [...alvo.selecionados.keys()] },
+      previous_id: anterior?.id || null, settings: { ...dados, exercises: [...alvo.selecionados.keys()], exercise_confirmations: alvo.coifaConfirmacoes },
     });
     if (_patologia !== alvo || alvo.protocoloId !== protocolId) return;
     if (error) {
@@ -8013,6 +8068,7 @@ function renderLinhaExercicioPatologia(ex, meta, origemTag) {
           ${temDefaults ? `<span class="gcwo-pat-defaults-tag">Dose inicial individualizável</span>` : `<span class="gcwo-pat-defaults-tag">Definir dose antes de prescrever</span>`}
         </span>
         ${meta.clinical_note ? `<span class="gcwo-pat-clinical-note">${escHtml(meta.clinical_note)}</span>` : ''}
+        ${renderConfirmacaoExercicioCoifa(ex, marcado)}
       </span>
     </div>`;
 }
@@ -8119,6 +8175,7 @@ function wirePatologiaBody() {
   host.querySelectorAll('[data-pat-modificador]').forEach(chk => chk.addEventListener('change', () => {
     const key = chk.getAttribute('data-pat-modificador');
     _patologia.surgicalModifiers[key] = chk.checked;
+    if (coifaEmSeguimento()) _patologia.coifaConfirmacoes = {};
     if (chk.checked && eProtocoloCoifa(_patologia.protocolos.find(p => p.id === _patologia.protocoloId))) {
       if (key === 'bicepsTenodesis') _patologia.surgicalModifiers.bicepsTenotomy = false;
       if (key === 'bicepsTenotomy') _patologia.surgicalModifiers.bicepsTenodesis = false;
@@ -8131,6 +8188,7 @@ function wirePatologiaBody() {
   host.querySelectorAll('[data-pat-modificador-texto]').forEach(inp => inp.addEventListener('input', (e) => {
     const key = inp.getAttribute('data-pat-modificador-texto');
     _patologia.surgicalModifiersText[key] = e.target.value;
+    if (coifaEmSeguimento()) _patologia.coifaConfirmacoes = {};
     // O bloco "Cuidados específicos" só depende da fase seleccionada, que não se altera aqui —
     // actualiza-se só o texto no estado; refreshCuidadosEspecificosPatologia evita perder o foco do campo.
     refreshCuidadosEspecificosPatologia();
@@ -8161,6 +8219,11 @@ function wirePatologiaBody() {
   host.querySelectorAll('[data-coifa-vista]').forEach(button => button.addEventListener('click', () => {
     _patologia.coifaMostrarDoente = button.dataset.coifaVista === 'doente';
     renderPatologiaBody();
+  }));
+  host.querySelectorAll('[data-coifa-confirmar]').forEach(input => input.addEventListener('change', () => {
+    const fase = _patologia.faseId;
+    _patologia.coifaConfirmacoes[fase] ||= {};
+    _patologia.coifaConfirmacoes[fase][input.dataset.coifaConfirmar] = input.value.trim();
   }));
   host.querySelectorAll('[data-pat-exid]').forEach(chk => chk.addEventListener('change', () => {
     alternarSelecaoExercicioPatologia(chk.getAttribute('data-pat-exid'));
