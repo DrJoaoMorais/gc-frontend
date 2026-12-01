@@ -2126,3 +2126,16 @@ details.gcwo-gym-catalog:not([open])>:not(summary),details.gcwo-exercicio-expand
 .gcwo-coifa-columns summary { cursor: pointer; font-weight: 650; }
 #gcwoCoifaInstrucao { width: 100%; font: inherit; }
 @media (max-width: 760px) { .gcwo-coifa-columns { grid-template-columns: 1fr; } }
+
+.gcwo-coifa-exercise-head, .gcwo-editor-exercise-result {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:8px;
+}
+.gcwo-coifa-exercise-head h4 { margin:0; }
+.gcwo-editor-exercise-picker { background:#f3f7fc; border:1px solid #dbe3ef; border-radius:10px; padding:14px; }
+.gcwo-editor-exercise-picker h4 { margin:0 0 10px; }
+.gcwo-editor-exercise-result { padding:8px 0; border-bottom:1px solid #dbe3ef; }
+.gcwo-protocol-editor [data-clinical] > summary { cursor:pointer; font-weight:700; padding-block:8px; }

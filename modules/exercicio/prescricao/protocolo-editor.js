@@ -1,6 +1,7 @@
 import { requireExerciseAccess } from '../permissoes.js';
 import { normalizarRecomendacoes, conteudoParaDoente } from './recomendacoes.js?v=2026-10-28-ciencia-1';
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pesquisa = value => String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt-PT');
 const LISTAS = { permitido:'Permitido', contraindicacoes:'Evitar', hep:'Programa domiciliário', clinica:'Trabalho na clínica' };
 const OBJETOS = { objetivos:['Objetivos','label'], criterios_progressao:['Critérios para avançar','texto'], objetivos_serie:['Critérios detalhados','texto'] };
 const DOSES = { sets:'Séries', reps_fixed:'Repetições fixas', reps_min:'Repetições mínimas', reps_max:'Repetições máximas', duration_sec:'Duração (segundos)', rest_set:'Repouso entre séries (segundos)', rest_next:'Repouso entre exercícios (segundos)', load:'Carga' };
@@ -45,7 +46,7 @@ export function construirFaseEditada(fase, form) {
   return { name, anchor_kind:form.get('anchor_kind'), anchor_from:from, anchor_to:to, data };
 }
 
-export async function abrirEditorProtocolo({ protocolo, fase, exercicios, catalogo, onSaved }) {
+export async function abrirEditorProtocolo({ protocolo, fase, exercicios, catalogo, onSaved, focarExercicios = false }) {
   requireExerciseAccess();
   if (!fase) return;
   const overlay = document.createElement('div');
@@ -54,11 +55,27 @@ export async function abrirEditorProtocolo({ protocolo, fase, exercicios, catalo
   const recommendationFields = item => text('recomendacao_titulo','Título da recomendação',item.title) + text('recomendacao_texto','Orientação para o doente (deixar vazia para remover)',item.text);
   const rows = exercicios.map(x => structuredClone(x));
   const data = fase.data || {};
+  const coifa = protocolo.kind === 'cirurgico' && protocolo.region === 'ombro' && pesquisa(protocolo.name) === 'sutura da coifa';
+  const catalogoPorId = new Map(catalogo.map(ex => [ex.id, ex]));
+  const catalogoOrdenado = [...catalogo].sort((a,b) => a.name.localeCompare(b.name, 'pt-PT'));
   overlay.innerHTML = `<div class="gcwo-modal gcwo-protocol-editor" role="dialog" aria-modal="true" aria-labelledby="gcProtocolEditTitle">
     <form><div class="gcwo-modal-head"><h3 id="gcProtocolEditTitle">Edição do protocolo-base</h3><button type="button" data-close aria-label="Fechar">×</button></div>
     <div class="gcwo-modal-body">
     <p><strong>${esc(protocolo.name)}</strong> — ${esc(fase.name)}</p>
     <p>Guardar cria uma nova versão para futuras prescrições. Os protocolos associados a consultas e os planos já prescritos mantêm-se.</p>
+    <section class="gcwo-editor-exercise-picker" aria-labelledby="gcProtocolExercises">
+      <h4 id="gcProtocolExercises">Adicionar exercícios à fase</h4>
+      <label class="gcwo-field"><span class="gcwo-field-label">Pesquisar no catálogo</span>
+        <input type="search" data-search placeholder="Ex.: pendular, rotação externa, bastão" autocomplete="off"></label>
+      <div data-catalog></div>
+      <p class="gcwo-muted" data-catalog-status role="status"></p>
+      <button type="button" class="gcBtnGhost" data-more hidden>Mostrar mais</button>
+    </section>
+    <section aria-labelledby="gcProtocolExerciseRows">
+      <h4 id="gcProtocolExerciseRows">Exercícios desta fase <span data-count></span></h4>
+      <div data-exercises></div>
+    </section>
+    <details data-clinical><summary>Editar conteúdo clínico e texto para o doente</summary>
     <label class="gcwo-field"><span class="gcwo-field-label">Nome da fase</span><input name="name" required value="${esc(fase.name)}"></label>
     <label class="gcwo-field"><span class="gcwo-field-label">Progressão</span><select name="anchor_kind"><option value="evolucao_clinica" ${fase.anchor_kind === 'evolucao_clinica' ? 'selected':''}>Por evolução clínica</option><option value="semana_pos_cirurgia" ${fase.anchor_kind === 'semana_pos_cirurgia' ? 'selected':''}>Semanas após cirurgia</option></select></label>
     <div class="gcwo-protocol-period"><label>Início (semana)<input name="anchor_from" type="number" min="0" step="1" value="${esc(fase.anchor_from)}"></label><label>Fim (semana, exclusivo)<input name="anchor_to" type="number" min="0" step="1" value="${esc(fase.anchor_to)}"></label></div>
@@ -71,8 +88,7 @@ export async function abrirEditorProtocolo({ protocolo, fase, exercicios, catalo
     <p>Texto para partilhar com o doente, sem rótulos de confiança. As dúvidas e o grau de evidência ficam nas notas para o médico. Estas orientações acompanham apenas novas sessões.</p>
     ${normalizarRecomendacoes(data.recomendacoes).map(recommendationFields).join('')}
     <button type="button" data-add-recommendation>+ Adicionar recomendação</button></fieldset>
-    <h4>Exercícios desta fase</h4><div data-exercises></div>
-    <label class="gcwo-field"><span class="gcwo-field-label">Adicionar exercício</span><input type="search" data-search placeholder="Pesquisar no catálogo"><select data-catalog aria-label="Exercício do catálogo"></select></label><button type="button" data-add-exercise>+ Adicionar exercício à fase</button>
+    </details>
     <p role="alert" data-error></p>
     </div><div class="gcwo-modal-foot"><button type="button" data-close>Cancelar</button><button type="submit" class="gcBtnSuccess">Guardar nova versão</button></div></form></div>`;
   document.body.append(overlay);
@@ -86,22 +102,38 @@ export async function abrirEditorProtocolo({ protocolo, fase, exercicios, catalo
     overlay.remove(); previousFocus?.focus();
   };
   window.addEventListener('beforeunload',unload);
-  form.addEventListener('input',() => { dirty = true; });
-  form.addEventListener('change',() => { dirty = true; });
+  form.addEventListener('input',e => { if (!e.target.matches('[data-search]')) dirty = true; });
+  form.addEventListener('change',e => { if (!e.target.matches('[data-search]')) dirty = true; });
+  form.addEventListener('invalid',e => { const details = e.target.closest('details'); if (details) details.open = true; },true);
   overlay.querySelectorAll('[data-close]').forEach(button => button.onclick = close);
   overlay.addEventListener('keydown',e => {
     if (e.key === 'Escape') { e.preventDefault(); close(); }
     if (e.key !== 'Tab') return;
-    const controls = [...overlay.querySelectorAll('button,input,select,textarea')].filter(x => !x.disabled);
+    const controls = [...overlay.querySelectorAll('button,input,select,textarea,summary')].filter(x => !x.disabled && !x.closest('[hidden]') && (x.matches('summary') || !x.closest('details') || x.closest('details').open));
     if (e.shiftKey && document.activeElement === controls[0]) { e.preventDefault(); controls.at(-1).focus(); }
     else if (!e.shiftKey && document.activeElement === controls.at(-1)) { e.preventDefault(); controls[0].focus(); }
   });
-  const renderCatalog = () => {
-    const search = overlay.querySelector('[data-search]').value.toLocaleLowerCase('pt');
-    overlay.querySelector('[data-catalog]').innerHTML = catalogo.filter(e => !rows.some(r => r.exercise_id === e.id) && e.name.toLocaleLowerCase('pt').includes(search)).map(e => `<option value="${esc(e.id)}">${esc(e.name)}</option>`).join('');
+  const campoPesquisa = overlay.querySelector('[data-search]');
+  const resultados = overlay.querySelector('[data-catalog]');
+  const mais = overlay.querySelector('[data-more]');
+  const estadoCatalogo = overlay.querySelector('[data-catalog-status]');
+  let limite = 8;
+  const renderCatalog = mensagem => {
+    const termos = pesquisa(campoPesquisa.value).trim().split(/\s+/).filter(Boolean);
+    const associados = new Set(rows.map(row => row.exercise_id));
+    const encontrados = catalogoOrdenado.filter(ex => !associados.has(ex.id) &&
+      termos.every(termo => pesquisa(ex.name).includes(termo)));
+    resultados.innerHTML = encontrados.slice(0,limite).map(ex => `<div class="gcwo-editor-exercise-result">
+      <span>${esc(ex.name)}</span><button type="button" class="gcBtnPrimary" data-add-exercise="${esc(ex.id)}"
+      aria-label="Adicionar ${esc(ex.name)}">Adicionar</button></div>`).join('');
+    const texto = encontrados.length ? `${Math.min(limite,encontrados.length)} de ${encontrados.length} exercícios disponíveis.`
+      : 'Nenhum exercício disponível para esta pesquisa.';
+    estadoCatalogo.textContent = mensagem ? `${mensagem} ${texto}` : texto;
+    mais.hidden = encontrados.length <= limite;
   };
   const renderRows = () => {
-    overlay.querySelector('[data-exercises]').innerHTML = rows.map((row,i) => `<fieldset data-row="${i}"><legend>${esc(catalogo.find(e => e.id === row.exercise_id)?.name || 'Exercício associado')}</legend>
+    overlay.querySelector('[data-count]').textContent = `(${rows.length})`;
+    overlay.querySelector('[data-exercises]').innerHTML = rows.map((row,i) => `<fieldset data-row="${i}"><legend>${esc(catalogoPorId.get(row.exercise_id)?.name || 'Exercício associado')}</legend>
       <label>Local<select data-key="context">${['Casa','Clínica','Ginásio','indiferente'].map(c => `<option ${row.context === c ? 'selected':''}>${esc(c)}</option>`).join('')}</select></label>
       <label><input type="checkbox" data-key="is_optional" ${row.is_optional ? 'checked':''}> Opcional</label>
       <label class="gcwo-field">Nota clínica<textarea data-key="clinical_note">${esc(row.clinical_note)}</textarea></label>
@@ -124,13 +156,24 @@ export async function abrirEditorProtocolo({ protocolo, fase, exercicios, catalo
     dirty = true;
     event.currentTarget.previousElementSibling.querySelector('textarea').focus();
   };
-  overlay.querySelector('[data-search]').oninput = renderCatalog;
-  overlay.querySelector('[data-add-exercise]').onclick = () => {
-    const id = overlay.querySelector('[data-catalog]').value;
-    if (!id) return;
-    rows.push({ exercise_id:id, context:'indiferente', is_optional:false, prescription_defaults:{}, clinical_note:null });
-    dirty = true; renderRows(); renderCatalog();
+  campoPesquisa.oninput = () => { limite = 8; renderCatalog(); };
+  campoPesquisa.addEventListener('keydown', e => { if (e.key === 'Enter') e.preventDefault(); });
+  mais.onclick = () => {
+    const primeiroNovo = limite;
+    limite += 8;
+    renderCatalog();
+    resultados.querySelectorAll('[data-add-exercise]')[primeiroNovo]?.focus();
   };
+  resultados.addEventListener('click', e => {
+    const button = e.target.closest('[data-add-exercise]');
+    const ex = catalogoPorId.get(button?.dataset.addExercise);
+    if (!ex || rows.some(row => row.exercise_id === ex.id)) return;
+    rows.push({ exercise_id:ex.id, context:'indiferente', is_optional:coifa, prescription_defaults:{}, clinical_note:null });
+    dirty = true;
+    renderRows();
+    renderCatalog(`${ex.name} adicionado à fase.`);
+    campoPesquisa.focus({ preventScroll:true });
+  });
   overlay.querySelectorAll('[data-add-field]').forEach(button => button.onclick = () => {
     const key = button.dataset.addField;
     button.insertAdjacentHTML('beforebegin',text(key,OBJETOS[key][0],''));
@@ -160,5 +203,6 @@ export async function abrirEditorProtocolo({ protocolo, fase, exercicios, catalo
       errorHost.textContent = error.code === 'PGRST202' ? 'A edição ainda não foi ativada no servidor. As alterações não foram guardadas.' : (error.message || 'Não foi possível guardar. As alterações continuam no formulário.');
     }
   };
-  form.querySelector('input').focus();
+  if (focarExercicios) campoPesquisa.focus();
+  else overlay.querySelector('[data-close]').focus();
 }

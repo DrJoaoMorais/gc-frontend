@@ -8,7 +8,7 @@ import { organizarExercicio, pertenceFinalidade, doseInicialDoCatalogo, doseCata
 import { lerDisponibilidadeQuestionario, normalizarDisponibilidade, disponibilidadeInicial, capturarDisponibilidade, minutosDisponiveis } from './disponibilidade-treino.js?v=2026-11-05-ponto4';
 import { doseProtocoloCompleta, pedirDosesIndividuais } from './dose-protocolo.js?v=2026-10-30-doses-genericas-1';
 import { requireExerciseAccess } from '../permissoes.js';
-import { abrirEditorProtocolo } from './protocolo-editor.js?v=2026-10-28-ciencia-1';
+import { abrirEditorProtocolo } from './protocolo-editor.js?v=2026-12-01-exercicios-fase';
 import { renderRecomendacoesFase, recomendacoesParaSessao, orientacaoParaSessao, textoParaDoente, conteudoParaDoente } from './recomendacoes.js?v=2026-10-28-ciencia-1';
 import { mountClinicPicker, normalizeClinicIds } from '../../clinic-picker.js';
 /* =================================================================
@@ -39,7 +39,7 @@ const TREINO_BASE_URL = 'https://treino.joaomorais.pt/t/';
 // <link> é injectado sempre com o mesmo URL e o browser (ou o CDN) pode continuar a
 // servir a folha de estilo antiga depois de um deploy — foi o que aconteceu a 9 ago
 // 2026 com o ecrã de 2 modos: HTML novo, CSS velho, tudo sem estilo nenhum.
-const PRESCRICAO_CSS_VERSION = '2026-12-01-comparar-coifa';
+const PRESCRICAO_CSS_VERSION = '2026-12-01-exercicios-fase';
 
 const DIAS_SEMANA = [
   { value: 'seg', label: 'Seg', full: 'Segunda-feira' },
@@ -7748,7 +7748,9 @@ function renderFaseCoifa() {
     </div>` : `
       ${alvo.biblioteca ? '' : renderModificadoresCirurgicosPatologia()}
       <div class="gcwo-coifa-columns">
-        <section class="gcwo-pat-fase-detalhe"><h4>Exercícios da fase</h4>
+        <section class="gcwo-pat-fase-detalhe"><div class="gcwo-coifa-exercise-head"><h4>Exercícios da fase</h4>
+          ${alvo.biblioteca ? `<button type="button" class="gcBtnPrimary" data-pat-adicionar-fase ${alvo.loading || !_state.catalogLoaded || alvo.erro ? 'disabled' : ''}>+ Adicionar exercícios</button>` : ''}
+        </div>
           <p>Opções para seleção clínica. A dose é definida na prescrição.</p>
           ${renderListaExerciciosPatologia()}
           ${alvo.biblioteca ? '' : '<button type="button" class="gcBtnGhost" id="gcwoPatAdicionarExercicio">+ Adicionar exercício</button>'}
@@ -8093,11 +8095,12 @@ function wirePatologiaBody() {
       if (status) status.textContent = ' Texto selecionado para copiar.';
     }
   });
-  document.getElementById('gcwoPatEditarBase')?.addEventListener('click', () => {
+  host.querySelectorAll('#gcwoPatEditarBase, [data-pat-adicionar-fase]').forEach(button => button.addEventListener('click', () => {
     const fase = _patologia.fases.find(f => f.id === _patologia.faseId);
     abrirEditorProtocolo({
       protocolo: _patologia.protocolos.find(p => p.id === _patologia.protocoloId),
       fase, exercicios: _patologia.exercicios, catalogo: _state.exercisesCatalog,
+      focarExercicios: button.hasAttribute('data-pat-adicionar-fase'),
       onSaved: async id => {
         await carregarProtocolosCatalogo();
         await carregarFasesPatologia(id);
@@ -8105,7 +8108,7 @@ function wirePatologiaBody() {
         if (novaFase) await carregarExerciciosFasePatologia(novaFase.id);
       }
     });
-  });
+  }));
   host.querySelectorAll('[data-pat-fase]').forEach(btn => btn.addEventListener('click', () => {
     const id = btn.getAttribute('data-pat-fase');
     if (_patologia.faseId === id) return;
