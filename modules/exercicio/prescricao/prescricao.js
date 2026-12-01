@@ -7574,9 +7574,10 @@ function confirmacaoExercicioCoifa(id) {
 }
 
 function renderConfirmacaoExercicioCoifa(ex, marcado) {
-  if (!coifaEmSeguimento()) return '';
+  if (!coifaEmSeguimento() && !_patologia.biblioteca) return '';
   const regras = regrasExercicioCoifa(ex.id);
   if (!regras.length) return '';
+  if (_patologia.biblioteca) return `<span class="gcwo-pat-clinical-note">${regras.map(r => escHtml(r.detalhe)).join(' ')}</span>`;
   const instrucao = confirmacaoExercicioCoifa(ex.id);
   return `<span class="gcwo-pat-optional-tag">${instrucao ? 'Condições confirmadas' : 'Requer confirmação'}</span>
     ${marcado ? `<label class="gcwo-field gcwo-pat-restricao-texto">
@@ -8030,8 +8031,14 @@ function renderListaExerciciosPatologia() {
     if (ex) entradas.push({ ex, meta: {}, origemTag: 'catalogo', context: null });
   });
 
+  const coifa = eProtocoloCoifa(_patologia.protocolos.find(p => p.id === _patologia.protocoloId));
+  const condicionados = [];
   const grupos = new Map();
   entradas.forEach(entrada => {
+    if (coifa && regrasExercicioCoifa(entrada.ex.id).length && !confirmacaoExercicioCoifa(entrada.ex.id)) {
+      condicionados.push(entrada);
+      return;
+    }
     const chave = (entrada.context && entrada.context !== 'indiferente') ? entrada.context : null;
     if (!grupos.has(chave)) grupos.set(chave, []);
     grupos.get(chave).push(entrada);
@@ -8046,7 +8053,11 @@ function renderListaExerciciosPatologia() {
     const linhas = grupos.get(chave).map(({ ex, meta, origemTag }) => renderLinhaExercicioPatologia(ex, meta, origemTag)).join('');
     return `<div class="gcwo-pat-exercicio-grupo"><div class="gcwo-pat-exercicio-grupo-titulo">${escHtml(chave || 'Sem contexto definido')}</div>${linhas}</div>`;
   });
-  return `<div class="gcwo-pat-exercicio-lista">${blocos.join('')}</div>`;
+  const porConfirmar = condicionados.length ? `<details class="gcwo-coifa-pendentes" ${condicionados.some(({ex}) => _patologia.selecionados.has(ex.id)) ? 'open' : ''}>
+    <summary>Exercícios a confirmar (${condicionados.length})</summary>
+    ${condicionados.map(({ex,meta,origemTag}) => renderLinhaExercicioPatologia(ex,meta,origemTag)).join('')}
+  </details>` : '';
+  return `<div class="gcwo-pat-exercicio-lista">${blocos.join('')}${porConfirmar}</div>`;
 }
 
 function renderLinhaExercicioPatologia(ex, meta, origemTag) {
