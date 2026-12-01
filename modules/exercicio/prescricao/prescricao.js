@@ -6892,14 +6892,16 @@ function listaCuidadosEspecificosPatologia() {
   return cuidados;
 }
 
-function renderModificadoresCirurgicosPatologia() {
+function renderModificadoresCirurgicosPatologia({ consulta = false } = {}) {
   const modificadores = modificadoresDoProtocoloActual();
   if (!modificadores.length) return '';
   const m = _patologia.surgicalModifiers;
   return `
     <div class="gcwo-field gcwo-pat-modificadores-field">
       <span class="gcwo-field-label">Particularidades cirúrgicas</span>
-      <div class="gcwo-pat-modificadores-hint">Selecione apenas se aplicável</div>
+      <div class="gcwo-pat-modificadores-hint">${consulta
+        ? 'Selecione para consultar os cuidados desta fase. As escolhas do doente são guardadas no Acompanhamento clínico.'
+        : 'Selecione apenas se aplicável.'}</div>
       <div class="gcwo-pat-modificadores-lista">
         ${modificadores.map(opt => `
           <label class="gcwo-pat-modificador-item">
@@ -7746,7 +7748,7 @@ function renderFaseCoifa() {
         <textarea id="gcwoCoifaInstrucao" rows="3" maxlength="1500" placeholder="Indique o limite de movimento, a ortótese ou como ajudar o braço.">${escHtml(alvo.coifaInstrucao || '')}</textarea></label>` : ''}
       ${renderRecomendacoesFase({ ...fase, data: { ...faseParaDoenteCoifa(fase).data, recomendacoes_clinicas: [] } })}
     </div>` : `
-      ${alvo.biblioteca ? '' : renderModificadoresCirurgicosPatologia()}
+      ${renderModificadoresCirurgicosPatologia({ consulta: alvo.biblioteca })}
       <div class="gcwo-coifa-columns">
         <section class="gcwo-pat-fase-detalhe"><div class="gcwo-coifa-exercise-head"><h4>Exercícios da fase</h4>
           ${alvo.biblioteca ? `<button type="button" class="gcBtnPrimary" data-pat-adicionar-fase ${alvo.loading || !_state.catalogLoaded || alvo.erro ? 'disabled' : ''}>+ Adicionar exercícios</button>` : ''}
@@ -8117,7 +8119,7 @@ function wirePatologiaBody() {
   host.querySelectorAll('[data-pat-modificador]').forEach(chk => chk.addEventListener('change', () => {
     const key = chk.getAttribute('data-pat-modificador');
     _patologia.surgicalModifiers[key] = chk.checked;
-    if (chk.checked && coifaEmSeguimento()) {
+    if (chk.checked && eProtocoloCoifa(_patologia.protocolos.find(p => p.id === _patologia.protocoloId))) {
       if (key === 'bicepsTenodesis') _patologia.surgicalModifiers.bicepsTenotomy = false;
       if (key === 'bicepsTenotomy') _patologia.surgicalModifiers.bicepsTenodesis = false;
     }
