@@ -2139,3 +2139,12 @@ details.gcwo-gym-catalog:not([open])>:not(summary),details.gcwo-exercicio-expand
 .gcwo-editor-exercise-picker h4 { margin:0 0 10px; }
 .gcwo-editor-exercise-result { padding:8px 0; border-bottom:1px solid #dbe3ef; }
 .gcwo-protocol-editor [data-clinical] > summary { cursor:pointer; font-weight:700; padding-block:8px; }
+
+.gcwo-coifa-layout .gcwo-pat-modificadores-field { max-width:none; }
+.gcwo-coifa-layout .gcwo-pat-modificadores-lista {
+  flex-flow:row wrap;
+  gap:8px 20px;
+}
+.gcwo-coifa-layout .gcwo-pat-modificador-item { align-items:center; min-height:28px; }
+.gcwo-coifa-layout .gcwo-pat-modificador-item input { margin:0; }
+.gcwo-coifa-layout .gcwo-pat-restricao-texto { max-width:650px; }
