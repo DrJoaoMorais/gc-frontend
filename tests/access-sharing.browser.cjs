@@ -11,7 +11,13 @@ const dir=path.join(__dirname,'..');
  assert.equal(await page.locator('.care-module-summary > .access-card').count(),6);assert.equal(await page.locator('.care-module-summary > .access-card').last().getAttribute('id'),'asShareCard');assert.equal(await page.locator('.as-navigation-row > #careShareToggle').count(),1);assert.equal(await page.locator('.top #careShareToggle').count(),0);await page.locator('#asOpenFromSummary').click();assert.equal(await page.locator('.as-module').count(),5);assert.match(await page.locator('#asConflicts').innerText(),/Medicação/);
  for(const key of ['pathology','activity','diary','med','question']){await page.locator(`[data-as-open="${key}"]`).click();assert.equal(await page.evaluate(()=>careArea),key);await page.locator('#asBackToShare').click();assert.equal(await page.locator('#patientLinkPanel').isVisible(),true);}
  await page.locator('#asPhone').fill('+351 910 000 000');await page.locator('#asWhatsApp').click();const opened=await page.evaluate(()=>opened);assert.equal(opened.length,1);assert.equal(new URL(opened[0]).pathname,'/351910000000');assert.match(new URL(opened[0]).searchParams.get('text'),/fake-token/);assert.match(await page.locator('#asSendStatus').innerText(),/Mensagem preparada/);
- await page.locator('#asMessage').fill('Texto sem ligação');await page.locator('#asWhatsApp').click();assert.equal(await page.evaluate(()=>opened.length),1);await page.locator('#asResetMessage').click();
+ await page.evaluate(()=>{const root=document.getElementById('gcwoPrescricaoRoot');root.innerHTML='<button id="gcwoGerar">Guardar plano</button>';});
+ await page.locator('[data-care-area="pathology"]').click();
+ await page.locator('#asQuickWhatsApp').click();
+ assert.equal(new URL((await page.evaluate(()=>opened)).at(-1)).searchParams.get('text'),await page.evaluate(()=>portalLink()));
+ assert.equal(await page.locator('#resetDevice').innerText(),'Trocar dispositivo');
+ await page.locator('#asBackToShare').click();
+ await page.locator('#asMessage').fill('Texto sem ligação');await page.locator('#asWhatsApp').click();assert.equal(await page.evaluate(()=>opened.length),2);await page.locator('#asResetMessage').click();
  await page.locator('#accessExpiry').fill('2026-12-20');assert.equal(await page.locator('#asWhatsApp').isDisabled(),true);await page.locator('#saveAccessExpiry').click();assert.match(await page.locator('#asEnd').innerText(),/20\/12\/2026/);assert.equal(await page.locator('#asWhatsApp').isEnabled(),true);
  await page.locator('[data-as-include="med"]').uncheck();assert.doesNotMatch(await page.locator('#asSendSummary').innerText(),/Medicação/);
  await page.evaluate(()=>{dirty=true});await page.locator('[data-as-open="med"]').click();assert.equal(await page.evaluate(()=>careArea),'summary');await page.evaluate(()=>{dirty=false});

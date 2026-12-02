@@ -35,7 +35,10 @@
   <div class="gate" id="loading"><div class="gate-card"><p>A abrir o seu acompanhamento…</p></div></div>
   <div class="gate" id="activation" hidden><div class="gate-card"><h1>Ativar neste dispositivo</h1><p>Por segurança, esta ligação ficará associada a este telefone. Para utilizar outro equipamento, será necessária nova autorização da clínica.</p><button class="primary" id="activateDevice">Ativar neste dispositivo</button><p class="privacy-note">Conteúdo clínico pessoal. Não partilhe esta ligação ou imagens deste acompanhamento.</p></div></div>
   <div class="gate" id="blocked" hidden><div class="gate-card"><h1>Dispositivo não autorizado</h1><p>Esta ligação já está associada a outro equipamento. Contacte a clínica para autorizar este telefone.</p><a class="primary" href="https://www.joaomorais.pt">Contactar ou agendar</a></div></div>
-  <div class="gate" id="ended" hidden><div class="gate-card"><h1>O seu acompanhamento terminou</h1><p>Para analisar os registos e decidir os próximos passos, agende uma consulta de Reabilitação Metabólica.</p><a class="primary" href="https://www.joaomorais.pt">Agendar consulta</a></div></div>
+  <div class="gate" id="ended" hidden><div class="gate-card"><h1>O seu acompanhamento terminou</h1><p>Contacte a equipa clínica para saber como retomar.</p></div></div>
+  <div class="gate" id="expired" hidden><div class="gate-card"><h1>Ligação expirada</h1><p>Peça à equipa clínica para renovar o acesso.</p></div></div>
+  <div class="gate" id="invalid" hidden><div class="gate-card"><h1>Ligação inválida</h1><p>Confirme que abriu a ligação completa enviada pela clínica.</p></div></div>
+  <div class="gate" id="unavailable" hidden><div class="gate-card"><h1>Não foi possível abrir o acompanhamento</h1><p>Tente novamente ou contacte a equipa clínica.</p></div></div>
   <main class="app" id="app">
     <header class="head"><small>ACOMPANHAMENTO DIGITAL</small><h1>Olá, <span id="name"></span></h1><p>O seu espaço de acompanhamento entre consultas.</p></header>
     <div class="content">
@@ -152,14 +155,22 @@
     const newDeviceSecret=()=>{const bytes=new Uint8Array(32);crypto.getRandomValues(bytes);return Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('')};
     const getDeviceSecret=()=>document.cookie.split('; ').find(row=>row.startsWith(deviceCookie+'='))?.split('=').slice(1).join('=')||'';
     const saveDeviceSecret=secret=>{document.cookie=`${deviceCookie}=${encodeURIComponent(secret)}; Path=/; Max-Age=31536000; Secure; SameSite=Strict`};
-    const showGate=id=>{['loading','activation','blocked','ended'].forEach(x=>document.getElementById(x).hidden=x!==id)};
+    const showGate=id=>{['loading','activation','blocked','ended','expired','invalid','unavailable'].forEach(x=>document.getElementById(x).hidden=x!==id)};
     async function authorizeDevice(secret){const {data,error}=await window.sb.rpc('authorize_patient_portal_device',{p_token:token,p_device_secret:secret});if(error)return null;return data}
+    async function showLinkState(){
+      if(!token){showGate('invalid');return}
+      try{
+        const {data,error}=await window.sb.rpc('patient_portal_link_status',{p_token:token});
+        const gates={ativa:'activation',ligacao_expirada:'expired',ligacao_invalida:'invalid',acompanhamento_terminado:'ended'};
+        showGate(error?'unavailable':gates[data]||'unavailable');
+      }catch{showGate('unavailable')}
+    }
     function setWatermark(name){document.getElementById('watermark').textContent=`${name||'Doente'} · ${new Date().toLocaleDateString('pt-PT')} · Uso pessoal`;document.getElementById('watermark').hidden=false}
     async function initHome(patientName){
-      if(!token){ document.getElementById('loading').hidden=true; document.getElementById('ended').hidden=false; return; }
+      if(!token){ await showLinkState(); return; }
       try{
         const { data, error } = await window.sb.rpc('get_acompanhamento_home', { p_token: token }); home=data;
-        if(error || !home?.valid){ document.getElementById('loading').hidden=true; document.getElementById('ended').hidden=false; return; }
+        if(error || !home?.valid){ await showLinkState(); return; }
         document.getElementById('name').textContent = home.first_name || '';
         setWatermark(patientName||home.first_name||'Doente');
         if(home.diario?.enabled){const row=home.diario,duration=Math.max(1,Number(row.duration_days)||7),start=new Date(row.started_at);
@@ -180,10 +191,24 @@
         if(requestedView==='diary'&&home.diario?.enabled)location.href='/diario?t='+encodeURIComponent(home.diario.episode_token)+'&return='+encodeURIComponent(token);
         document.getElementById('loading').style.display='none';
         document.getElementById('app').style.display='block';
-      }catch(_){ document.getElementById('loading').hidden=true; document.getElementById('ended').hidden=false; }
+      }catch(_){ showGate('unavailable'); }
     }
-    document.getElementById('activateDevice').onclick=async e=>{const button=e.currentTarget;button.disabled=true;const secret=newDeviceSecret(),result=await authorizeDevice(secret);if(result?.authorized){saveDeviceSecret(secret);showGate('loading');await initHome(result.patient_name);return}button.disabled=false;showGate(result?.reason==='outro_dispositivo'?'blocked':'ended')};
-    (async function init(){if(!token){showGate('ended');return}const secret=decodeURIComponent(getDeviceSecret());if(!secret){showGate('activation');return}const result=await authorizeDevice(secret);if(result?.authorized){await initHome(result.patient_name);return}showGate(result?.reason==='outro_dispositivo'?'blocked':'activation')})();
+    document.getElementById('activateDevice').onclick=async e=>{
+      const button=e.currentTarget;button.disabled=true;
+      const secret=newDeviceSecret(),result=await authorizeDevice(secret);
+      if(result?.authorized){saveDeviceSecret(secret);showGate('loading');await initHome(result.patient_name);return}
+      button.disabled=false;
+      if(result?.reason==='outro_dispositivo'){showGate('blocked');return}
+      await showLinkState();
+    };
+    (async function init(){
+      const secret=getDeviceSecret();
+      if(!token||!secret){await showLinkState();return}
+      const result=await authorizeDevice(secret);
+      if(result?.authorized){await initHome(result.patient_name);return}
+      if(result?.reason==='outro_dispositivo'){showGate('blocked');return}
+      await showLinkState();
+    })();
   </script>
 </body>
 </html>

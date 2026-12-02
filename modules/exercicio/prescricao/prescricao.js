@@ -7080,14 +7080,13 @@ async function carregarExerciciosFasePatologia(faseId) {
     return;
   }
   _patologia.exercicios = data || [];
-  // Selecionar apenas sugestões de base. As opções exigem seleção explícita do médico.
-  (data || []).forEach(row => {
-    if (row.is_optional || !_state.exercisesCatalog.find(e => e.id === row.exercise_id)) return;
-    _patologia.selecionados.set(row.exercise_id, {
-      origem: 'protocolo', context: row.context, is_optional: row.is_optional,
-      prescription_defaults: row.prescription_defaults || {}, clinical_note: row.clinical_note,
-    });
-  });
+  if (!_patologia.biblioteca) {
+    for (const row of _patologia.exercicios) {
+      if (!_state.exercisesCatalog.some(ex => ex.id === row.exercise_id) ||
+          regrasExercicioPatologia(row.exercise_id).length) continue;
+      definirSelecaoExercicioPatologia(row.exercise_id);
+    }
+  }
   renderPatologiaBody();
 }
 
@@ -8064,7 +8063,7 @@ function renderFaseCoifa() {
         </div>
           ${!alvo.biblioteca ? `<div class="gcwo-coifa-actions">
             <button type="button" class="gcBtnGhost" id="gcwoCoifaSelecionarSugestoes" ${alvo.loading ? 'disabled' : ''}>Selecionar sugestões disponíveis</button>
-            <span>${alvo.selecionados.size} selecionados para ${escHtml(_state.patient?.full_name || 'o doente')}</span>
+            <span>${alvo.selecionados.size} selecionados · desmarque o que quer retirar</span>
           </div>` : '<p>Opções para seleção clínica. A dose é definida na prescrição.</p>'}
           ${renderListaExerciciosPatologia()}
         </section>

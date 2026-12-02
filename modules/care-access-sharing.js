@@ -25,9 +25,57 @@
  el('asModules').querySelectorAll('[data-as-open]').forEach(b=>b.onclick=()=>openArea(b.dataset.asOpen));el('asModules').querySelectorAll('[data-as-include]').forEach(input=>input.onchange=async()=>{input.disabled=true;await persistAccess({[input.dataset.asInclude]:input.checked});refresh()});
  const end=portal?.access_expires_at,conflicts=keys.filter(k=>{const c=clinical(k);return end&&(c.openEnded||c.end&&new Date(c.end)>new Date(end))});el('asConflicts').hidden=!conflicts.length;el('asConflicts').textContent=conflicts.length?'Existem indicações clínicas depois do fim do acesso: '+conflicts.map(k=>accessLabels[k]).join(', ')+'. Reveja o acesso ou a prescrição. O tratamento não é suspenso automaticamente.':'';
  el('asSendSummary').textContent=patientName+'\n'+keys.map(k=>icons[k]+' '+accessLabels[k]).join('\n')+'\n'+(end?'Até '+shortDate(end):'Defina o fim do acesso antes de enviar.');
- for(const id of ['asWhatsApp','asMail','asCopy','asPreview'])el(id).disabled=!active||!keys.length||!end||!!expiry.dataset.dirty;saveExpiry.disabled=accessTerminated||!expiry.dataset.dirty;expiry.disabled=accessTerminated;el('asPreview').title='Pré-visualização local; não activa o navegador da clínica';updateMessage();
+ for(const id of ['asWhatsApp','asMail','asCopy'])el(id).disabled=!active||!keys.length||!end||!!expiry.dataset.dirty;saveExpiry.disabled=accessTerminated||!expiry.dataset.dirty;expiry.disabled=accessTerminated;el('asPreview').disabled=!keys.length;el('asPreview').title='Pré-visualização local; não activa o navegador da clínica';updateMessage();
  }
- const originalRefresh=refreshAccessCards;refreshAccessCards=function(){originalRefresh();refresh()};
+ const quick=document.createElement('section');
+ quick.id='asQuickShare';
+ quick.className='as-box';
+ quick.hidden=true;
+ quick.innerHTML=`<h3>Partilhar com o doente</h3>
+   <p id="asQuickState"></p>
+   <div class="access-share-buttons">
+     <button type="button" class="btn" id="asQuickCopy">Copiar ligação</button>
+     <button type="button" class="btn primary" id="asQuickWhatsApp">WhatsApp · só ligação</button>
+     <button type="button" class="btn" id="asQuickManage">Acesso e partilha</button>
+   </div>
+   <p id="asQuickFeedback" role="status"></p>`;
+ el('gcwoPrescricaoRoot').after(quick);
+ function quickCanShare(){
+   return ready() && !dirty && !careExercise?.hasUnsavedChanges() &&
+     (accessIncluded('pathology') || accessIncluded('activity'));
+ }
+ function refreshQuickShare(){
+   const pending=!!careExercise?.hasUnsavedChanges() || el('carePlanState').classList.contains('pending');
+   quick.hidden=!exerciseActive || pending || !el('gcwoGerar');
+   const enabled=quickCanShare()&&!pending;
+   el('asQuickCopy').hidden=el('asQuickWhatsApp').hidden=!enabled;
+   el('asQuickManage').textContent=token&&!ready()&&!accessTerminated?'Renovar validade':'Acesso e partilha';
+   el('asQuickState').textContent=enabled?'Plano disponível na ligação existente.':
+     accessTerminated?'Acompanhamento terminado.':token&&!ready()?'Ligação expirada. Renove a validade para partilhar.':
+     dirty?'Guarde as alterações clínicas antes de partilhar.':'Verifique se os exercícios estão incluídos no acesso.';
+ }
+ el('asQuickManage').onclick=()=>{
+   panel.hidden=false;
+   el('careShareToggle').setAttribute('aria-expanded','true');
+   panel.scrollIntoView({block:'start'});
+   if(token&&!ready()&&!accessTerminated)expiry.focus({preventScroll:true});
+ };
+ el('asQuickCopy').onclick=async()=>{
+   if(!quickCanShare())return;
+   try{await navigator.clipboard.writeText(portalLink());el('asQuickFeedback').textContent='Ligação copiada.'}
+   catch{el('asQuickFeedback').textContent=portalLink()}
+ };
+ el('asQuickWhatsApp').onclick=()=>{
+   if(!quickCanShare())return;
+   const number=phoneNumber(el('asPhone').value);
+   if(number&&!confirm('Abrir o WhatsApp para '+patientName+' ('+el('asPhone').value+')?'))return;
+   window.open('https://wa.me/'+(number||'')+'?text='+encodeURIComponent(portalLink()),'_blank','noopener,noreferrer');
+   el('asQuickFeedback').textContent='Confirme o destinatário no WhatsApp.';
+ };
+ const oldPlanHeader=refreshPlanHeader;
+ refreshPlanHeader=function(){oldPlanHeader();refreshQuickShare()};
+ new MutationObserver(refreshQuickShare).observe(el('gcwoPrescricaoRoot'),{childList:true});
+ const originalRefresh=refreshAccessCards;refreshAccessCards=function(){originalRefresh();refresh();refreshQuickShare()};
  const originalLoad=load;load=async function(){await originalLoad();try{const{data,error}=await sb.from('patients').select('phone,email').eq('id',patientId).single();if(error)throw error;contacts={phone:data?.phone||'',email:data?.email||''};contactLoaded=true;contactError=false;el('asPhone').value=contacts.phone;el('asEmail').value=contacts.email}catch(_){contactError=true}el('asContactsStatus').textContent=contactError?'Não foi possível consultar os contactos. Introduza e confirme o contacto para este envio.':'Contactos da ficha. Alterações aqui aplicam-se apenas a este envio.';refresh()};
  expiry.oninput=()=>{expiry.dataset.dirty='true';refresh()};saveExpiry.onclick=async()=>{const value=expiry.value;if(!value||value<isoDay(new Date())){alert('Indique uma data de fim igual ou posterior a hoje.');return}saveExpiry.disabled=true;try{await persistAccess({},dateEnd(value))}finally{refresh()}};
  el('asMessage').oninput=()=>{messageEdited=true};el('asResetMessage').onclick=()=>updateMessage(true);
