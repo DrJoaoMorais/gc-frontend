@@ -846,12 +846,21 @@ async function selectCareArea(key, exerciseMode){
  const request=++careAreaRequest;
  if(['activity','pathology','calendar'].includes(key)){
    // Changing an exercise subview can reconstruct that editor. Never discard a draft.
-   if(careExerciseArea&&careExerciseArea!==key&&(careExercise?.hasUnsavedChanges()||careExercise?.hasActiveEditor?.())){
+   const changingSubview=careExerciseArea!==key;
+   const openingProtocols=key==='pathology'&&['pathology','coifa'].includes(exerciseMode);
+   if(careExerciseArea&&(changingSubview||openingProtocols)&&(careExercise?.hasUnsavedChanges()||careExercise?.hasActiveEditor?.())){
      alert('Existem alterações no programa de exercício. Conclua ou guarde a edição antes de mudar entre o programa e o calendário.');return;
    }
    showAccessEditor(key);
    await initCareCalendar();if(request!==careAreaRequest)return;
-   if(careExerciseArea!==key){careExercise?.closePathology?.();careExercise?.open(key==='pathology'?(exerciseMode==='coifa'?'coifa':'pathology'):'calendar');careExerciseArea=key}
+   if(!careExercise)return;
+   if(changingSubview){
+     careExercise.closePathology?.();
+     careExercise.open(key==='pathology'?(exerciseMode==='coifa'?'coifa':'pathology'):'calendar');
+     careExerciseArea=key;
+   }else if(openingProtocols){
+     careExercise.open(exerciseMode);
+   }
  }else showAccessEditor(key);
 }
 async function persistAccess(modules,expires=portal?.access_expires_at||null){

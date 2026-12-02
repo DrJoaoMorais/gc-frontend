@@ -56,3 +56,20 @@ test('late exercise loading does not reopen an editor after another tab was chos
 test('history has an explicit summary destination',()=>{
  const x=setup();x.api.showAccessEditor('history');assert.ok(x.history.every(n=>!n.hidden));x.api.showAccessEditor('summary');assert.ok(x.history.every(n=>n.hidden));assert.equal(x.ids.accessDomains.hidden,false);
 });
+test('Escolher programa reopens protocols within the active pathology tab',async()=>{
+ const x=setup();
+ await x.api.selectCareArea('pathology');
+ await x.api.selectCareArea('pathology');
+ assert.equal(x.api.opened,1);
+ await x.api.selectCareArea('pathology','pathology');
+ assert.equal(x.api.opened,2);
+ assert.equal(x.api.closed,1);
+});
+test('Escolher programa protects an active editor within the pathology tab',async()=>{
+ const x=setup();
+ await x.api.selectCareArea('pathology');
+ x.api.edit(true);
+ await x.api.selectCareArea('pathology','pathology');
+ assert.equal(x.api.opened,1);
+ assert.equal(x.context.alerts,1);
+});
