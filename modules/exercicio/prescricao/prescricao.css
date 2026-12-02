@@ -227,10 +227,6 @@
 .gcwo-step1-wrap { display:flex; justify-content:center; padding:40px 16px 60px; }
 .gcwo-step1-card { width:100%; max-width:620px; background:#fff; border:1px solid #dbe3ee; border-radius:18px; padding:32px 34px; box-shadow:0 12px 34px rgba(15,45,82,.07); }
 .gcwo-step1-intro { margin:0 0 22px; font-size:13.5px; color:#64748b; line-height:1.6; text-align:center; }
-.gcwo-patient-search-wrap { min-height:48px; border:1.5px solid #cfd9e7; border-radius:12px; background:#fff; }
-.gcwo-patient-searchbox { min-height:24px; padding:3px 0; outline:none; white-space:nowrap; overflow:hidden; }
-.gcwo-patient-searchbox:empty::before { content:attr(data-placeholder); color:#94a3b8; pointer-events:none; }
-.gcwo-patient-search-wrap:focus-within { border-color:#1a56db; box-shadow:0 0 0 3px rgba(26,86,219,.1); }
 
 .gcwo-step2-shell { max-width:1420px; margin:0 auto; padding:12px 18px 42px; }
 .gcwo-patient-header { padding:18px 0 20px; border:0; background:transparent; box-shadow:none; }
@@ -2148,3 +2144,51 @@ details.gcwo-gym-catalog:not([open])>:not(summary),details.gcwo-exercicio-expand
 .gcwo-coifa-layout .gcwo-pat-modificador-item { align-items:center; min-height:28px; }
 .gcwo-coifa-layout .gcwo-pat-modificador-item input { margin:0; }
 .gcwo-coifa-layout .gcwo-pat-restricao-texto { max-width:650px; }
+
+.gcwo-search-control {
+  display:flex;
+  align-items:center;
+  gap:10px;
+  min-height:42px;
+  width:100%;
+  box-sizing:border-box;
+  padding:0 12px;
+  border:1px solid #cbd5e1;
+  border-radius:10px;
+  background:#fff;
+  color:#536982;
+}
+.gcwo-search-control svg { flex:none; }
+.gcwo-search-control:focus-within { border-color:#255fe0; box-shadow:0 0 0 3px #255fe01c; }
+.gcwo-search-control input {
+  flex:1;
+  min-width:0;
+  border:0;
+  outline:none;
+  background:transparent;
+  padding:10px 0;
+  font:inherit;
+  color:#142b47;
+}
+.gcwo-search-control input::placeholder { color:#62748a; }
+.gcwo-pat-catalog-modal .gcwo-search-control { margin-bottom:12px; }
+.gcwo-coifa-cabecalho, .gcwo-coifa-titulo, .gcwo-coifa-controlos { display:flex; flex-wrap:wrap; align-items:flex-end; gap:12px; }
+.gcwo-coifa-cabecalho { margin-block:14px 18px; column-gap:22px; }
+.gcwo-coifa-titulo { align-items:center; }
+.gcwo-coifa-titulo h2 { margin:0; }
+.gcwo-coifa-controlos { column-gap:10px; }
+.gcwo-coifa-controlos #gcwoCompararCoifa { min-height:38px; white-space:nowrap; }
+.gcwo-coifa-lado { min-width:0; margin:0; padding:0; border:0; }
+.gcwo-coifa-lado legend, .gcwo-coifa-data > span { padding:0; margin-bottom:4px; font-size:12px; font-weight:700; color:#536982; }
+.gcwo-coifa-lado:disabled, .gcwo-coifa-data:has(input:disabled) { opacity:.55; }
+.gcwo-coifa-segmentos { display:flex; gap:2px; padding:2px; border:1px solid #cbd5e1; border-radius:10px; background:#f1f5fb; }
+.gcwo-coifa-segmentos label { position:relative; }
+.gcwo-coifa-segmentos input { position:absolute; width:1px; height:1px; opacity:0; }
+.gcwo-coifa-segmentos span { display:block; padding:7px 10px; border-radius:7px; color:#142b47; font-size:13px; font-weight:650; cursor:pointer; }
+.gcwo-coifa-segmentos input:checked + span { background:#17365b; color:#fff; }
+.gcwo-coifa-segmentos input:focus-visible + span { outline:2px solid #255fe0; outline-offset:2px; }
+.gcwo-coifa-data { display:flex; flex-direction:column; }
+.gcwo-coifa-data input { min-height:38px; width:144px; box-sizing:border-box; padding:5px 8px; border:1px solid #cbd5e1; border-radius:9px; background:#fff; color:#142b47; font:inherit; }
+.gcwo-coifa-exercise-head .gcwo-procurar-catalogo { display:inline-flex; align-items:center; gap:7px; border-color:#c5d6ef; background:#edf4ff; color:#17467b; }
+.gcwo-coifa-exercise-head .gcwo-procurar-catalogo:hover { background:#dfeaff; }
+.gcwo-coifa-seguimento:empty { display:none; }

@@ -39,7 +39,7 @@ const TREINO_BASE_URL = 'https://treino.joaomorais.pt/t/';
 // <link> é injectado sempre com o mesmo URL e o browser (ou o CDN) pode continuar a
 // servir a folha de estilo antiga depois de um deploy — foi o que aconteceu a 9 ago
 // 2026 com o ecrã de 2 modos: HTML novo, CSS velho, tudo sem estilo nenhum.
-const PRESCRICAO_CSS_VERSION = '2026-12-01-coifa-horizontal';
+const PRESCRICAO_CSS_VERSION = '2026-12-02-coifa-interface';
 
 const DIAS_SEMANA = [
   { value: 'seg', label: 'Seg', full: 'Segunda-feira' },
@@ -1473,16 +1473,19 @@ function renderStep1() {
   wirePatientPicker({ focus: true });
 }
 
+function campoPesquisaPrescricao(id, label, placeholder, value = '') {
+  return `<label class="gcwo-search-control">
+    <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4 4"/></svg>
+    <input id="${escAttr(id)}" type="search" aria-label="${escAttr(label)}" placeholder="${escAttr(placeholder)}" value="${escAttr(value)}" autocomplete="off" spellcheck="false">
+  </label>`;
+}
+
 function patientPickerHtml() {
   return `    <div class="gcwo-step1-wrap gcwo-inline-patient-picker">
       <div class="gcwo-step1-card">
         <p class="gcwo-step1-intro">Selecione o doente para abrir a ligação, os módulos e o acompanhamento.</p>
 
-        <span class="gcwo-field-label">Procurar doente</span>
-        <div class="gc-search-bar gcwo-patient-search-wrap">
-          <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="7" cy="7" r="5.5" stroke="#94a3b8" stroke-width="1.4"/><path d="M11 11l3 3" stroke="#94a3b8" stroke-width="1.4" stroke-linecap="round"/></svg>
-          <div id="gcwoPatientQuery" class="gc-search-input gcwo-patient-searchbox" role="searchbox" aria-label="Nome, SNS, NIF ou telefone" contenteditable="plaintext-only" data-placeholder="Nome, SNS, NIF ou telefone" spellcheck="false"></div>
-        </div>
+        ${campoPesquisaPrescricao('gcwoPatientQuery', 'Procurar doente', 'Nome, SNS, NIF ou telefone')}
         <div id="gcwoPatientResults" class="gcwo-results" style="display:none;"></div>
       </div>
     </div>`;
@@ -1498,7 +1501,7 @@ function wirePatientPicker({ focus = false, onChoose = null } = {}) {
   input.addEventListener('input', () => {
     if (timer) clearTimeout(timer);
     searchVersion++;
-    timer = setTimeout(() => runPatientSearch(input.textContent), 250);
+    timer = setTimeout(() => runPatientSearch(input.value), 250);
   });
 
   async function runPatientSearch(term) {
@@ -7332,7 +7335,10 @@ function renderPatologiaBody() {
   const modeloOmbro = eProtocoloCoifa(protocolo) || eProtocoloBankart(protocolo);
   host.innerHTML = `
     ${_patologia.erro ? `<div class="gcwo-pat-erro">${escHtml(_patologia.erro)}</div>` : ''}
-    ${modeloOmbro ? `<div class="gcwo-coifa-actions"><button type="button" class="gcBtnGhost" id="gcwoCoifaVoltar">← Protocolos</button><h2>${escHtml(protocolo.name)}</h2></div>` : renderSeletorProtocoloPatologia()}
+    ${modeloOmbro ? `<div class="gcwo-coifa-cabecalho">
+      <div class="gcwo-coifa-titulo"><button type="button" class="gcBtnGhost" id="gcwoCoifaVoltar">← Protocolos</button><h2>${escHtml(protocolo.name)}</h2></div>
+      ${coifaEmSeguimento() ? renderControlosCirurgiaCoifa(protocolo) : ''}
+    </div>` : renderSeletorProtocoloPatologia()}
     ${_patologia.protocoloId ? `
     <div class="gcwo-pat-layout${modeloOmbro ? ' gcwo-coifa-layout' : ''}" id="gcwoPatLayout">
       <div class="gcwo-pat-main">
@@ -7756,6 +7762,27 @@ async function guardarRevisaoCoifa() {
   }
 }
 
+function renderControlosCirurgiaCoifa(protocolo) {
+  const { coifaLado, coifaCarregando, coifaSaving, dataCirurgia } = _patologia;
+  const disabled = coifaCarregando || coifaSaving ? 'disabled' : '';
+  return `<div class="gcwo-coifa-controlos">
+    <fieldset class="gcwo-coifa-lado" ${disabled}>
+      <legend>Ombro operado</legend>
+      <div class="gcwo-coifa-segmentos">
+        ${['Esquerdo', 'Direito'].map(lado => `<label>
+          <input type="radio" name="gcwoCoifaLado" value="${lado}" ${lado === coifaLado ? 'checked' : ''}>
+          <span>${lado}</span>
+        </label>`).join('')}
+      </div>
+    </fieldset>
+    <label class="gcwo-coifa-data">
+      <span>Data da cirurgia</span>
+      <input type="date" id="gcwoPatDataCirurgia" value="${escAttr(dataCirurgia || '')}" max="${escAttr(isoHoje())}" ${disabled}>
+    </label>
+    ${renderComparacaoCoifa(protocolo)}
+  </div>`;
+}
+
 function renderSeguimentoCoifa() {
   const alvo = _patologia;
   const anterior = revisaoAtualCoifa(alvo);
@@ -7766,14 +7793,12 @@ function renderSeguimentoCoifa() {
   return `<section class="gcwo-coifa-seguimento">
     ${cirurgias.length ? `<label>Cirurgia registada <select id="gcwoCoifaAnterior" ${alvo.coifaSaving ? 'disabled' : ''}><option value="">Escolher</option>${cirurgias.map(r =>
       `<option value="${escAttr(r.id)}" ${r.id === anterior?.id ? 'selected' : ''}>${escHtml(r.operated_side)} · ${escHtml(data(r.surgery_date))}</option>`).join('')}</select></label>` : ''}
-    <label>Ombro operado <select id="gcwoCoifaLado" ${alvo.coifaCarregando || alvo.coifaSaving ? 'disabled' : ''}><option value="">Escolher</option>${['Direito', 'Esquerdo'].map(lado =>
-      `<option ${lado === alvo.coifaLado ? 'selected' : ''}>${lado}</option>`).join('')}</select></label>
-    ${renderComparacaoCoifa(alvo.protocolos.find(p => p.id === alvo.protocoloId))}
     ${anterior ? '<button type="button" class="gcBtnGhost" id="gcwoCoifaPlanos">Histórico do plano do doente</button>' : ''}
     ${anterior ? `<p>Última fase validada: <strong>${escHtml(anterior.settings.phase_name || '')}</strong> · ${escHtml(data(anterior.created_at))}</p>` : ''}
     ${historico.length > 1 ? `<details><summary>Histórico de revisões</summary><ul>${historico.map(r =>
       `<li>${escHtml(data(r.created_at))} · ${escHtml(r.settings.phase_name || '')}${r.settings.patient_instruction ? ` — ${escHtml(r.settings.patient_instruction)}` : ''}</li>`).join('')}</ul></details>` : ''}
-    <p role="status">${escHtml(alvo.coifaErro || alvo.coifaMensagem || '')}</p>
+    ${semanasPosCirurgiaPatologia() != null ? `<span class="gcwo-muted">${semanasPosCirurgiaPatologia()} sem. pós-operatórias</span>` : ''}
+    ${alvo.coifaErro || alvo.coifaMensagem ? `<p role="status">${escHtml(alvo.coifaErro || alvo.coifaMensagem)}</p>` : ''}
   </section>`;
 }
 
@@ -7927,7 +7952,9 @@ function renderFaseCoifa() {
           ${alvo.biblioteca ? (bankart
             ? `<button type="button" class="gcBtnPrimary" data-pat-adicionar-fase ${alvo.loading || !_state.catalogLoaded || alvo.erro ? 'disabled' : ''}>+ Adicionar exercícios</button>`
             : '<button type="button" class="gcBtnPrimary" id="gcwoCoifaEscolherDoente">Preparar plano para um doente</button>')
-            : '<button type="button" class="gcBtnPrimary" id="gcwoPatAdicionarExercicio">+ Procurar no catálogo</button>'}
+            : `<button type="button" class="gcBtnGhost gcwo-procurar-catalogo" id="gcwoPatAdicionarExercicio">
+              <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4 4"/></svg>
+              Procurar no catálogo</button>`}
         </div>
           ${coifaEmSeguimento() ? `<div class="gcwo-coifa-actions">
             <button type="button" class="gcBtnGhost" id="gcwoCoifaSelecionarSugestoes" ${alvo.loading ? 'disabled' : ''}>Selecionar sugestões disponíveis</button>
@@ -8083,7 +8110,7 @@ function renderFasesPatologia() {
   const semanasPos = ehCirurgico ? semanasPosCirurgiaPatologia() : null;
   return `
     ${coifaEmSeguimento() ? renderSeguimentoCoifa() : ''}
-    ${ehCirurgico && !_patologia.biblioteca ? `<div class="gcwo-field gcwo-pat-cirurgia-field">
+    ${ehCirurgico && !_patologia.biblioteca && !coifaEmSeguimento() ? `<div class="gcwo-field gcwo-pat-cirurgia-field">
       <span class="gcwo-field-label">Data da cirurgia <small>(opcional)</small></span>
       <input type="date" id="gcwoPatDataCirurgia" ${_patologia.coifaCarregando || _patologia.coifaSaving ? 'disabled' : ''} value="${escAttr(_patologia.dataCirurgia || '')}" max="${escAttr(isoHoje())}">
       ${semanasPos != null ? `<div class="gcwo-pat-hint">${semanasPos} semana${semanasPos === 1 ? '' : 's'} pós-operatório.</div>` : ''}
@@ -8256,16 +8283,13 @@ function renderCatalogoPatologiaOverlay() {
       <div class="gcwo-modal gcwo-pat-catalog-modal">
         <div class="gcwo-modal-head"><h3>${coifaEmSeguimento() ? 'Acrescentar ao plano do doente' : 'Adicionar exercício do catálogo'}</h3><button type="button" id="gcwoPatCatalogFechar" title="Fechar">${ICON_CLOSE}</button></div>
         <div class="gcwo-modal-body">
+          ${campoPesquisaPrescricao('gcwoPatCatalogBusca', 'Pesquisar no catálogo', 'Pesquisar por nome do exercício', _patologia.catalogBusca)}
           <div class="gcwo-filter-line"><span class="gcwo-filter-label">Mostrar</span><div class="gcwo-chips">
             ${CATALOG_FILTROS.map(f => `<button type="button" class="gcwo-chip${_patologia.catalogFiltro === f.value ? ' on' : ''}" data-pat-cat-filtro="${escAttr(f.value)}">${escHtml(f.label)}</button>`).join('')}
           </div></div>
           <div class="gcwo-filter-line"><span class="gcwo-filter-label">Material</span><div class="gcwo-chips gcwo-equip-chips">
             ${EQUIPAMENTO_FILTROS.map(eq => `<button type="button" class="gcwo-chip${_patologia.catalogEquip.has(eq) ? ' on' : ''}" data-pat-cat-equip="${escAttr(eq)}">${escHtml(eq)}</button>`).join('')}
           </div></div>
-          <div class="gc-search-bar">
-            <svg width="14" height="14" viewBox="0 0 16 16" fill="none"><circle cx="7" cy="7" r="5.5" stroke="#94a3b8" stroke-width="1.4"/><path d="M11 11l3 3" stroke="#94a3b8" stroke-width="1.4" stroke-linecap="round"/></svg>
-            <input id="gcwoPatCatalogBusca" type="search" class="gc-search-input" placeholder="Pesquisar exercício…" autocomplete="off" spellcheck="false" value="${escAttr(_patologia.catalogBusca)}">
-          </div>
           <div class="gcwo-catpick-grid">
             ${_state.catalogLoaded ? (list.length ? list.map(ex => `
               <button type="button" class="gcwo-catpick-card${_patologia.selecionados.has(ex.id) ? ' added' : ''}" data-pat-cat-exid="${escAttr(ex.id)}" aria-pressed="${_patologia.selecionados.has(ex.id)}">
@@ -8365,10 +8389,12 @@ function wirePatologiaBody() {
     if (coifaEmSeguimento()) recuperarRevisaoCoifa();
     else renderPatologiaBody();
   });
-  document.getElementById('gcwoCoifaLado')?.addEventListener('change', e => {
-    _patologia.coifaLado = e.target.value;
+  host.querySelectorAll('input[name="gcwoCoifaLado"]').forEach(input => input.addEventListener('change', () => {
+    if (!input.checked) return;
+    _patologia.coifaLado = input.value;
     recuperarRevisaoCoifa();
-  });
+    host.querySelector('input[name="gcwoCoifaLado"]:checked')?.focus();
+  }));
   document.getElementById('gcwoCoifaAnterior')?.addEventListener('change', e => {
     const row = _patologia.coifaRevisoes.find(r => r.id === e.target.value);
     if (!row) return;
