@@ -7336,7 +7336,12 @@ function renderPatologiaBody() {
   host.innerHTML = `
     ${_patologia.erro ? `<div class="gcwo-pat-erro">${escHtml(_patologia.erro)}</div>` : ''}
     ${modeloOmbro ? `<div class="gcwo-coifa-cabecalho">
-      <div class="gcwo-coifa-titulo"><button type="button" class="gcBtnGhost" id="gcwoCoifaVoltar">← Protocolos</button><h2>${escHtml(protocolo.name)}</h2></div>
+      <div class="gcwo-coifa-titulo">
+        <button type="button" class="gcBtnGhost" id="gcwoCoifaVoltar">← Protocolos</button>
+        <h2>${escHtml(protocolo.name)}</h2>
+        ${_patologia.biblioteca && eProtocoloCoifa(protocolo)
+          ? '<button type="button" class="gcBtnPrimary" id="gcwoCoifaEscolherDoente">Preparar plano para um doente</button>' : ''}
+      </div>
       ${coifaEmSeguimento() ? renderControlosCirurgiaCoifa(protocolo) : ''}
     </div>` : renderSeletorProtocoloPatologia()}
     ${_patologia.protocoloId ? `
@@ -7950,8 +7955,7 @@ function renderFaseCoifa() {
       <div class="gcwo-coifa-columns">
         <section class="gcwo-pat-fase-detalhe"><div class="gcwo-coifa-exercise-head"><h4>Exercícios da fase</h4>
           ${alvo.biblioteca ? (bankart
-            ? `<button type="button" class="gcBtnPrimary" data-pat-adicionar-fase ${alvo.loading || !_state.catalogLoaded || alvo.erro ? 'disabled' : ''}>+ Adicionar exercícios</button>`
-            : '<button type="button" class="gcBtnPrimary" id="gcwoCoifaEscolherDoente">Preparar plano para um doente</button>')
+            ? `<button type="button" class="gcBtnPrimary" data-pat-adicionar-fase ${alvo.loading || !_state.catalogLoaded || alvo.erro ? 'disabled' : ''}>+ Adicionar exercícios</button>` : '')
             : `<button type="button" class="gcBtnGhost gcwo-procurar-catalogo" id="gcwoPatAdicionarExercicio">
               <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4 4"/></svg>
               Procurar no catálogo</button>`}
