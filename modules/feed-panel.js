@@ -75,7 +75,7 @@ export function openFeedPanel(patientId, sessionClinicId, options = {}) {
   return iframe;
 }
 
-const ACOMPANHAMENTO_URL = "/modules/acompanhamento-clinico.html?v=2026-12-02-botao-cabecalho-coifa";
+const ACOMPANHAMENTO_URL = "/modules/acompanhamento-clinico.html?v=2026-12-02-modelo-bankart";
 
 /* ---- openAcompanhamentoPanel ----
    Mesmo iframe/mecanismo do openFeedPanel, mas reabre directamente a área de
@@ -103,7 +103,7 @@ export function openAcompanhamentoPanel(patientId, clinicId, options = {}) {
   if (patientId) params.set("patientId", patientId);
   if (clinicId)  params.set("clinicId", clinicId);
 
-  if (['blank', 'pathology', 'coifa', 'previous', 'catalog'].includes(options.mode)) params.set('mode', options.mode);
+  if (['blank', 'pathology', 'coifa', 'bankart', 'previous', 'catalog'].includes(options.mode)) params.set('mode', options.mode);
   selectPanelNavigation(canAccessExercise() ? 'exercicio-clinico' : 'doentes');
   content.scrollTop = 0;
   iframe.src = `${ACOMPANHAMENTO_URL}&${params.toString()}`;

@@ -769,7 +769,7 @@ export async function initCarePrescription({ patientId, clinicId, portalLinkId, 
     hasUnsavedChanges() { return haSessoesPorGravar() || !!_criarTreino?.dirty || !!_panelDraft || !!_pendingSlot; },
     open(mode) {
       if (_embeddedCare.saving) return;
-      if (mode === 'coifa' && !step2EmEdicao()) abrirPatologia({ abrirCoifa: true });
+      if (['coifa', 'bankart'].includes(mode) && !step2EmEdicao()) abrirPatologia({ protocoloInicial: mode });
       else if (mode === 'pathology' && !step2EmEdicao()) abrirPatologia();
       else if (mode === 'previous' && !step2EmEdicao()) openHistoryModal();
       else if (mode === 'catalog' && !step2EmEdicao()) initCatalogo({ onVoltar: voltarDaCatalogo });
@@ -6949,14 +6949,14 @@ function semanasPosCirurgiaPatologia() {
   return Math.floor((diasEntreInclusivo(_patologia.dataCirurgia, hoje) - 1) / 7);
 }
 
-async function abrirPatologia({ biblioteca = false, abrirCoifa = false } = {}) {
+async function abrirPatologia({ biblioteca = false, protocoloInicial = null } = {}) {
   _patologia = freshPatologia();
   _patologia.biblioteca = biblioteca;
   const alvo = _patologia;
   renderPatologia();
   await carregarProtocolosCatalogo();
-  if (abrirCoifa && _patologia === alvo) {
-    const protocolo = alvo.protocolos.find(eProtocoloCoifa);
+  if (protocoloInicial && _patologia === alvo) {
+    const protocolo = alvo.protocolos.find(protocoloInicial === 'bankart' ? eProtocoloBankart : eProtocoloCoifa);
     if (protocolo) await carregarFasesPatologia(protocolo.id);
   }
 }
@@ -7339,7 +7339,7 @@ function renderPatologiaBody() {
       <div class="gcwo-coifa-titulo">
         <button type="button" class="gcBtnGhost" id="gcwoCoifaVoltar">← Protocolos</button>
         <h2>${escHtml(protocolo.name)}</h2>
-        ${_patologia.biblioteca && eProtocoloCoifa(protocolo)
+        ${_patologia.biblioteca && modeloOmbro
           ? '<button type="button" class="gcBtnPrimary" id="gcwoCoifaEscolherDoente">Preparar plano para um doente</button>' : ''}
       </div>
       ${coifaEmSeguimento() ? renderControlosCirurgiaCoifa(protocolo) : ''}
@@ -7902,11 +7902,12 @@ async function abrirHistoricoPlanoCoifa() {
   }
 }
 
-function escolherDoenteParaCoifa() {
+function escolherDoenteParaProtocoloOmbro() {
+  const modo = bankartAbertoNoEditor() ? 'bankart' : 'coifa';
   const host = document.getElementById('gcwoPatLayout');
   const dialog = document.createElement('dialog');
   dialog.className = 'gcwo-coifa-comparacao';
-  dialog.setAttribute('aria-label', 'Escolher doente para o plano da coifa');
+  dialog.setAttribute('aria-label', 'Escolher doente para o plano de exercícios');
   dialog.innerHTML = `<form method="dialog"><button class="gcBtnGhost">Fechar</button></form>
     <h3>Escolher doente</h3>${patientPickerHtml()}`;
   dialog.addEventListener('close', () => dialog.remove(), { once: true });
@@ -7915,14 +7916,14 @@ function escolherDoenteParaCoifa() {
   wirePatientPicker({ focus: true, onChoose: (doente, clinicId) => {
     if (!clinicId) { window.alert('Este doente não tem uma clínica ativa identificada.'); return; }
     dialog.close();
-    openPatientCare(doente.id, clinicId, 'coifa');
+    openPatientCare(doente.id, clinicId, modo);
   } });
 }
 
-function selecionarSugestoesCoifa() {
-  if (!coifaEmSeguimento() || _patologia.loading) return;
+function selecionarSugestoesOmbro() {
+  if (_patologia.biblioteca || _patologia.loading) return;
   for (const row of _patologia.exercicios) {
-    if (_patologia.selecionados.has(row.exercise_id) || regrasExercicioCoifa(row.exercise_id).length ||
+    if (_patologia.selecionados.has(row.exercise_id) || regrasExercicioPatologia(row.exercise_id).length ||
         !_state.exercisesCatalog.some(ex => ex.id === row.exercise_id)) continue;
     definirSelecaoExercicioPatologia(row.exercise_id);
   }
@@ -7960,9 +7961,9 @@ function renderFaseCoifa() {
               <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4 4"/></svg>
               Procurar no catálogo</button>`}
         </div>
-          ${coifaEmSeguimento() ? `<div class="gcwo-coifa-actions">
+          ${!alvo.biblioteca ? `<div class="gcwo-coifa-actions">
             <button type="button" class="gcBtnGhost" id="gcwoCoifaSelecionarSugestoes" ${alvo.loading ? 'disabled' : ''}>Selecionar sugestões disponíveis</button>
-            <span>${alvo.selecionados.size} selecionados para ${escHtml(_state.patient.full_name || 'o doente')}</span>
+            <span>${alvo.selecionados.size} selecionados para ${escHtml(_state.patient?.full_name || 'o doente')}</span>
           </div>` : '<p>Opções para seleção clínica. A dose é definida na prescrição.</p>'}
           ${renderListaExerciciosPatologia()}
         </section>
@@ -8091,6 +8092,7 @@ function renderEtapasBankart() {
     return `<button type="button" class="gcwo-pat-fase-card${atual ? ' on' : ''}" data-pat-fase="${escAttr(fase.id)}" aria-pressed="${atual}">
       <div class="gcwo-pat-fase-nome">${i+1}. ${escHtml(titulo)}</div>
       <div class="gcwo-pat-fase-meta">${i === 1 ? `${grupo[0].anchor_from}–${grupo[1].anchor_to} semanas · duas subfases` : escHtml(periodoFasePatologia(fase))}</div>
+      ${renderContagensFasePatologia(grupo)}
     </button>`;
   }).join('');
 }
@@ -8131,18 +8133,24 @@ function renderFaseCardPatologia(f, semanasPos) {
   const compativel = f.anchor_kind === 'semana_pos_cirurgia' && semanasPos != null
     && semanasPos >= (f.anchor_from ?? 0) && (f.anchor_to == null || semanasPos < f.anchor_to);
   const anchorTxt = periodoFasePatologia(f);
-  const nObjetivos = (f.data?.objetivos?.length || 0) + (f.data?.objetivos_serie?.length || 0);
-  const nExercicios = _patologia.faseExerciciosCount[f.id];
   return `
     <button type="button" class="gcwo-pat-fase-card${seleccionada ? ' on' : ''}" data-pat-fase="${escAttr(f.id)}">
       <div class="gcwo-pat-fase-nome">${escHtml(f.phase_order)}. ${escHtml(f.name)}</div>
       ${compativel ? `<div class="gcwo-pat-fase-badge">Pelo tempo pós-operatório, esta é a fase compatível</div>` : ''}
       <div class="gcwo-pat-fase-meta">${escHtml(anchorTxt)}</div>
-      <div class="gcwo-pat-fase-stats">
-        <span>${nObjetivos} objetivo${nObjetivos === 1 ? '' : 's'}/critério${nObjetivos === 1 ? '' : 's'}</span>
-        <span>${nExercicios == null ? '…' : nExercicios} exercício${nExercicios === 1 ? '' : 's'}</span>
-      </div>
+      ${renderContagensFasePatologia([f])}
     </button>`;
+}
+
+function renderContagensFasePatologia(fases) {
+  const nObjetivos = fases.reduce((total, f) =>
+    total + (f.data?.objetivos?.length || 0) + (f.data?.objetivos_serie?.length || 0), 0);
+  const contagens = fases.map(f => _patologia.faseExerciciosCount[f.id]);
+  const nExercicios = contagens.some(n => n == null) ? null : contagens.reduce((total, n) => total + n, 0);
+  return `<div class="gcwo-pat-fase-stats">
+    <span>${nObjetivos} objetivo${nObjetivos === 1 ? '' : 's'}/critério${nObjetivos === 1 ? '' : 's'}</span>
+    <span>${nExercicios ?? '…'} exercício${nExercicios === 1 ? '' : 's'}${fases.length > 1 ? ' nas subfases' : ''}</span>
+  </div>`;
 }
 
 function renderFaseDetalheEExerciciosPatologia() {
@@ -8345,8 +8353,8 @@ function wirePatologiaBody() {
       if (status) status.textContent = ' Texto selecionado para copiar.';
     }
   });
-  document.getElementById('gcwoCoifaEscolherDoente')?.addEventListener('click', escolherDoenteParaCoifa);
-  document.getElementById('gcwoCoifaSelecionarSugestoes')?.addEventListener('click', selecionarSugestoesCoifa);
+  document.getElementById('gcwoCoifaEscolherDoente')?.addEventListener('click', escolherDoenteParaProtocoloOmbro);
+  document.getElementById('gcwoCoifaSelecionarSugestoes')?.addEventListener('click', selecionarSugestoesOmbro);
   host.querySelectorAll('#gcwoPatEditarBase, [data-pat-adicionar-fase]').forEach(button => button.addEventListener('click', () => {
     const fase = _patologia.fases.find(f => f.id === _patologia.faseId);
     abrirEditorProtocolo({

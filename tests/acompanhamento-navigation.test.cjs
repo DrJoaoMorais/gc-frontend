@@ -16,7 +16,7 @@ function setup(){
  const context={document:{body:{dataset:{},classList:{toggle(){}}},querySelectorAll(s){return s==='.config .module'?modules:s==='.care-area-tabs [data-care-area]'?tabs:history},querySelector(s){return s==='.layout'?layout:s==='.config-actions'?actions:breadcrumb}},$:id=>ids[id],alert:()=>{context.alerts++},alerts:0};
  vm.createContext(context);
  const start=html.indexOf('function showAccessEditor(key){'),end=html.indexOf('async function persistAccess(',start);
- vm.runInContext(`let careArea='summary',careExerciseArea=null,careAreaRequest=0;let pending=false,editing=false,closed=0,opened=0;let careExercise={hasUnsavedChanges:()=>pending,hasActiveEditor:()=>editing,closePathology:()=>closed++,open:()=>opened++};let initCareCalendar=async()=>{};${html.slice(start,end)};globalThis.api={selectCareArea,showAccessEditor,get area(){return careArea},get closed(){return closed},get opened(){return opened},draft(value){pending=value},edit(value){editing=value},wait(fn){initCareCalendar=fn}}`,context);
+ vm.runInContext(`let careArea='summary',careExerciseArea=null,careAreaRequest=0;let pending=false,editing=false,closed=0,opened=0,lastMode;let careExercise={hasUnsavedChanges:()=>pending,hasActiveEditor:()=>editing,closePathology:()=>closed++,open:mode=>{opened++;lastMode=mode}};let initCareCalendar=async()=>{};${html.slice(start,end)};globalThis.api={selectCareArea,showAccessEditor,get area(){return careArea},get closed(){return closed},get opened(){return opened},get lastMode(){return lastMode},draft(value){pending=value},edit(value){editing=value},wait(fn){initCareCalendar=fn}}`,context);
  return {...context,api:context.api,ids,modules,tabs,layout,actions,history,form,context};
 }
 test('all inline scripts parse',()=>{
@@ -72,4 +72,12 @@ test('Escolher programa protects an active editor within the pathology tab',asyn
  await x.api.selectCareArea('pathology','pathology');
  assert.equal(x.api.opened,1);
  assert.equal(x.context.alerts,1);
+});
+test('Bankart opens the selected protocol in the patient pathology tab',async()=>{
+ const x=setup();
+ await x.api.selectCareArea('pathology','bankart');
+ assert.equal(x.api.area,'pathology');
+ assert.equal(x.api.lastMode,'bankart');
+ await x.api.selectCareArea('pathology','coifa');
+ assert.equal(x.api.lastMode,'coifa');
 });
