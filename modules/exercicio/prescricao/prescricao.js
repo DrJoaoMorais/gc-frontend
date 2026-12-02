@@ -769,7 +769,7 @@ export async function initCarePrescription({ patientId, clinicId, portalLinkId, 
     hasUnsavedChanges() { return haSessoesPorGravar() || !!_criarTreino?.dirty || !!_panelDraft || !!_pendingSlot; },
     open(mode) {
       if (_embeddedCare.saving) return;
-      if (['coifa', 'bankart'].includes(mode) && !step2EmEdicao()) abrirPatologia({ protocoloInicial: mode });
+      if (['coifa', 'bankart', 'tsa', 'rsa'].includes(mode) && !step2EmEdicao()) abrirPatologia({ protocoloInicial: mode });
       else if (mode === 'pathology' && !step2EmEdicao()) abrirPatologia();
       else if (mode === 'previous' && !step2EmEdicao()) openHistoryModal();
       else if (mode === 'catalog' && !step2EmEdicao()) initCatalogo({ onVoltar: voltarDaCatalogo });
@@ -6863,7 +6863,7 @@ function freshPatologia() {
 // Protocolo sem modificadores definidos (ainda o caso de TSA/RSA/Capsulite) → secção não aparece.
 function modificadoresDoProtocoloActual() {
   const p = _patologia.protocolos.find(x => x.id === _patologia.protocoloId);
-  return eProtocoloBankart(p) ? MODIFICADORES_BANKART : (p?.data?.modificadores || []);
+  return eProtocoloBankart(p) ? MODIFICADORES_BANKART : (MODIFICADORES_ARTROPLASTIA[modeloProtocoloOmbro(p)] || p?.data?.modificadores || []);
 }
 
 // Cada fase pode definir o seu próprio texto em data.modificadores_cuidados[key] (jsonb, sem
@@ -6955,7 +6955,7 @@ async function abrirPatologia({ biblioteca = false, protocoloInicial = null } = 
   renderPatologia();
   await carregarProtocolosCatalogo();
   if (protocoloInicial && _patologia === alvo) {
-    const protocolo = alvo.protocolos.find(protocoloInicial === 'bankart' ? eProtocoloBankart : eProtocoloCoifa);
+    const protocolo = alvo.protocolos.find(p => modeloProtocoloOmbro(p) === protocoloInicial);
     if (protocolo) await carregarFasesPatologia(protocolo.id);
   }
 }
@@ -7106,6 +7106,10 @@ function alternarSelecaoExercicioPatologia(exId) {
 
 function adicionarExercicioCatalogoPatologia(exId) {
   if (_patologia.selecionados.has(exId)) return;
+  if (regrasExercicioPatologia(exId).some(r => r.bloqueado)) {
+    window.alert('Este exercício está indisponível para esta fase ou particularidade cirúrgica.');
+    return;
+  }
   definirSelecaoExercicioPatologia(exId);
   if (!_patologia.exercicios.some(row => row.exercise_id === exId) && !_patologia.adicionadosCatalogo.includes(exId)) {
     _patologia.adicionadosCatalogo.push(exId);
@@ -7211,6 +7215,12 @@ function avancarParaPrescricaoPatologia() {
   const bankart = bankartAbertoNoEditor();
   const confirmacoes = ombroEmSeguimento() || bankart ? [...grupos.values()].flat()
     .map(({ex}) => ex).filter(ex => regrasExercicioPatologia(ex.id).length) : [];
+  const bloqueado = confirmacoes.find(ex => regrasExercicioPatologia(ex.id).some(r => r.bloqueado));
+  if (bloqueado) {
+    _patologia.coifaEnvioErro = `Retire «${bloqueado.name}» da seleção. O exercício está indisponível nesta fase.`;
+    renderPatologiaBody();
+    return;
+  }
   const pendenteConfirmar = confirmacoes.find(ex => !confirmacaoExercicioCoifa(ex.id));
   if (pendenteConfirmar) {
     _patologia.coifaMostrarDoente = false;
@@ -7258,13 +7268,12 @@ function avancarParaPrescricaoPatologia() {
       return item;
     }) });
   });
-  const eCoifa = eProtocoloCoifa(protocolo);
-  const faseDoente = eCoifa ? faseParaDoenteCoifa(fase) : (bankart ? faseParaDoenteBankart(fase) : fase);
+  const faseDoente = faseParaDoenteOmbro(fase, modeloOmbroAtual());
   const instrucao = _patologia.coifaInstrucao?.trim();
   const cuidados = ombroEmSeguimento() ? (instrucao ? [{ label: 'Indicação individual', texto: instrucao }] : []) : listaCuidadosEspecificosPatologia();
   const orientacao = orientacaoParaSessao(faseDoente, cuidados);
   const raiz = ombroEmSeguimento() ? raizRevisaoCoifa(_patologia) : null;
-  const pendente = { ...orientacao, recommendations_scope: (raiz && `${bankart ? 'bankart' : 'coifa'}:${raiz.id}`) || fase?.data?.recommendations_scope || `${protocolo?.id || ''}:${fase?.id || ''}`, protocoloNome: protocolo?.name || '', faseNome: fase?.name || '', recomendacoes: recomendacoesParaSessao(faseDoente), grupos: gruposArr };
+  const pendente = { ...orientacao, recommendations_scope: (raiz && `${modeloOmbroAtual()}:${raiz.id}`) || fase?.data?.recommendations_scope || `${protocolo?.id || ''}:${fase?.id || ''}`, protocoloNome: protocolo?.name || '', faseNome: fase?.name || '', recomendacoes: recomendacoesParaSessao(faseDoente), grupos: gruposArr };
   if (raiz || bankart) {
     abrirPreviaPlanoCoifa(pendente, () => passarPatologiaAoPlano(pendente));
     return;
@@ -7333,7 +7342,7 @@ function renderPatologiaBody() {
   const host = document.getElementById('gcwoPatologiaBody');
   if (!host || !_patologia) return;
   const protocolo = _patologia.protocolos.find(p => p.id === _patologia.protocoloId);
-  const modeloOmbro = eProtocoloCoifa(protocolo) || eProtocoloBankart(protocolo);
+  const modeloOmbro = modeloProtocoloOmbro(protocolo);
   host.innerHTML = `
     ${_patologia.erro ? `<div class="gcwo-pat-erro">${escHtml(_patologia.erro)}</div>` : ''}
     ${modeloOmbro ? `<div class="gcwo-coifa-cabecalho">
@@ -7382,7 +7391,7 @@ const CATALOGO_VISUAL_PATOLOGIA = [
       { nome: 'Artroscopia de Descompressão / Acromioplastia', img: 'ombro-descompressao' },
       { nome: 'Estabilização Artroscópica — Bankart + Remplissage', img: 'ombro-bankart', match: ['bankart com remplissage'] },
       { nome: 'Artroplastia do Ombro (Total ou Invertida)', img: 'ombro-artroplastia', match: [
-        { q: 'artroplastia anatomica do ombro', rotulo: 'Total (TSA)' },
+        { q: 'artroplastia anatomica do ombro', rotulo: 'Total anatómica (TSA)' },
         { q: 'artroplastia invertida do ombro', rotulo: 'Invertida (RSA)' }] },
     ] },
     { area: 'Cotovelo', itens: [
@@ -7634,7 +7643,95 @@ const REGRAS_EXERCICIOS_BANKART = [
   { key: 'bankartSubscapular', fichas: ['passiva','externaAssistida','externaElastico','externaLateral','externa90','internaIsometrica','internaElastico','interna90'], detalhe: 'Subescapular reparado · confirme a proteção da rotação externa ou a autorização para ativação e carga em rotação interna.' },
 ];
 
+function modeloProtocoloOmbro(p) {
+  if (eProtocoloCoifa(p)) return 'coifa';
+  if (eProtocoloBankart(p)) return 'bankart';
+  if (p?.kind !== 'cirurgico' || p.region !== 'ombro') return null;
+  const nome = normalizarPesquisaPatologia(p.name);
+  if (nome === 'artroplastia anatomica do ombro (tsa)') return 'tsa';
+  if (nome === 'artroplastia invertida do ombro (rsa)') return 'rsa';
+  return null;
+}
+
+function modeloOmbroAtual() {
+  return modeloProtocoloOmbro(_patologia.protocolos.find(p => p.id === _patologia.protocoloId));
+}
+
+function faseParaDoenteOmbro(fase, modelo) {
+  if (modelo === 'coifa') return faseParaDoenteCoifa(fase);
+  if (modelo === 'bankart') return faseParaDoenteBankart(fase);
+  return fase;
+}
+
+const restricaoCirurgiaoArtroplastia = { key: 'surgeonRestriction', label: 'Restrição específica do cirurgião', type: 'text' };
+const tuberosidades = { key: 'tuberosidades', label: 'Fratura com tuberosidades reparadas', default_text: 'Confirmar consolidação e autorização antes de iniciar elevação ativa ou rotação externa ativa.' };
+const glenoide = { key: 'glenoide', label: 'Reconstrução ou enxerto glenoideu', default_text: 'Confirmar a autorização para apoio de peso e a progressão de cargas.' };
+const subescapular = { key: 'subescapularArtroplastia', label: 'Subescapular reparado', default_text: 'Confirmar o limite de rotação externa e a autorização para rotação interna contra resistência.' };
+
+const MODIFICADORES_ARTROPLASTIA = {
+  tsa: [
+    { ...subescapular, label: 'Tenotomia ou desinserção do subescapular com reparação' },
+    { key: 'osteotomia', label: 'Osteotomia do tubérculo menor', default_text: 'Confirmar consolidação radiográfica antes de introduzir rotação interna resistida e verificar o limite operatório de rotação externa.' },
+    { key: 'viaPoupadora', label: 'Via poupadora do subescapular', default_text: 'Confirmar os limites operatórios antes de alterar a proteção e a progressão do protocolo-base.' },
+    tuberosidades, glenoide,
+    { key: 'coifaReparada', label: 'Reparação associada da coifa', default_text: 'Respeitar as restrições da reparação da coifa antes de progredir mobilidade ativa ou resistência.' },
+    restricaoCirurgiaoArtroplastia,
+  ],
+  rsa: [
+    subescapular, tuberosidades, glenoide,
+    { key: 'revisao', label: 'Cirurgia de revisão ou osso de má qualidade', default_text: 'Confirmar o calendário individual de mobilidade, apoio e carga.' },
+    { key: 'deltoide', label: 'Deltóide desinserido e reparado', default_text: 'Confirmar autorização para ativação, elevação e carga do deltóide.' },
+    { key: 'transferencia', label: 'Transferência tendinosa', default_text: 'Respeitar a posição da ortótese e iniciar a reeducação da transferência com supervisão clínica.' },
+    { key: 'instabilidade', label: 'Instabilidade documentada', default_text: 'Confirmar a duração das restrições à extensão, adução e rotação interna combinadas.' },
+    restricaoCirurgiaoArtroplastia,
+  ],
+};
+
+function regrasExercicioArtroplastia(id, modelo) {
+  const ex = _state.exercisesCatalog.find(e => e.id === id);
+  const nome = normalizarPesquisaPatologia(ex?.name);
+  const fase = _patologia.fases.find(f => f.id === _patologia.faseId);
+  const semana = semanasPosCirurgiaPatologia();
+  const modificadores = _patologia.surgicalModifiers;
+  const regras = [];
+  if (/bastao/.test(nome) && (fase?.phase_order === 1 || (semana ?? fase?.anchor_from ?? 0) < 8)) {
+    regras.push({ bloqueado: true, detalhe: 'Bastão indisponível na fase de proteção e antes da semana 8.' });
+  }
+  if (modelo === 'tsa' && /rotacao interna.*(elastico|resist|isometr)/.test(nome) && (fase?.phase_order <= 2 || (semana ?? fase?.anchor_from ?? 0) < 12)) {
+    regras.push({ bloqueado: true, detalhe: 'Rotação interna resistida indisponível nas primeiras duas fases e antes da semana 12.' });
+  }
+  if (modelo === 'rsa' && /atras das costas|mao atras/.test(nome)) {
+    const minimo = modificadores.instabilidade ? 16 : 12;
+    regras.push({ key: 'instabilidade', bloqueado: (semana ?? fase?.anchor_from ?? 0) < minimo,
+      detalhe: 'Confirme autorização individual para movimento atrás das costas e indique a amplitude permitida.' });
+  }
+  const distal = /^(mobilidade (cervical|de mao)|flexao\/extensao do cotovelo)/.test(nome);
+  const protecao = fase?.phase_order === 1 || (semana != null && semana < 6);
+  const mobilidadeProtegida = /prom|pendular|pendulares|deslizamento na mesa|assistid/.test(nome);
+  if (!distal && protecao && !mobilidadeProtegida &&
+      /elevacao|flexao.*ombro|abducao|rotacao|isometr|remada|parede|apoio/.test(nome)) {
+    regras.push({ bloqueado: true, detalhe: 'Esta ficha de ativação, resistência ou apoio fica indisponível na fase de proteção.' });
+  }
+  if (!distal && protecao && modificadores.transferencia &&
+      /rotacao interna|aducao/.test(nome)) {
+    regras.push({ key: 'transferencia', bloqueado: true, detalhe: 'Transferência tendinosa · este movimento fica indisponível na fase de proteção.' });
+  }
+  if (!distal) {
+    for (const opt of MODIFICADORES_ARTROPLASTIA[modelo]) {
+      if (modificadores[opt.key]) {
+        regras.push({ key: opt.key, detalhe: opt.type === 'text'
+          ? ('Respeite a restrição do cirurgião. ' + (_patologia.surgicalModifiersText[opt.key] || ''))
+          : opt.default_text });
+      }
+    }
+    if (!regras.length) regras.push({ detalhe: 'Confirme a autorização para este exercício e indique a amplitude ou a carga permitida.' });
+  }
+  return regras;
+}
+
 function regrasExercicioPatologia(id) {
+  const modelo = modeloOmbroAtual();
+  if (MODIFICADORES_ARTROPLASTIA[modelo]) return regrasExercicioArtroplastia(id, modelo);
   if (bankartAbertoNoEditor()) {
     return REGRAS_EXERCICIOS_BANKART.filter(regra => (!regra.key || _patologia.surgicalModifiers[regra.key]) &&
       regra.fichas.some(ficha => EXERCICIOS_BANKART[ficha] === id));
@@ -7665,6 +7762,8 @@ function renderConfirmacaoExercicioCoifa(ex, marcado) {
   if (!ombroEmSeguimento() && !bankartAbertoNoEditor() && !_patologia.biblioteca) return '';
   const regras = regrasExercicioPatologia(ex.id);
   if (!regras.length) return '';
+  const bloqueios = regras.filter(regra => regra.bloqueado);
+  if (bloqueios.length) return `<span class="gcwo-pat-clinical-note">Indisponível · ${bloqueios.map(r => escHtml(r.detalhe)).join(' ')}</span>`;
   if (_patologia.biblioteca) return `<span class="gcwo-pat-clinical-note">${regras.map(r => escHtml(r.detalhe)).join(' ')}</span>`;
   const instrucao = confirmacaoExercicioCoifa(ex.id);
   return `<span class="gcwo-pat-optional-tag">${instrucao ? 'Condições confirmadas' : 'Requer confirmação'}</span>
@@ -7678,13 +7777,13 @@ function renderConfirmacaoExercicioCoifa(ex, marcado) {
 function ombroEmSeguimento() {
   if (_patologia.biblioteca || !_state.patient?.id || !_state.clinicId) return false;
   const protocolo = _patologia.protocolos.find(p => p.id === _patologia.protocoloId);
-  return eProtocoloCoifa(protocolo) || eProtocoloBankart(protocolo);
+  return modeloProtocoloOmbro(protocolo);
 }
 
 async function carregarRevisoesCoifa(alvo) {
   const patientId = _state.patient.id, clinicId = _state.clinicId;
   const protocoloId = alvo.protocoloId;
-  const { data, error } = await window.sb.from(bankartAbertoNoEditor() ? 'wo_bankart_reviews' : 'wo_coifa_reviews')
+  const { data, error } = await window.sb.from(`wo_${modeloOmbroAtual()}_reviews`)
     .select('id,surgery_date,operated_side,phase_id,settings,created_at')
     .eq('patient_id', patientId).eq('clinic_id', clinicId)
     .order('created_at', { ascending: false }).order('id', { ascending: false });
@@ -7746,7 +7845,7 @@ async function guardarRevisaoCoifa() {
   alvo.coifaSaving = true;
   renderPatologiaBody();
   try {
-    const { error } = await window.sb.from(bankartAbertoNoEditor() ? 'wo_bankart_reviews' : 'wo_coifa_reviews').insert({
+    const { error } = await window.sb.from(`wo_${modeloOmbroAtual()}_reviews`).insert({
       patient_id: _state.patient.id, clinic_id: _state.clinicId,
       surgery_date: alvo.dataCirurgia, operated_side: alvo.coifaLado, phase_id: fase.id,
       previous_id: anterior?.id || null, settings: { ...dados, exercises: [...alvo.selecionados.keys()], exercise_confirmations: alvo.coifaConfirmacoes },
@@ -7887,7 +7986,7 @@ async function abrirHistoricoPlanoCoifa() {
   document.getElementById('gcwoPatLayout').append(dialog);
   dialog.showModal();
   try {
-    const { data, error } = await window.sb.from(bankartAbertoNoEditor() ? 'wo_bankart_plan_history' : 'wo_coifa_plan_history').select('sessions,saved_at')
+    const { data, error } = await window.sb.from(`wo_${modeloOmbroAtual()}_plan_history`).select('sessions,saved_at')
       .eq('review_id', raizRevisaoCoifa(_patologia).id).order('saved_at', { ascending: false }).limit(30);
     if (!dialog.isConnected) return;
     if (error) throw error;
@@ -7905,7 +8004,7 @@ async function abrirHistoricoPlanoCoifa() {
 }
 
 function escolherDoenteParaProtocoloOmbro() {
-  const modo = bankartAbertoNoEditor() ? 'bankart' : 'coifa';
+  const modo = modeloOmbroAtual();
   const host = document.getElementById('gcwoPatLayout');
   const dialog = document.createElement('dialog');
   dialog.className = 'gcwo-coifa-comparacao';
@@ -7938,8 +8037,8 @@ function renderFaseCoifa() {
   if (!fase) return '';
   const d = fase.data || {};
   const doente = alvo.coifaMostrarDoente;
-  const bankart = bankartAbertoNoEditor();
-  const faseDoente = bankart ? faseParaDoenteBankart(fase) : faseParaDoenteCoifa(fase);
+  const podeEditarFase = modeloOmbroAtual() !== 'coifa';
+  const faseDoente = faseParaDoenteOmbro(fase, modeloOmbroAtual());
   const lista = itens => `<ul>${(itens || []).map(item => `<li>${escHtml(item.label || item.texto || item)}</li>`).join('')}</ul>`;
   const detalhe = (titulo, itens) => itens?.length ? `<details><summary>${titulo}</summary>${lista(itens)}</details>` : '';
   const podeGuardar = alvo.dataCirurgia && alvo.dataCirurgia <= isoHoje() && alvo.coifaLado && !alvo.coifaErro && !alvo.coifaSaving && !alvo.coifaCarregando && !alvo.loading;
@@ -7957,7 +8056,7 @@ function renderFaseCoifa() {
       ${renderModificadoresCirurgicosPatologia({ consulta: alvo.biblioteca })}
       <div class="gcwo-coifa-columns">
         <section class="gcwo-pat-fase-detalhe"><div class="gcwo-coifa-exercise-head"><h4>Exercícios da fase</h4>
-          ${alvo.biblioteca ? (bankart
+          ${alvo.biblioteca ? (podeEditarFase
             ? `<button type="button" class="gcBtnPrimary" data-pat-adicionar-fase ${alvo.loading || !_state.catalogLoaded || alvo.erro ? 'disabled' : ''}>+ Adicionar exercícios</button>` : '')
             : `<button type="button" class="gcBtnGhost gcwo-procurar-catalogo" id="gcwoPatAdicionarExercicio">
               <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="10.8" cy="10.8" r="6.3"/><path d="m16 16 4 4"/></svg>
@@ -7986,7 +8085,7 @@ function renderFaseCoifa() {
 }
 
 function renderComparacaoCoifa(protocolo) {
-  if (!_state.patient?.id || !_state.clinicId || !(eProtocoloCoifa(protocolo) || eProtocoloBankart(protocolo))) return '';
+  if (!_state.patient?.id || !_state.clinicId || !(modeloProtocoloOmbro(protocolo))) return '';
   return `<button type="button" class="gcBtnGhost" id="gcwoCompararCoifa">Comparar consultas</button>`;
 }
 
@@ -8108,6 +8207,24 @@ function renderSubfasesBankart() {
   </div>`;
 }
 
+function renderEtapasTsa(semanasPos) {
+  const fases = _patologia.fases;
+  const principal = fases.find(f => f.phase_order === 4);
+  const desporto = fases.find(f => f.phase_order === 5);
+  if (!principal || !desporto) return fases.map(f => renderFaseCardPatologia(f, semanasPos)).join('');
+  return fases.filter(f => f !== desporto).map(f => renderFaseCardPatologia(f, semanasPos,
+    f === principal && _patologia.faseId === desporto.id)).join('');
+}
+
+function renderSubfasesTsa() {
+  const fases = _patologia.fases.filter(f => [4, 5].includes(f.phase_order));
+  if (fases.length !== 2 || !fases.some(f => f.id === _patologia.faseId)) return '';
+  return `<div class="gcwo-coifa-actions" role="group" aria-label="Regresso à atividade">
+    ${fases.map(f => `<button type="button" class="gcBtnGhost" data-pat-fase="${escAttr(f.id)}"
+      aria-pressed="${f.id === _patologia.faseId}">${f.phase_order === 4 ? 'Função e atividade' : 'Regresso ao desporto'}</button>`).join('')}
+  </div>`;
+}
+
 function renderFasesPatologia() {
   if (_patologia.loading && !_patologia.fases.length) return `<div class="gcwo-muted">A carregar fases…</div>`;
   if (!_patologia.fases.length) return `<div class="gcwo-pat-vazio">Este protocolo ainda não tem fases definidas.</div>`;
@@ -8125,13 +8242,13 @@ function renderFasesPatologia() {
     </div>` : ''}
     <div class="gcwo-field">
       <span class="gcwo-field-label">Fase</span>
-      <div class="gcwo-pat-fase-grid">${eProtocoloBankart(protocolo) ? renderEtapasBankart() : _patologia.fases.map(f => renderFaseCardPatologia(f, semanasPos)).join('')}</div>
-      ${eProtocoloBankart(protocolo) ? renderSubfasesBankart() : ''}
+      <div class="gcwo-pat-fase-grid">${eProtocoloBankart(protocolo) ? renderEtapasBankart() : modeloProtocoloOmbro(protocolo) === 'tsa' ? renderEtapasTsa(semanasPos) : _patologia.fases.map(f => renderFaseCardPatologia(f, semanasPos)).join('')}</div>
+      ${eProtocoloBankart(protocolo) ? renderSubfasesBankart() : modeloProtocoloOmbro(protocolo) === 'tsa' ? renderSubfasesTsa() : ''}
     </div>`;
 }
 
-function renderFaseCardPatologia(f, semanasPos) {
-  const seleccionada = _patologia.faseId === f.id;
+function renderFaseCardPatologia(f, semanasPos, selecionadaSubfase = false) {
+  const seleccionada = _patologia.faseId === f.id || selecionadaSubfase;
   const compativel = f.anchor_kind === 'semana_pos_cirurgia' && semanasPos != null
     && semanasPos >= (f.anchor_from ?? 0) && (f.anchor_to == null || semanasPos < f.anchor_to);
   const anchorTxt = periodoFasePatologia(f);
@@ -8221,7 +8338,7 @@ function renderListaExerciciosPatologia() {
   });
 
   const protocolo = _patologia.protocolos.find(p => p.id === _patologia.protocoloId);
-  const modeloOmbro = eProtocoloCoifa(protocolo) || eProtocoloBankart(protocolo);
+  const modeloOmbro = modeloProtocoloOmbro(protocolo);
   const condicionados = [];
   const grupos = new Map();
   entradas.forEach(entrada => {
@@ -8256,12 +8373,13 @@ function renderListaExerciciosPatologia() {
 
 function renderLinhaExercicioPatologia(ex, meta, origemTag) {
   const marcado = _patologia.selecionados.has(ex.id);
+  const bloqueado = regrasExercicioPatologia(ex.id).some(regra => regra.bloqueado);
   const origemLabel = origemTag === 'protocolo' ? 'Protocolo' : 'Adicionado';
   const temDefaults = doseProtocoloCompleta(meta.prescription_defaults);
   return `
     <div class="gcwo-pat-exercicio-row${marcado ? ' on' : ''}">
       ${_patologia.biblioteca ? '' : origemTag === 'protocolo' || ombroEmSeguimento()
-        ? `<label class="gcwo-pat-exercicio-check-wrap"><input type="checkbox" class="gcwo-pat-exercicio-check" data-pat-exid="${escAttr(ex.id)}" aria-label="Incluir ${escAttr(ex.name)} no plano" ${marcado ? 'checked' : ''}></label>`
+        ? `<label class="gcwo-pat-exercicio-check-wrap"><input type="checkbox" class="gcwo-pat-exercicio-check" data-pat-exid="${escAttr(ex.id)}" aria-label="Incluir ${escAttr(ex.name)} no plano" ${marcado ? 'checked' : ''} ${bloqueado && !marcado ? 'disabled' : ''}></label>`
         : `<button type="button" class="gcwo-pat-remove-btn" data-pat-remover="${escAttr(ex.id)}" title="Remover">${ICON_CLOSE}</button>`}
       ${ex.photo_url ? `<img class="gcwo-pat-exercicio-foto" src="${escAttr(ex.photo_url)}" alt="">` : `<span class="gcwo-pat-exercicio-foto empty"></span>`}
       <span class="gcwo-pat-exercicio-info">
@@ -8344,7 +8462,7 @@ function wirePatologiaBody() {
   host.querySelector('[data-pat-copiar-recomendacoes]')?.addEventListener('click', async () => {
     const fase = _patologia.fases.find(f => f.id === _patologia.faseId);
     const protocolo = _patologia.protocolos.find(p => p.id === _patologia.protocoloId);
-    const texto = recomendacoesParaSessao(eProtocoloCoifa(protocolo) ? faseParaDoenteCoifa(fase) : (eProtocoloBankart(protocolo) ? faseParaDoenteBankart(fase) : fase));
+    const texto = recomendacoesParaSessao(faseParaDoenteOmbro(fase, modeloProtocoloOmbro(protocolo)));
     const status = host.querySelector('[data-pat-copia-status]');
     try {
       await navigator.clipboard.writeText(texto);
@@ -8379,6 +8497,12 @@ function wirePatologiaBody() {
   host.querySelectorAll('[data-pat-modificador]').forEach(chk => chk.addEventListener('change', () => {
     const key = chk.getAttribute('data-pat-modificador');
     _patologia.surgicalModifiers[key] = chk.checked;
+    const tecnicasTsa = ['subescapularArtroplastia', 'osteotomia', 'viaPoupadora'];
+    if (chk.checked && modeloOmbroAtual() === 'tsa' && tecnicasTsa.includes(key)) {
+      for (const tecnica of tecnicasTsa) {
+        if (tecnica !== key) _patologia.surgicalModifiers[tecnica] = false;
+      }
+    }
     if (ombroEmSeguimento() || bankartAbertoNoEditor()) _patologia.coifaConfirmacoes = {};
     if (chk.checked && eProtocoloCoifa(_patologia.protocolos.find(p => p.id === _patologia.protocoloId))) {
       if (key === 'bicepsTenodesis') _patologia.surgicalModifiers.bicepsTenotomy = false;
