@@ -10,6 +10,7 @@ function slice(start, end, source = src) {
 }
 
 (async () => {
+  const ombro = process.env.PROTOCOLO_TESTE !== 'conservador';
   const browser = await chromium.launch({ channel: 'chrome', headless: true });
   try {
     const page = await browser.newPage();
@@ -24,14 +25,14 @@ function slice(start, end, source = src) {
       let shares=0, reviews=0, fail=true, _savingPrescription=false, _renewingAccess=false, _patologiaPendente=null;
       const ex = {id:'ex',name:'Mobilidade de mão e punho'};
       const info = {prescription_defaults:{}};
-      const _patologia = {faseId:'fase',coifaLado:'Esquerdo',dataCirurgia:'2026-11-20',
+      const _patologia = {faseId:'fase',coifaLado:${ombro ? "'Esquerdo'" : 'null'},dataCirurgia:${ombro ? "'2026-11-20'" : 'null'},
         protocoloId:'protocolo',fases:[{id:'fase',name:'Proteção'}],protocolos:[{id:'protocolo',name:'Sutura da coifa'}],surgicalModifiers:{}};
       const _state={sessions:[{date:'2026-12-03',session_id:'outro',local:'Casa',notes:'Outro plano'}],startDate:'2026-12-03',clinicId:'clinica',patient:{id:'doente'},linkExpiryDate:'2026-12-10'};
       const agruparSelecaoPatologiaPorLocal=()=>new Map([['Casa',[{ex,info}]]]);
-      const ombroEmSeguimento=()=>true, bankartAbertoNoEditor=()=>false, isoHoje=()=> '2026-12-03';
+      const ombroEmSeguimento=()=>${ombro}, bankartAbertoNoEditor=()=>false, isoHoje=()=> '2026-12-03';
       const regrasExercicioPatologia=()=>[], guardarRevisaoCoifa=async()=>{reviews++;return true};
       const criarItemPatologia=()=>({exercise_id:ex.id,dose:info.prescription_defaults});
-      const faseParaDoenteOmbro=f=>f, modeloOmbroAtual=()=> 'coifa', orientacaoParaSessao=()=>({}),
+      const faseParaDoenteOmbro=f=>f, listaCuidadosEspecificosPatologia=()=>[], modeloOmbroAtual=()=> ${ombro ? "'coifa'" : 'null'}, orientacaoParaSessao=()=>({}),
         raizRevisaoCoifa=()=>({id:'revisao'}), recomendacoesParaSessao=()=>'', conteudoParaDoente=x=>x;
       let nextId=0;
       const novaSessaoSkeleton=(a,b,date)=>({date,session_id:'sessao-'+ ++nextId});
@@ -77,6 +78,7 @@ function slice(start, end, source = src) {
     await page.getByRole('button', { name: 'Disponibilizar ao doente' }).click();
     await page.waitForFunction(() => shares === 2);
     assert.equal(await page.evaluate(() => stored.data.sessions.length), 2);
+    assert.equal(await page.evaluate(() => reviews), ombro ? 3 : 0);
     console.log('Fase: dose validada, falha recuperável, gravação e nova gravação sem duplicar sessões.');
   } finally { await browser.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

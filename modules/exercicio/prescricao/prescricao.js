@@ -7104,7 +7104,7 @@ function definirSelecaoExercicioPatologia(exId) {
   const row = _patologia.exercicios.find(r => r.exercise_id === exId);
   _patologia.selecionados.set(exId, row
     ? { origem: 'protocolo', context: row.context, is_optional: row.is_optional, prescription_defaults: row.prescription_defaults || {}, clinical_note: row.clinical_note }
-    : { origem: 'catalogo', context: null, is_optional: false, prescription_defaults: ombroEmSeguimento() ? {} : doseInicialGenerica(_state.exercisesCatalog.find(e => e.id === exId) || {}), clinical_note: null });
+    : { origem: 'catalogo', context: null, is_optional: false, prescription_defaults: _embeddedCare || ombroEmSeguimento() ? {} : doseInicialGenerica(_state.exercisesCatalog.find(e => e.id === exId) || {}), clinical_note: null });
 }
 
 function alternarSelecaoExercicioPatologia(exId) {
@@ -7205,10 +7205,11 @@ function criarItemPatologia(ex, info) {
 // segue para a procura de doente actual (ponto 11: só doente GC, fluxo já existente).
 async function avancarParaPrescricaoPatologia() {
   if (_patologia?.biblioteca || _patologia?.coifaSaving || _embeddedCare?.saving) return;
-  const direto = !!(_embeddedCare && ombroEmSeguimento());
+  const direto = !!_embeddedCare;
+  const revisaoCirurgica = direto && ombroEmSeguimento();
   const grupos = agruparSelecaoPatologiaPorLocal();
   if (!grupos.size) return;
-  if (direto && (!_patologia.coifaLado || !_patologia.dataCirurgia || _patologia.dataCirurgia > isoHoje())) {
+  if (revisaoCirurgica && (!_patologia.coifaLado || !_patologia.dataCirurgia || _patologia.dataCirurgia > isoHoje())) {
     const campo = document.getElementById('gcwoPatDataCirurgia');
     document.getElementById('gcwoPatGuardarErro').textContent = 'Indique o ombro operado e uma data de cirurgia válida.';
     (_patologia.coifaLado ? campo : document.querySelector('input[name="gcwoCoifaLado"]'))?.focus();
@@ -7288,11 +7289,13 @@ async function avancarParaPrescricaoPatologia() {
       document.getElementById('gcwoPatGuardarErro').textContent = problema;
       return;
     }
-    const root = document.getElementById('gcwoPrescricaoRoot');
-    root.inert = true;
-    try {
-      if (!await guardarRevisaoCoifa()) return;
-    } finally { root.inert = false; }
+    if (revisaoCirurgica) {
+      const root = document.getElementById('gcwoPrescricaoRoot');
+      root.inert = true;
+      try {
+        if (!await guardarRevisaoCoifa()) return;
+      } finally { root.inert = false; }
+    }
   }
   if (_patologia !== alvo) return;
   const protocolo = _patologia.protocolos.find(p => p.id === _patologia.protocoloId);
@@ -7477,7 +7480,8 @@ function renderPatologiaBody() {
         ${_patologia.faseId ? (modeloOmbro ? renderFaseCoifa() : renderFaseDetalheEExerciciosPatologia()) : ''}
       </div>
       ${modeloOmbro ? '' : `<aside class="gcwo-pat-aside">${_patologia.biblioteca ? renderGestaoProtocoloPatologia() : renderResumoProtocoloPatologia()}</aside>`}
-    </div>` : ''}
+    </div>
+    ${!modeloOmbro && _embeddedCare && !_patologia.biblioteca && _patologia.faseId ? renderResumoProtocoloPatologia(true) : ''}` : ''}
     ${renderCatalogoPatologiaOverlay()}
   `;
   wirePatologiaBody();
@@ -7678,7 +7682,7 @@ function renderResumoProtocoloPatologia(compacto = false) {
   const total = _patologia.selecionados.size;
   const resumoLocais = [...grupos.entries()].map(([local, entradas]) => `${local || 'Sem local'} (${entradas.length})`).join(' · ');
   if (compacto) return `<div class="gcwo-coifa-actions">
-    <button type="button" class="gcBtnSuccess" id="gcwoPatAvancar" ${total && !_patologia.coifaSaving ? '' : 'disabled'}>${_embeddedCare && ombroEmSeguimento() ? 'Disponibilizar ao doente' : 'Preparar plano do doente'}</button>
+    <button type="button" class="gcBtnSuccess" id="gcwoPatAvancar" ${total && !_patologia.coifaSaving ? '' : 'disabled'}>${_embeddedCare ? 'Disponibilizar ao doente' : 'Preparar plano do doente'}</button>
     ${total ? `<span>${escHtml(resumoLocais)}</span>` : ''}
     <p id="gcwoPatGuardarErro" role="status">${escHtml(_patologia.coifaEnvioErro || (_embeddedCare && !_patologia.coifaPlanoGuardado ? _patologia.coifaErro || _patologia.coifaMensagem : '') || '')}</p>
   </div>`;
@@ -7696,7 +7700,7 @@ function renderResumoProtocoloPatologia(compacto = false) {
       ${objetivos.length ? `<div class="gcwo-pat-resumo-bloco"><span>Objetivos</span><ul class="gcwo-pat-resumo-pontos">${objetivos.map(o => `<li>${escHtml(o)}</li>`).join('')}</ul></div>` : ''}
       ${evitar.length ? `<div class="gcwo-pat-resumo-bloco"><span>Evitar</span><ul class="gcwo-pat-resumo-pontos evitar">${evitar.map(c => `<li>${escHtml(c)}</li>`).join('')}</ul></div>` : ''}
       <div class="gcwo-pat-resumo-selecao">${total} exercício${total === 1 ? '' : 's'} seleccionado${total === 1 ? '' : 's'}${total ? ` — ${escHtml(resumoLocais)}` : ''}</div>
-      <button type="button" class="gcBtnSuccess gcBtnLg gcwo-pat-criar" id="gcwoPatAvancar" ${total ? '' : 'disabled'}>Criar plano de exercícios</button>
+      ${_embeddedCare ? '' : `<button type="button" class="gcBtnSuccess gcBtnLg gcwo-pat-criar" id="gcwoPatAvancar" ${total ? '' : 'disabled'}>Criar plano de exercícios</button>`}
     </div>`;
 }
 
@@ -8511,10 +8515,10 @@ function renderLinhaExercicioPatologia(ex, meta, origemTag) {
   const bloqueado = regrasExercicioPatologia(ex.id).some(regra => regra.bloqueado);
   const origemLabel = origemTag === 'protocolo' ? 'Protocolo' : 'Adicionado';
   const temDefaults = doseProtocoloCompleta(meta.prescription_defaults);
-  const doseSimplificada = !!(_embeddedCare && ombroEmSeguimento());
+  const doseSimplificada = !!_embeddedCare && !_patologia.biblioteca;
   return `
     <div class="gcwo-pat-exercicio-row${marcado ? ' on' : ''}">
-      ${_patologia.biblioteca ? '' : origemTag === 'protocolo' || ombroEmSeguimento()
+      ${_patologia.biblioteca ? '' : origemTag === 'protocolo' || doseSimplificada || ombroEmSeguimento()
         ? `<label class="gcwo-pat-exercicio-check-wrap"><input type="checkbox" class="gcwo-pat-exercicio-check" data-pat-exid="${escAttr(ex.id)}" aria-label="Incluir ${escAttr(ex.name)} no plano" ${marcado ? 'checked' : ''} ${bloqueado && !marcado ? 'disabled' : ''}></label>`
         : `<button type="button" class="gcwo-pat-remove-btn" data-pat-remover="${escAttr(ex.id)}" title="Remover">${ICON_CLOSE}</button>`}
       ${ex.photo_url ? `<img class="gcwo-pat-exercicio-foto" src="${escAttr(ex.photo_url)}" alt="">` : `<span class="gcwo-pat-exercicio-foto empty"></span>`}
@@ -8528,7 +8532,7 @@ function renderLinhaExercicioPatologia(ex, meta, origemTag) {
         </span>
         ${meta.clinical_note ? `<span class="gcwo-pat-clinical-note">${escHtml(meta.clinical_note)}</span>` : ''}
         ${renderConfirmacaoExercicioCoifa(ex, marcado)}
-        ${marcado && _embeddedCare && ombroEmSeguimento() && !bloqueado ? doseNaFaseHtml(ex.id, _patologia.selecionados.get(ex.id)) : ''}
+        ${marcado && doseSimplificada && !bloqueado ? doseNaFaseHtml(ex.id, _patologia.selecionados.get(ex.id)) : ''}
       </div>
     </div>`;
 }
@@ -8704,7 +8708,7 @@ function wirePatologiaBody() {
     renderPatologiaBody();
     document.getElementById('gcwoPatCatalogBusca')?.focus();
   });
-  if (_embeddedCare && ombroEmSeguimento()) {
+  if (_embeddedCare && !_patologia.biblioteca) {
     const invalidarPartilha = () => {
       _patologia.coifaPlanoGuardado = false;
       host.dispatchEvent(new CustomEvent('gc-phase-rendered', {bubbles:true, detail:{saved:false}}));
@@ -8757,7 +8761,7 @@ function wirePatologiaBody() {
   });
   host.querySelectorAll('[data-pat-cat-exid]').forEach(card => card.addEventListener('click', () => {
     const id = card.dataset.patCatExid;
-    if (ombroEmSeguimento() && _patologia.selecionados.has(id)) alternarSelecaoExercicioPatologia(id);
+    if ((_embeddedCare || ombroEmSeguimento()) && _patologia.selecionados.has(id)) alternarSelecaoExercicioPatologia(id);
     else adicionarExercicioCatalogoPatologia(id);
     document.querySelector(`[data-pat-cat-exid="${CSS.escape(id)}"]`)?.focus();
   }));

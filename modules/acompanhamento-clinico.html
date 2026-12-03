@@ -245,7 +245,7 @@ async function initCareCalendar(){
   careExerciseLoading=(async()=>{
     try{
       window.sb=sb;
-      const {initCarePrescription}=await import('./exercicio/prescricao/prescricao.js?v=2026-12-03-disponibilizar-plano');
+      const {initCarePrescription}=await import('./exercicio/prescricao/prescricao.js?v=2026-12-03-todos-protocolos');
       careExercise=await initCarePrescription({patientId,clinicId,portalLinkId:portal?.id,onCalendar:decorateCareCalendar,onSaved:refreshCareExercise,onChange:pending=>{const status=$('carePlanState');status.textContent=pending?'Plano com alterações por guardar':'Plano sem alterações por guardar';status.classList.toggle('pending',pending);refreshPlanHeader()}});
     }catch(error){console.error('Não foi possível abrir o calendário.',error);$('gcwoPrescricaoRoot').innerHTML='<p class="training-results-empty">Não foi possível carregar o calendário. <button class="btn" id="retryCalendar" type="button">Tentar novamente</button></p>';$('retryCalendar').onclick=()=>initCareCalendar()}
     finally{careExerciseLoading=null}
@@ -941,5 +941,5 @@ function refreshAccessCards(){
  for(const [id,on] of [['pathologyGroupStatus',path],['metabolicGroupStatus',met]]){$(id).textContent=on?'Ativo':'Não ativo';$(id).classList.toggle('on',on)}
 }
 mountAccessOverview();
-</script><script src="/modules/care-access-sharing.js?v=20261203-disponibilizar-plano"></script></body></html>
+</script><script src="/modules/care-access-sharing.js?v=20261203-todos-protocolos"></script></body></html>
 
