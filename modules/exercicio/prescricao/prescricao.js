@@ -6734,7 +6734,11 @@ async function handleGerar(opcoes = {}) {
       _embeddedCare.savedFingerprint = JSON.stringify(buildFinalData());
       if (!opcoes.manterFase) renderStep2();
       if (opcoes.manterFase) opcoes.manterFase.coifaPlanoGuardado = true;
-      try { await _embeddedCare.onSaved?.(); }
+      try {
+        const disponivel = await _embeddedCare.onSaved?.({ incluirPatologia: !!opcoes.manterFase });
+        if (opcoes.manterFase && disponivel === false)
+          opcoes.manterFase.coifaEnvioErro = 'Plano guardado. Não foi possível confirmar a inclusão no acesso. Tente novamente.';
+      }
       catch (error) { console.error('[prescricao] atualização do resumo:', error); }
       return true;
     }
@@ -6754,7 +6758,7 @@ async function handleGerar(opcoes = {}) {
     console.error('[prescricao] erro a gravar prescrição:', safeMsg);
     erroEl.textContent = 'Erro ao gravar: ' + safeMsg;
     btn.disabled = false;
-    btn.textContent = opcoes.manterFase ? 'Guardar plano' : labelBotaoGerar();
+    btn.textContent = opcoes.manterFase ? 'Guardar e disponibilizar' : labelBotaoGerar();
   } finally {
     _savingPrescription = false;
     if (_embeddedCare) { _embeddedCare.saving = false; document.getElementById('gcwoPrescricaoRoot').inert = false; }
@@ -7346,12 +7350,15 @@ function doseNaFaseHtml(id, info) {
   const d = info.prescription_defaults || {};
   const timed = !!(d.duration_series?.length || d.duration_sec);
   const rascunho = info.doseDraft || {
-    sets: d.sets, mode: timed ? 'seconds' : 'reps',
-    amount: timed ? d.duration_series?.[0]?.duration_sec ?? d.duration_sec : d.reps_fixed ?? d.reps_min ?? d.series?.[0]?.reps,
+    sets: d.sets ?? 3, mode: timed ? 'seconds' : 'reps',
+    amount: timed ? d.duration_series?.[0]?.duration_sec ?? d.duration_sec : d.reps_fixed ?? d.reps_min ?? d.series?.[0]?.reps ?? 10,
     rest: d.rest_set, instruction: info.doseInstruction,
   };
-  return `<fieldset class="gcwo-inline-dose" data-fase-dose="${escAttr(id)}">
-    <legend>Dose individual</legend>
+  const resumo = rascunho.mode === 'seconds'
+    ? `${rascunho.sets} × ${rascunho.amount} s`
+    : `${rascunho.sets} × ${rascunho.amount}`;
+  return `<details class="gcwo-inline-dose" data-fase-dose="${escAttr(id)}" ${info.doseDraft ? 'open' : ''}>
+    <summary>${escHtml(resumo)} · Ajustar dose</summary>
     <div class="gcwo-coifa-actions">
       <label>Séries <input type="number" min="1" step="1" data-dose-key="sets" value="${escAttr(rascunho.sets ?? '')}"></label>
       <label>Quantidade <input type="number" min="1" data-dose-key="amount" value="${escAttr(rascunho.amount ?? '')}"></label>
@@ -7362,7 +7369,7 @@ function doseNaFaseHtml(id, info) {
       <label>Indicações <textarea data-dose-key="instruction" rows="2">${escHtml(rascunho.instruction || '')}</textarea></label>
     </details>
     <p role="alert" data-dose-erro></p>
-  </fieldset>`;
+  </details>`;
 }
 
 function validarDosesNaFase(grupos) {
@@ -7378,6 +7385,7 @@ function validarDosesNaFase(grupos) {
       info.prescription_defaults = construirDoseIndividual({...dose, previous: info.prescription_defaults});
       info.doseInstruction = valores.instruction.trim();
     } catch {
+      campo.open = true;
       erro.textContent = 'Indique séries e repetições ou segundos válidos.';
       campo.querySelector('[data-dose-key="sets"]').focus();
       return false;
@@ -7668,7 +7676,7 @@ function renderResumoProtocoloPatologia(compacto = false) {
   const total = _patologia.selecionados.size;
   const resumoLocais = [...grupos.entries()].map(([local, entradas]) => `${local || 'Sem local'} (${entradas.length})`).join(' · ');
   if (compacto) return `<div class="gcwo-coifa-actions">
-    <button type="button" class="gcBtnSuccess" id="gcwoPatAvancar" ${total && !_patologia.coifaSaving ? '' : 'disabled'}>${_embeddedCare && ombroEmSeguimento() ? 'Guardar plano' : 'Preparar plano do doente'}</button>
+    <button type="button" class="gcBtnSuccess" id="gcwoPatAvancar" ${total && !_patologia.coifaSaving ? '' : 'disabled'}>${_embeddedCare && ombroEmSeguimento() ? 'Guardar e disponibilizar' : 'Preparar plano do doente'}</button>
     ${total ? `<span>${escHtml(resumoLocais)}</span>` : ''}
     <p id="gcwoPatGuardarErro" role="status">${escHtml(_patologia.coifaEnvioErro || (_embeddedCare && !_patologia.coifaPlanoGuardado ? _patologia.coifaErro || _patologia.coifaMensagem : '') || '')}</p>
   </div>`;
@@ -8501,6 +8509,7 @@ function renderLinhaExercicioPatologia(ex, meta, origemTag) {
   const bloqueado = regrasExercicioPatologia(ex.id).some(regra => regra.bloqueado);
   const origemLabel = origemTag === 'protocolo' ? 'Protocolo' : 'Adicionado';
   const temDefaults = doseProtocoloCompleta(meta.prescription_defaults);
+  const doseSimplificada = !!(_embeddedCare && ombroEmSeguimento());
   return `
     <div class="gcwo-pat-exercicio-row${marcado ? ' on' : ''}">
       ${_patologia.biblioteca ? '' : origemTag === 'protocolo' || ombroEmSeguimento()
@@ -8513,7 +8522,7 @@ function renderLinhaExercicioPatologia(ex, meta, origemTag) {
           <span class="gcwo-pat-origem-tag ${origemTag}">${escHtml(origemTag === 'catalogo' && ombroEmSeguimento() ? 'Só neste plano' : origemLabel)}</span>
           ${meta.context ? `<span class="gcwo-pat-context-tag">${escHtml(meta.context)}</span>` : ''}
           ${meta.is_optional ? `<span class="gcwo-pat-optional-tag">Opcional</span>` : ''}
-          ${temDefaults ? `<span class="gcwo-pat-defaults-tag">Dose inicial individualizável</span>` : `<span class="gcwo-pat-defaults-tag">Definir dose antes de prescrever</span>`}
+          ${doseSimplificada ? '' : temDefaults ? `<span class="gcwo-pat-defaults-tag">Dose inicial individualizável</span>` : `<span class="gcwo-pat-defaults-tag">Definir dose antes de prescrever</span>`}
         </span>
         ${meta.clinical_note ? `<span class="gcwo-pat-clinical-note">${escHtml(meta.clinical_note)}</span>` : ''}
         ${renderConfirmacaoExercicioCoifa(ex, marcado)}
