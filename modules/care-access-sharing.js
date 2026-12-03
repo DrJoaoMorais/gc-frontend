@@ -40,13 +40,15 @@
    </div>
    <p id="asQuickFeedback" role="status"></p>`;
  el('gcwoPrescricaoRoot').after(quick);
+ let phaseSaved=false;
+ el('gcwoPrescricaoRoot').addEventListener('gc-phase-rendered', event=>{phaseSaved=event.detail.saved;refreshQuickShare()});
  function quickCanShare(){
    return ready() && !dirty && !careExercise?.hasUnsavedChanges() &&
      (accessIncluded('pathology') || accessIncluded('activity'));
  }
  function refreshQuickShare(){
    const pending=!!careExercise?.hasUnsavedChanges() || el('carePlanState').classList.contains('pending');
-   quick.hidden=!exerciseActive || pending || !el('gcwoGerar');
+   quick.hidden=!exerciseActive || pending || (!el('gcwoGerar') && !(el('gcwoPatAvancar') && phaseSaved));
    const enabled=quickCanShare()&&!pending;
    el('asQuickCopy').hidden=el('asQuickWhatsApp').hidden=!enabled;
    el('asQuickManage').textContent=token&&!ready()&&!accessTerminated?'Renovar validade':'Acesso e partilha';

@@ -85,6 +85,10 @@ body[data-care-area="calendar"] .gcwo-plan-settings .gcwo-settings-grid{display:
 body[data-care-area="activity"] .gcwo-plan-settings-disclosure:not([open]),body[data-care-area="activity"] #careWorkspaceSaveStatus.exercise-only,body[data-care-area="activity"] #carePlanState,body[data-care-area="activity"] .calendar-legend,body[data-care-area="pathology"] .calendar-legend{display:none!important}
 @media(max-width:1050px){.activity-workspace-summary{grid-template-columns:1fr}.exercise-share-row .exercise-share-actions .btn{flex:none}}
 @media(max-width:520px){.exercise-share-row{flex-wrap:wrap}.exercise-share-row input{flex-basis:100%}.exercise-share-row .exercise-share-actions{width:100%}.exercise-share-row .exercise-share-actions .btn{flex:1}}
+ .gcwo-inline-dose{border:1px solid #d5dfea;border-radius:8px;margin:8px 0 0;padding:8px 10px;min-width:0;width:100%}
+ .gcwo-inline-dose label{display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px;margin:2px 6px 2px 0}
+ .gcwo-inline-dose input{width:5.5rem}.gcwo-inline-dose textarea{width:100%;min-width:0}
+ .gcwo-inline-dose details{margin-top:5px}.gcwo-inline-dose [data-dose-erro]:empty{display:none}
 </style>
 <script src="https://unpkg.com/@supabase/supabase-js@2"></script>
 <link rel="stylesheet" href="/modules/care-access-sharing.css?v=20261113-position">
@@ -241,7 +245,7 @@ async function initCareCalendar(){
   careExerciseLoading=(async()=>{
     try{
       window.sb=sb;
-      const {initCarePrescription}=await import('./exercicio/prescricao/prescricao.js?v=2026-12-02-partilha-direta');
+      const {initCarePrescription}=await import('./exercicio/prescricao/prescricao.js?v=2026-12-03-plano-na-fase');
       careExercise=await initCarePrescription({patientId,clinicId,portalLinkId:portal?.id,onCalendar:decorateCareCalendar,onSaved:refreshCareExercise,onChange:pending=>{const status=$('carePlanState');status.textContent=pending?'Plano com alterações por guardar':'Plano sem alterações por guardar';status.classList.toggle('pending',pending);refreshPlanHeader()}});
     }catch(error){console.error('Não foi possível abrir o calendário.',error);$('gcwoPrescricaoRoot').innerHTML='<p class="training-results-empty">Não foi possível carregar o calendário. <button class="btn" id="retryCalendar" type="button">Tentar novamente</button></p>';$('retryCalendar').onclick=()=>initCareCalendar()}
     finally{careExerciseLoading=null}
@@ -934,5 +938,5 @@ function refreshAccessCards(){
  for(const [id,on] of [['pathologyGroupStatus',path],['metabolicGroupStatus',met]]){$(id).textContent=on?'Ativo':'Não ativo';$(id).classList.toggle('on',on)}
 }
 mountAccessOverview();
-</script><script src="/modules/care-access-sharing.js?v=20261202-partilha-direta"></script></body></html>
+</script><script src="/modules/care-access-sharing.js?v=20261203-plano-na-fase"></script></body></html>
 
