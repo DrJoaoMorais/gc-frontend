@@ -46,9 +46,9 @@ function slice(start, end, source = src) {
       ${slice('async function handleGerar(', '/* ================================================================\n   PASSO 3')}
       ${slice('async function avancarParaPrescricaoPatologia(', 'function renderPatologia()')}
       function renderPatologiaBody(){
-        document.querySelector('main').innerHTML=doseNaFaseHtml(ex.id,info)+'<button id="gcwoPatAvancar">Guardar e disponibilizar</button><p id="gcwoPatGuardarErro"></p>';
+        document.querySelector('main').innerHTML=doseNaFaseHtml(ex.id,info)+'<button id="gcwoPatAvancar">Disponibilizar ao doente</button><p id="gcwoPatGuardarErro"></p>';
         document.getElementById('gcwoPatAvancar').onclick=avancarParaPrescricaoPatologia;
-        document.querySelector('main').dispatchEvent(new CustomEvent('gc-phase-rendered',{detail:{saved:!!_patologia.coifaPlanoGuardado}}));
+        document.querySelector('main').dispatchEvent(new CustomEvent('gc-phase-rendered',{detail:{saved:!!_patologia.coifaPlanoGuardado,included:!!_patologia.coifaInclusaoConfirmada}}));
       }
       const el=id=>document.getElementById(id), ready=()=>true, dirty=false, accessTerminated=false, token='ficticio';
       const accessIncluded=()=>true, careExercise={hasUnsavedChanges:()=>false};
@@ -61,20 +61,20 @@ function slice(start, end, source = src) {
       renderPatologiaBody();
     ` });
     assert.equal(await page.locator('[data-dose-key=sets]').isVisible(), false);
-    await page.getByRole('button', { name: 'Guardar e disponibilizar' }).click();
+    await page.getByRole('button', { name: 'Disponibilizar ao doente' }).click();
     await page.waitForFunction(() => document.getElementById('gcwoPatGuardarErro').textContent.includes('Falha simulada'));
     assert.equal(await page.evaluate(() => _state.sessions.length), 1);
     assert.equal(await page.evaluate(() => shares), 0);
     assert.equal(await page.locator('#asQuickShare').isVisible(), false);
     await page.evaluate(() => { fail = false; });
-    await page.getByRole('button', { name: 'Guardar e disponibilizar' }).click();
+    await page.getByRole('button', { name: 'Disponibilizar ao doente' }).click();
     await page.waitForFunction(() => shares === 1);
     assert.equal(await page.evaluate(() => stored.data.sessions[1].items[0].dose.sets), 3);
     assert.equal(await page.evaluate(() => stored.data.sessions[1].items[0].dose.reps_fixed), 10);
     assert.equal(await page.locator('[data-fase-dose]').count(), 1);
     await page.getByRole('button',{name:'WhatsApp · só ligação'}).click();
     assert.equal(new URL(await page.evaluate(() => opened)).searchParams.get('text'), await page.evaluate(() => portalLink()));
-    await page.getByRole('button', { name: 'Guardar e disponibilizar' }).click();
+    await page.getByRole('button', { name: 'Disponibilizar ao doente' }).click();
     await page.waitForFunction(() => shares === 2);
     assert.equal(await page.evaluate(() => stored.data.sessions.length), 2);
     console.log('Fase: dose validada, falha recuperável, gravação e nova gravação sem duplicar sessões.');

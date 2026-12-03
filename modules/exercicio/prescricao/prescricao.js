@@ -6734,12 +6734,14 @@ async function handleGerar(opcoes = {}) {
       _embeddedCare.savedFingerprint = JSON.stringify(buildFinalData());
       if (!opcoes.manterFase) renderStep2();
       if (opcoes.manterFase) opcoes.manterFase.coifaPlanoGuardado = true;
+      _embeddedCare.onChange?.(false);
+      let confirmado = false;
       try {
-        const disponivel = await _embeddedCare.onSaved?.({ incluirPatologia: !!opcoes.manterFase });
-        if (opcoes.manterFase && disponivel === false)
-          opcoes.manterFase.coifaEnvioErro = 'Plano guardado. Não foi possível confirmar a inclusão no acesso. Tente novamente.';
-      }
-      catch (error) { console.error('[prescricao] atualização do resumo:', error); }
+        confirmado = await _embeddedCare.onSaved?.({
+          incluirPatologia: !!opcoes.manterFase, prescricaoId: savedPrescription.id,
+        }) === true;
+      } catch (error) { console.error('[prescricao] atualização do resumo:', error); }
+      if (opcoes.manterFase) opcoes.manterFase.coifaInclusaoConfirmada = confirmado;
       return true;
     }
     // Quando a prescrição nasceu no acompanhamento digital, o endereço que se
@@ -6758,7 +6760,7 @@ async function handleGerar(opcoes = {}) {
     console.error('[prescricao] erro a gravar prescrição:', safeMsg);
     erroEl.textContent = 'Erro ao gravar: ' + safeMsg;
     btn.disabled = false;
-    btn.textContent = opcoes.manterFase ? 'Guardar e disponibilizar' : labelBotaoGerar();
+    btn.textContent = opcoes.manterFase ? 'Disponibilizar ao doente' : labelBotaoGerar();
   } finally {
     _savingPrescription = false;
     if (_embeddedCare) { _embeddedCare.saving = false; document.getElementById('gcwoPrescricaoRoot').inert = false; }
@@ -7479,7 +7481,7 @@ function renderPatologiaBody() {
     ${renderCatalogoPatologiaOverlay()}
   `;
   wirePatologiaBody();
-  if (_embeddedCare) host.dispatchEvent(new CustomEvent('gc-phase-rendered', {bubbles:true, detail:{saved:!!_patologia.coifaPlanoGuardado}}));
+  if (_embeddedCare) host.dispatchEvent(new CustomEvent('gc-phase-rendered', {bubbles:true, detail:{saved:!!_patologia.coifaPlanoGuardado, included:!!_patologia.coifaInclusaoConfirmada}}));
 }
 
 // Lista inicial: pesquisa por nome + filtro por tipo + grelha compacta de cartões, visível logo
@@ -7676,7 +7678,7 @@ function renderResumoProtocoloPatologia(compacto = false) {
   const total = _patologia.selecionados.size;
   const resumoLocais = [...grupos.entries()].map(([local, entradas]) => `${local || 'Sem local'} (${entradas.length})`).join(' · ');
   if (compacto) return `<div class="gcwo-coifa-actions">
-    <button type="button" class="gcBtnSuccess" id="gcwoPatAvancar" ${total && !_patologia.coifaSaving ? '' : 'disabled'}>${_embeddedCare && ombroEmSeguimento() ? 'Guardar e disponibilizar' : 'Preparar plano do doente'}</button>
+    <button type="button" class="gcBtnSuccess" id="gcwoPatAvancar" ${total && !_patologia.coifaSaving ? '' : 'disabled'}>${_embeddedCare && ombroEmSeguimento() ? 'Disponibilizar ao doente' : 'Preparar plano do doente'}</button>
     ${total ? `<span>${escHtml(resumoLocais)}</span>` : ''}
     <p id="gcwoPatGuardarErro" role="status">${escHtml(_patologia.coifaEnvioErro || (_embeddedCare && !_patologia.coifaPlanoGuardado ? _patologia.coifaErro || _patologia.coifaMensagem : '') || '')}</p>
   </div>`;

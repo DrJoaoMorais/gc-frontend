@@ -245,7 +245,7 @@ async function initCareCalendar(){
   careExerciseLoading=(async()=>{
     try{
       window.sb=sb;
-      const {initCarePrescription}=await import('./exercicio/prescricao/prescricao.js?v=2026-12-03-dose-padrao');
+      const {initCarePrescription}=await import('./exercicio/prescricao/prescricao.js?v=2026-12-03-disponibilizar-plano');
       careExercise=await initCarePrescription({patientId,clinicId,portalLinkId:portal?.id,onCalendar:decorateCareCalendar,onSaved:refreshCareExercise,onChange:pending=>{const status=$('carePlanState');status.textContent=pending?'Plano com alterações por guardar':'Plano sem alterações por guardar';status.classList.toggle('pending',pending);refreshPlanHeader()}});
     }catch(error){console.error('Não foi possível abrir o calendário.',error);$('gcwoPrescricaoRoot').innerHTML='<p class="training-results-empty">Não foi possível carregar o calendário. <button class="btn" id="retryCalendar" type="button">Tentar novamente</button></p>';$('retryCalendar').onclick=()=>initCareCalendar()}
     finally{careExerciseLoading=null}
@@ -254,8 +254,8 @@ async function initCareCalendar(){
   })();
   return careExerciseLoading;
 }
-async function refreshCareExercise({incluirPatologia=false}={}){
-  const {data:plan,error}=await sb.from('wo_prescriptions').select('token,status,expires_at,data,content_version,last_opened_version').eq('portal_link_id',portal?.id||'00000000-0000-0000-0000-000000000000').eq('patient_id',patientId).eq('clinic_id',clinicId).eq('status','active').gt('expires_at',new Date().toISOString()).order('created_at',{ascending:false}).limit(1).maybeSingle();
+async function refreshCareExercise({incluirPatologia=false,prescricaoId=null}={}){
+  const {data:plan,error}=await sb.from('wo_prescriptions').select('id,token,status,expires_at,data,content_version,last_opened_version').eq('portal_link_id',portal?.id||'00000000-0000-0000-0000-000000000000').eq('patient_id',patientId).eq('clinic_id',clinicId).eq('status','active').gt('expires_at',new Date().toISOString()).order('created_at',{ascending:false}).limit(1).maybeSingle();
   if(error){alert('O plano foi guardado, mas não foi possível atualizar o resumo. Volte a abrir esta página.');return false}
   exercisePlan=plan;exerciseActive=!!plan;
   const sessions=plan?.data?.sessions||[],unseen=(plan?.last_opened_version??0)<(plan?.content_version??0);
@@ -265,7 +265,7 @@ async function refreshCareExercise({incluirPatologia=false}={}){
   $('activityTitle').textContent=activity?'Plano atualizado':'Preparar plano';$('activityDetail').textContent=plan?.data?.startDate&&plan?.data?.endDate?`${fmt(plan.data.startDate)} – ${fmt(plan.data.endDate)}`:'Disponível na ligação do doente';$('prepareExercise').textContent='Definições do plano';
   renderCareCalendar();
   if (!incluirPatologia) return true;
-  if (!pathology || !portal || accessTerminated) return false;
+  if (!pathology || plan.id !== prescricaoId || !portal || accessTerminated) return false;
   return portal.access_modules?.pathology === false ? persistAccess({pathology:true}) : true;
 }
 
@@ -941,5 +941,5 @@ function refreshAccessCards(){
  for(const [id,on] of [['pathologyGroupStatus',path],['metabolicGroupStatus',met]]){$(id).textContent=on?'Ativo':'Não ativo';$(id).classList.toggle('on',on)}
 }
 mountAccessOverview();
-</script><script src="/modules/care-access-sharing.js?v=20261203-dose-padrao"></script></body></html>
+</script><script src="/modules/care-access-sharing.js?v=20261203-disponibilizar-plano"></script></body></html>
 

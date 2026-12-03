@@ -35,7 +35,8 @@
  quick.className='as-box';
  quick.hidden=true;
  quick.innerHTML=`<h3>Partilhar com o doente</h3>
-   <p id="asQuickState"></p>
+   <p id="asQuickState" role="status"></p>
+   <div id="asQuickRenew" hidden><label>Válida até <input type="date" id="asQuickExpiry"></label> <button type="button" class="btn" id="asQuickRenewSave">Renovar acesso</button></div>
    <div class="access-share-buttons">
      <button type="button" class="btn" id="asQuickCopy">Copiar ligação</button>
      <button type="button" class="btn primary" id="asQuickWhatsApp">WhatsApp · só ligação</button>
@@ -43,20 +44,38 @@
    </div>
    <p id="asQuickFeedback" role="status"></p>`;
  el('gcwoPrescricaoRoot').after(quick);
- let phaseSaved=false;
- el('gcwoPrescricaoRoot').addEventListener('gc-phase-rendered', event=>{phaseSaved=event.detail.saved;refreshQuickShare()});
+ let phaseSaved=false, phaseIncluded=false;
+ const naFase=()=>!!el('gcwoPatAvancar');
+ const expirada=()=>!!token&&!accessTerminated&&!ready();
+ el('asQuickRenewSave').onclick=async()=>{
+   const value=el('asQuickExpiry').value, expires=dateEnd(value);
+   if(!expires||value<isoDay(new Date())){
+     el('asQuickFeedback').textContent='Indique uma data de fim igual ou posterior a hoje.';
+     return;
+   }
+   const button=el('asQuickRenewSave');
+   button.disabled=true;
+   try{
+     if(await persistAccess({},expires)){
+       el('asQuickFeedback').textContent='Validade renovada.';
+     }
+   }finally{button.disabled=false;refreshQuickShare()}
+ };
+ el('gcwoPrescricaoRoot').addEventListener('gc-phase-rendered', event=>{phaseSaved=event.detail.saved;phaseIncluded=event.detail.included===true;refreshQuickShare()});
  function quickCanShare(){
    return ready() && !dirty && !careExercise?.hasUnsavedChanges() &&
-     (accessIncluded('pathology') || accessIncluded('activity'));
+     (naFase() ? phaseSaved && phaseIncluded && accessIncluded('pathology') : accessIncluded('pathology') || accessIncluded('activity'));
  }
  function refreshQuickShare(){
    const pending=!!careExercise?.hasUnsavedChanges() || el('carePlanState').classList.contains('pending');
-   quick.hidden=!exerciseActive || pending || (!el('gcwoGerar') && !(el('gcwoPatAvancar') && phaseSaved));
+   quick.hidden=naFase() ? !phaseSaved : !exerciseActive || pending || !el('gcwoGerar');
+   el('asQuickRenew').hidden=!expirada();
    const enabled=quickCanShare()&&!pending;
    el('asQuickCopy').hidden=el('asQuickWhatsApp').hidden=!enabled;
-   el('asQuickManage').textContent=token&&!ready()&&!accessTerminated?'Renovar validade':'Acesso e partilha';
+   el('asQuickManage').textContent='Acesso e partilha';
    el('asQuickState').textContent=enabled?'Plano disponível na ligação existente.':
-     accessTerminated?'Acompanhamento terminado.':token&&!ready()?'Ligação expirada. Renove a validade para partilhar.':
+     accessTerminated?'Acompanhamento terminado.':expirada()?'Plano guardado. A ligação expirou. Renove o acesso para partilhar.':
+     naFase()&&!phaseIncluded?'Plano guardado. Inclusão no acesso por confirmar. Volte a clicar em Disponibilizar ao doente.':
      dirty?'Guarde as alterações clínicas antes de partilhar.':'Verifique se os exercícios estão incluídos no acesso.';
  }
  el('asQuickManage').onclick=()=>{
