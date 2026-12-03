@@ -97,7 +97,7 @@ import { renderDoentePanorama } from "./modules/doente-admin.js";
 window.__gc_renderDoentePanorama = renderDoentePanorama;
 
 // Painel iframe do feed do doente (Passo 2/6 — isolado, sem ligação à agenda)
-import { openFeedPanel, openAcompanhamentoPanel, openAcompanhamentoList } from "./modules/feed-panel.js?v=20261203-plano-na-fase";
+import { openFeedPanel, openAcompanhamentoPanel, openAcompanhamentoList } from "./modules/feed-panel.js?v=20261203-preparar-acesso";
 window.__gc_openFeedPanel = openFeedPanel;
 window.__gc_openAcompanhamentoPanel = openAcompanhamentoPanel;
 window.__gc_openAcompanhamentoList = openAcompanhamentoList;
