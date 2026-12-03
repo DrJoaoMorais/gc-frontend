@@ -75,7 +75,7 @@ export function openFeedPanel(patientId, sessionClinicId, options = {}) {
   return iframe;
 }
 
-const ACOMPANHAMENTO_URL = "/modules/acompanhamento-clinico.html?v=2026-12-03-todos-protocolos";
+const ACOMPANHAMENTO_URL = "/modules/acompanhamento-clinico.html?v=2026-12-03-partilha-na-fase";
 
 /* ---- openAcompanhamentoPanel ----
    Mesmo iframe/mecanismo do openFeedPanel, mas reabre directamente a área de

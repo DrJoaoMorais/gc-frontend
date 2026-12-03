@@ -25,9 +25,10 @@ function slice(start, end, source = src) {
       let shares=0, reviews=0, fail=true, _savingPrescription=false, _renewingAccess=false, _patologiaPendente=null;
       const ex = {id:'ex',name:'Mobilidade de mão e punho'};
       const info = {prescription_defaults:{}};
+      const ombroFixture=${ombro};
       const _patologia = {faseId:'fase',coifaLado:${ombro ? "'Esquerdo'" : 'null'},dataCirurgia:${ombro ? "'2026-11-20'" : 'null'},
-        protocoloId:'protocolo',fases:[{id:'fase',name:'Proteção'}],protocolos:[{id:'protocolo',name:'Sutura da coifa'}],surgicalModifiers:{}};
-      const _state={sessions:[{date:'2026-12-03',session_id:'outro',local:'Casa',notes:'Outro plano'}],startDate:'2026-12-03',clinicId:'clinica',patient:{id:'doente'},linkExpiryDate:'2026-12-10'};
+        protocoloId:'protocolo',fases:[{id:'fase',name:'Proteção'}],protocolos:[{id:'protocolo',name:'Sutura da coifa'}],surgicalModifiers:ombroFixture ? {subscapular:true} : {},surgicalModifiersText:{}};
+      const _state={sessions:[{date:'2026-12-03',session_id:'outro',local:'Casa',notes:'Outro plano'}],startDate:'2026-12-03',endDate:'2026-12-01',clinicId:'clinica',patient:{id:'doente'},linkExpiryDate:'2026-12-01'};
       const agruparSelecaoPatologiaPorLocal=()=>new Map([['Casa',[{ex,info}]]]);
       const ombroEmSeguimento=()=>${ombro}, bankartAbertoNoEditor=()=>false, isoHoje=()=> '2026-12-03';
       const regrasExercicioPatologia=()=>[], guardarRevisaoCoifa=async()=>{reviews++;return true};
@@ -36,6 +37,7 @@ function slice(start, end, source = src) {
         raizRevisaoCoifa=()=>({id:'revisao'}), recomendacoesParaSessao=()=>'', conteudoParaDoente=x=>x;
       let nextId=0;
       const novaSessaoSkeleton=(a,b,date)=>({date,session_id:'sessao-'+ ++nextId});
+      const addDiasIso=()=> '2026-12-17';
       const validarPrescricao=()=>null, uuid=()=> 'token-ficticio', scopeCarePrescription=x=>x;
       const buildFinalData=()=>({sessions:_state.sessions}), ultimoDiaPrescrito=()=>_state.startDate;
       const expiresAtDeIso=s=>new Date(s), normalizarDisponibilidade=x=>x, TREINO_BASE_URL='https://invalid.example/';
@@ -65,11 +67,13 @@ function slice(start, end, source = src) {
     await page.getByRole('button', { name: 'Disponibilizar ao doente' }).click();
     await page.waitForFunction(() => document.getElementById('gcwoPatGuardarErro').textContent.includes('Falha simulada'));
     assert.equal(await page.evaluate(() => _state.sessions.length), 1);
+    assert.equal(await page.evaluate(() => _state.linkExpiryDate), '2026-12-01');
     assert.equal(await page.evaluate(() => shares), 0);
     assert.equal(await page.locator('#asQuickShare').isVisible(), false);
     await page.evaluate(() => { fail = false; });
     await page.getByRole('button', { name: 'Disponibilizar ao doente' }).click();
     await page.waitForFunction(() => shares === 1);
+    assert.equal(await page.evaluate(() => _state.linkExpiryDate), '2026-12-17');
     assert.equal(await page.evaluate(() => stored.data.sessions[1].items[0].dose.sets), 3);
     assert.equal(await page.evaluate(() => stored.data.sessions[1].items[0].dose.reps_fixed), 10);
     assert.equal(await page.locator('[data-fase-dose]').count(), 1);

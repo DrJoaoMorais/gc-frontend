@@ -6695,7 +6695,7 @@ async function handleGerar(opcoes = {}) {
           data: dataFinal,
         })
         .eq('id', activaExistente.id).eq('patient_id', _state.patient.id).eq('clinic_id', _state.clinicId).eq('status', 'active');
-      const { data: savedRow, error } = await updateQuery.select('id,data,expires_at').single();
+      const { data: savedRow, error } = await updateQuery.select('id,portal_link_id,status,data,expires_at').single();
       if (!error && !savedRow) throw new Error('Não foi possível confirmar a gravação do plano.');
       savedPrescription = savedRow;
       if (error) throw new Error(`Falha ao actualizar prescrição: ${error.message || error}`);
@@ -6713,7 +6713,7 @@ async function handleGerar(opcoes = {}) {
         expires_at: expiresAtNovo.toISOString(),
         data: novaData,
       });
-      const { data: savedRow, error } = await insertQuery.select('id,data,expires_at').single();
+      const { data: savedRow, error } = await insertQuery.select('id,portal_link_id,status,data,expires_at').single();
       if (!error && !savedRow) throw new Error('Não foi possível confirmar a gravação do plano.');
       savedPrescription = savedRow;
       if (error) throw new Error(`Falha ao gravar prescrição: ${error.message || error}`);
@@ -6733,15 +6733,17 @@ async function handleGerar(opcoes = {}) {
       _state.__ultimoSnapshotGravado = JSON.stringify(_state.sessions);
       _embeddedCare.savedFingerprint = JSON.stringify(buildFinalData());
       if (!opcoes.manterFase) renderStep2();
-      if (opcoes.manterFase) opcoes.manterFase.coifaPlanoGuardado = true;
       _embeddedCare.onChange?.(false);
       let confirmado = false;
       try {
         confirmado = await _embeddedCare.onSaved?.({
-          incluirPatologia: !!opcoes.manterFase, prescricaoId: savedPrescription.id,
+          incluirPatologia: !!opcoes.manterFase, prescricaoGuardada: savedPrescription,
         }) === true;
       } catch (error) { console.error('[prescricao] atualização do resumo:', error); }
-      if (opcoes.manterFase) opcoes.manterFase.coifaInclusaoConfirmada = confirmado;
+      if (opcoes.manterFase) {
+        opcoes.manterFase.coifaInclusaoConfirmada = confirmado;
+        opcoes.manterFase.coifaPlanoGuardado = true;
+      }
       return true;
     }
     // Quando a prescrição nasceu no acompanhamento digital, o endereço que se
@@ -7254,11 +7256,12 @@ async function avancarParaPrescricaoPatologia() {
     renderPatologiaBody();
     return;
   }
-  if (ombroEmSeguimento() && Object.entries(_patologia.surgicalModifiers).some(([key, ativo]) =>
-    ativo && !confirmacoes.some(ex => regrasExercicioPatologia(ex.id).some(regra => regra.key === key))) && !_patologia.coifaInstrucao?.trim()) {
-    if (direto) _patologia.coifaMostrarDoente = false;
-    _patologia.coifaEnvioErro = 'Registe as indicações individuais aplicáveis a esta cirurgia.';
+  if (_patologia.surgicalModifiers.surgeonRestriction &&
+      !(_patologia.surgicalModifiersText.surgeonRestriction || '').trim()) {
+    _patologia.coifaMostrarDoente = false;
+    _patologia.coifaEnvioErro = 'Escreva a restrição específica do cirurgião ou desmarque essa opção.';
     renderPatologiaBody();
+    document.querySelector('[data-pat-modificador-texto="surgeonRestriction"]')?.focus();
     return;
   }
   if (direto && _patologia.coifaMostrarDoente) {
@@ -7313,7 +7316,10 @@ async function avancarParaPrescricaoPatologia() {
   });
   const faseDoente = faseParaDoenteOmbro(fase, modeloOmbroAtual());
   const instrucao = _patologia.coifaInstrucao?.trim();
-  const cuidados = ombroEmSeguimento() ? (instrucao ? [{ label: 'Indicação individual', texto: instrucao }] : []) : listaCuidadosEspecificosPatologia();
+  const cuidados = ombroEmSeguimento()
+    ? listaCuidadosEspecificosPatologia().filter(c => c.label === 'Restrição específica do cirurgião')
+    : listaCuidadosEspecificosPatologia();
+  if (instrucao) cuidados.push({label:'Indicação individual',texto:instrucao});
   const orientacao = orientacaoParaSessao(faseDoente, cuidados);
   const raiz = ombroEmSeguimento() ? raizRevisaoCoifa(_patologia) : null;
   const pendente = { ...orientacao, recommendations_scope: (raiz && `${modeloOmbroAtual()}:${raiz.id}`) || fase?.data?.recommendations_scope || `${protocolo?.id || ''}:${fase?.id || ''}`, protocoloNome: protocolo?.name || '', faseNome: fase?.name || '', recomendacoes: recomendacoesParaSessao(faseDoente), grupos: gruposArr };
@@ -7332,10 +7338,15 @@ async function guardarPlanoNaFase(pendente, alvo) {
   const button = document.getElementById('gcwoPatAvancar');
   const error = document.getElementById('gcwoPatGuardarErro');
   const anteriores = [..._state.sessions];
-  _patologiaPendente = pendente;
+  const hoje = isoHoje();
+  const dataSessao = _state.startDate > hoje ? _state.startDate : hoje;
+  const datasAnteriores = {endDate:_state.endDate, linkExpiryDate:_state.linkExpiryDate};
+  if (_state.endDate < dataSessao) _state.endDate = dataSessao;
+  if (_state.linkExpiryDate < dataSessao) _state.linkExpiryDate = addDiasIso(dataSessao, 14);
+  _patologiaPendente = {...pendente, dataSessao};
   aplicarPatologiaPendenteAoEstado();
   const novas = _state.sessions.slice(anteriores.length);
-  const mesmas = anteriores.filter(s => s.date === _state.startDate &&
+  const mesmas = anteriores.filter(s => s.date === dataSessao &&
     s.recommendations_scope === pendente.recommendations_scope &&
     String(s.notes || '').startsWith(`Origem: ${pendente.protocoloNome} — ${pendente.faseNome}.`));
   const usadas = new Set();
@@ -7346,9 +7357,11 @@ async function guardarPlanoNaFase(pendente, alvo) {
   _state.sessions = anteriores.filter(s => !mesmas.includes(s)).concat(novas);
   if (!await handleGerar({button, error, manterFase: alvo})) {
     _state.sessions = anteriores;
+    Object.assign(_state, datasAnteriores);
     return;
   }
   renderPatologiaBody();
+  document.getElementById('asQuickShare')?.scrollIntoView({block:'nearest'});
 }
 
 function doseNaFaseHtml(id, info) {
@@ -7419,7 +7432,7 @@ function aplicarPatologiaPendenteAoEstado() {
   if (!pendente || !pendente.grupos.length) return;
   const origemTxt = pendente.faseNome ? `Origem: ${pendente.protocoloNome} — ${pendente.faseNome}.` : '';
   pendente.grupos.forEach(grupo => {
-    const sessao = novaSessaoSkeleton('Ginásio', 'list', _state.startDate);
+    const sessao = novaSessaoSkeleton('Ginásio', 'list', pendente.dataSessao || _state.startDate);
     sessao.local = grupo.local; // null fica por escolher (context 'indiferente' ou ausente) — nunca força
     sessao.items = grupo.items;
     // Mantém o texto para leitores anteriores; o portal atual apresenta o bloco estruturado.
@@ -7975,13 +7988,13 @@ async function guardarRevisaoCoifa() {
   if (anterior && alvo.revisaoGuardadaFingerprint === fingerprint) return true;
   const protocolId = alvo.protocoloId;
   alvo.coifaSaving = true;
-  renderPatologiaBody();
+  if (!_embeddedCare) renderPatologiaBody();
   try {
-    const { error } = await window.sb.from(`wo_${modeloOmbroAtual()}_reviews`).insert({
+    const {data: revisao, error} = await window.sb.from(`wo_${modeloOmbroAtual()}_reviews`).insert({
       patient_id: _state.patient.id, clinic_id: _state.clinicId,
       surgery_date: alvo.dataCirurgia, operated_side: alvo.coifaLado, phase_id: fase.id,
       previous_id: anterior?.id || null, settings,
-    });
+    }).select('id,surgery_date,operated_side,phase_id,settings,created_at').single();
     if (_patologia !== alvo || alvo.protocoloId !== protocolId) return;
     if (error) {
       alvo.coifaMensagem = error.code === '23505'
@@ -7989,7 +8002,8 @@ async function guardarRevisaoCoifa() {
         : 'Não foi possível guardar a revisão.';
       return;
     }
-    if (!await carregarRevisoesCoifa(alvo)) return false;
+    if (!revisao) return false;
+    alvo.coifaRevisoes.unshift(revisao);
     alvo.revisaoGuardadaFingerprint = fingerprint;
     alvo.coifaMensagem = _embeddedCare ? '' : 'Revisão clínica guardada.';
     alvo.coifaEnvioErro = '';
@@ -7998,7 +8012,7 @@ async function guardarRevisaoCoifa() {
     alvo.coifaMensagem = 'Não foi possível confirmar a gravação. Reabra o protocolo para verificar.';
   } finally {
     alvo.coifaSaving = false;
-    if (_patologia === alvo) renderPatologiaBody();
+    if (_patologia === alvo && (!_embeddedCare || alvo.coifaMensagem)) renderPatologiaBody();
   }
 }
 
@@ -8185,13 +8199,13 @@ function renderFaseCoifa() {
       ${ombroEmSeguimento() && !_embeddedCare ? `<button type="button" class="gcBtnSuccess" id="gcwoCoifaGuardar" ${podeGuardar ? '' : 'disabled'}>Guardar revisão clínica</button>` : ''}
     </div>
     ${doente ? `<div class="gcwo-pat-fase-detalhe">
-      ${ombroEmSeguimento() ? `<label class="gcwo-field">Instruções individuais a partilhar
+      ${ombroEmSeguimento() ? `<label class="gcwo-field">Instruções individuais a partilhar (opcional)
         <textarea id="gcwoCoifaInstrucao" rows="3" maxlength="1500" placeholder="Indique o limite de movimento, a ortótese ou como ajudar o braço.">${escHtml(alvo.coifaInstrucao || '')}</textarea></label>` : ''}
       ${renderRecomendacoesFase({ ...fase, data: { ...faseDoente.data, recomendacoes_clinicas: [] } })}
     </div>` : `
       ${renderModificadoresCirurgicosPatologia({ consulta: alvo.biblioteca })}
       ${_embeddedCare && ombroEmSeguimento() && Object.values(alvo.surgicalModifiers).some(Boolean)
-        ? `<label class="gcwo-field">Indicações individuais para o doente
+        ? `<label class="gcwo-field">Indicações individuais para o doente (opcional)
           <textarea id="gcwoCoifaInstrucao" rows="2" maxlength="1500">${escHtml(alvo.coifaInstrucao || '')}</textarea></label>` : ''}
       <div class="gcwo-coifa-columns">
         <section class="gcwo-pat-fase-detalhe"><div class="gcwo-coifa-exercise-head"><h4>Exercícios da fase</h4>
