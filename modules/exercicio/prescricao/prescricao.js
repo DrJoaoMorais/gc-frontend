@@ -7485,7 +7485,12 @@ function renderPatologiaBody() {
         ${_patologia.biblioteca && modeloOmbro
           ? '<button type="button" class="gcBtnPrimary" id="gcwoCoifaEscolherDoente">Preparar plano para um doente</button>' : ''}
       </div>
-      ${ombroEmSeguimento() ? `${dentroDoProtocolo ? '<h3>Dados da cirurgia</h3>' : ''}${renderControlosCirurgiaCoifa(protocolo)}` : ''}
+      ${ombroEmSeguimento() ? (dentroDoProtocolo
+        ? `<div class="gcwo-pat-surgery-overview">
+            <section aria-label="Dados da cirurgia">${renderControlosCirurgiaCoifa(protocolo, false)}</section>
+            ${renderSeguimentoCoifa(protocolo)}
+          </div>`
+        : renderControlosCirurgiaCoifa(protocolo)) : ''}
     </div>` : renderSeletorProtocoloPatologia()}
     ${_patologia.protocoloId ? `
     <div class="gcwo-pat-layout${modeloOmbro ? ' gcwo-coifa-layout' : ''}" id="gcwoPatLayout">
@@ -8018,7 +8023,7 @@ async function guardarRevisaoCoifa() {
   }
 }
 
-function renderControlosCirurgiaCoifa(protocolo) {
+function renderControlosCirurgiaCoifa(protocolo, mostrarComparacao = true) {
   const { coifaLado, coifaCarregando, coifaSaving, dataCirurgia } = _patologia;
   const disabled = coifaCarregando || coifaSaving ? 'disabled' : '';
   return `<div class="gcwo-coifa-controlos">
@@ -8035,26 +8040,31 @@ function renderControlosCirurgiaCoifa(protocolo) {
       <span>Data da cirurgia</span>
       <input type="date" id="gcwoPatDataCirurgia" value="${escAttr(dataCirurgia || '')}" max="${escAttr(isoHoje())}" ${disabled}>
     </label>
-    ${renderComparacaoCoifa(protocolo)}
+    ${mostrarComparacao ? renderComparacaoCoifa(protocolo) : ''}
   </div>
   ${_embeddedCare && (!coifaLado || !dataCirurgia) ? '<p class="gcwo-muted">Indique o lado operado e a data da cirurgia para guardar o plano.</p>' : ''}`;
 }
 
-function renderSeguimentoCoifa() {
+function renderSeguimentoCoifa(protocolo = null) {
   const alvo = _patologia;
   const anterior = revisaoAtualCoifa(alvo);
   const historico = (alvo.coifaRevisoes || []).filter(r => r.surgery_date === alvo.dataCirurgia && r.operated_side === alvo.coifaLado);
   const cirurgias = (alvo.coifaRevisoes || []).filter((row, i, rows) =>
     rows.findIndex(r => r.surgery_date === row.surgery_date && r.operated_side === row.operated_side) === i);
   const data = value => String(value || '').slice(0, 10).split('-').reverse().join('/');
-  return `<section class="gcwo-coifa-seguimento">
-    ${cirurgias.length ? `<label>Cirurgia registada <select id="gcwoCoifaAnterior" ${alvo.coifaSaving ? 'disabled' : ''}><option value="">Escolher</option>${cirurgias.map(r =>
+  const compacto = !!protocolo;
+  const semanas = semanasPosCirurgiaPatologia();
+  return `<section class="gcwo-coifa-seguimento" aria-label="Seguimento cirúrgico">
+    ${compacto && semanas != null ? `<span class="gcwo-pat-postop">${semanas} sem. pós-operatórias</span>` : ''}
+    ${compacto && anterior ? `<p>Última fase validada · <strong>${escHtml(anterior.settings.phase_name || '')}</strong> · ${escHtml(data(anterior.created_at))}</p>` : ''}
+    ${(cirurgias.length > 1 || (cirurgias.length && (!compacto || !anterior))) ? `<label>Cirurgia registada <select id="gcwoCoifaAnterior" ${alvo.coifaSaving ? 'disabled' : ''}><option value="">Escolher</option>${cirurgias.map(r =>
       `<option value="${escAttr(r.id)}" ${r.id === anterior?.id ? 'selected' : ''}>${escHtml(r.operated_side)} · ${escHtml(data(r.surgery_date))}</option>`).join('')}</select></label>` : ''}
-    ${anterior ? '<button type="button" class="gcBtnGhost" id="gcwoCoifaPlanos">Histórico do plano do doente</button>' : ''}
-    ${anterior ? `<p>Última fase validada: <strong>${escHtml(anterior.settings.phase_name || '')}</strong> · ${escHtml(data(anterior.created_at))}</p>` : ''}
+    ${compacto ? renderComparacaoCoifa(protocolo) : ''}
+    ${anterior ? `<button type="button" class="gcBtnGhost" id="gcwoCoifaPlanos">${compacto ? 'Histórico do plano' : 'Histórico do plano do doente'}</button>` : ''}
+    ${!compacto && anterior ? `<p>Última fase validada: <strong>${escHtml(anterior.settings.phase_name || '')}</strong> · ${escHtml(data(anterior.created_at))}</p>` : ''}
     ${historico.length > 1 ? `<details><summary>Histórico de revisões</summary><ul>${historico.map(r =>
       `<li>${escHtml(data(r.created_at))} · ${escHtml(r.settings.phase_name || '')}${r.settings.patient_instruction ? ` — ${escHtml(r.settings.patient_instruction)}` : ''}</li>`).join('')}</ul></details>` : ''}
-    ${semanasPosCirurgiaPatologia() != null ? `<span class="gcwo-muted">${semanasPosCirurgiaPatologia()} sem. pós-operatórias</span>` : ''}
+    ${!compacto && semanas != null ? `<span class="gcwo-muted">${semanas} sem. pós-operatórias</span>` : ''}
     ${alvo.coifaErro || alvo.coifaMensagem ? `<p role="status">${escHtml(alvo.coifaErro || alvo.coifaMensagem)}</p>` : ''}
   </section>`;
 }
@@ -8389,7 +8399,7 @@ function renderFasesPatologia() {
   const ehCirurgico = protocolo?.kind === 'cirurgico';
   const semanasPos = ehCirurgico ? semanasPosCirurgiaPatologia() : null;
   return `
-    ${ombroEmSeguimento() ? renderSeguimentoCoifa() : ''}
+    ${ombroEmSeguimento() && !_embeddedCare ? renderSeguimentoCoifa() : ''}
     ${ehCirurgico && !_patologia.biblioteca && !ombroEmSeguimento() ? `<div class="gcwo-field gcwo-pat-cirurgia-field">
       <span class="gcwo-field-label">Data da cirurgia <small>(opcional)</small></span>
       <input type="date" id="gcwoPatDataCirurgia" ${_patologia.coifaCarregando || _patologia.coifaSaving ? 'disabled' : ''} value="${escAttr(_patologia.dataCirurgia || '')}" max="${escAttr(isoHoje())}">
@@ -8410,8 +8420,8 @@ function renderFaseCardPatologia(f, semanasPos, selecionadaSubfase = false) {
   return `
     <button type="button" class="gcwo-pat-fase-card${seleccionada ? ' on' : ''}" data-pat-fase="${escAttr(f.id)}">
       <div class="gcwo-pat-fase-nome">${escHtml(f.phase_order)}. ${escHtml(f.name)}</div>
-      ${compativel ? `<div class="gcwo-pat-fase-badge">Pelo tempo pós-operatório, esta é a fase compatível</div>` : ''}
       <div class="gcwo-pat-fase-meta">${escHtml(anchorTxt)}</div>
+      ${compativel ? `<div class="gcwo-pat-fase-badge">${_embeddedCare ? 'Compatível pelo tempo pós-operatório' : 'Pelo tempo pós-operatório, esta é a fase compatível'}</div>` : ''}
       ${renderContagensFasePatologia([f])}
     </button>`;
 }
