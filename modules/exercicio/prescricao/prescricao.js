@@ -7113,7 +7113,7 @@ function definirSelecaoExercicioPatologia(exId) {
 function alternarSelecaoExercicioPatologia(exId) {
   _patologia.coifaPlanoGuardado = false;
   if (_patologia.selecionados.has(exId)) _patologia.selecionados.delete(exId);
-  else definirSelecaoExercicioPatologia(exId);
+  else if (!regrasExercicioPatologia(exId).some(regra => regra.bloqueado)) definirSelecaoExercicioPatologia(exId);
   renderPatologiaBody();
 }
 
@@ -7886,8 +7886,10 @@ function regrasExercicioPatologia(id) {
   return regrasExercicioCoifa(id);
 }
 
+const COIFA_FLEXAO_COTOVELO = '3eb1a9fa-e078-4a56-9c32-84c90837900a';
+
 const REGRAS_EXERCICIOS_COIFA = [
-  { key: 'bicepsTenodesis', ids: ['3eb1a9fa-e078-4a56-9c32-84c90837900a'],
+  { key: 'bicepsTenodesis', ids: [COIFA_FLEXAO_COTOVELO],
     detalhe: 'Tenodese · indique se o cotovelo se move com ajuda ou ativamente e se é permitida carga.' },
   { key: 'subscapular', ids: ['37456953-6f3b-4071-bfdf-7f7e21360d95', 'c5c1c721-70fd-44eb-94ab-7761253f611c'],
     detalhe: 'Subescapular · confirme a autorização e escreva o limite de rotação externa.' },
@@ -7898,7 +7900,13 @@ const REGRAS_EXERCICIOS_COIFA = [
 ];
 
 function regrasExercicioCoifa(id) {
-  return REGRAS_EXERCICIOS_COIFA.filter(regra => _patologia.surgicalModifiers[regra.key] && regra.ids.includes(id));
+  const regras = REGRAS_EXERCICIOS_COIFA.filter(regra => _patologia.surgicalModifiers[regra.key] && regra.ids.includes(id));
+  const fase = _patologia.fases.find(f => f.id === _patologia.faseId);
+  if (id === COIFA_FLEXAO_COTOVELO && _patologia.surgicalModifiers.bicepsTenodesis &&
+      modeloOmbroAtual() === 'coifa' && fase?.phase_order === 1) {
+    return [{ bloqueado: true, detalhe: 'Flexão/extensão ativa do cotovelo excluída na fase de Proteção com tenodese bicipital.' }];
+  }
+  return regras;
 }
 
 function confirmacaoExercicioCoifa(id) {
@@ -7972,7 +7980,8 @@ async function recuperarRevisaoCoifa(alvo = _patologia) {
   if (!Array.isArray(dados.exercises)) return;
   alvo.selecionados.clear();
   for (const id of dados.exercises) {
-    if (!_state.exercisesCatalog.some(ex => ex.id === id) || alvo.selecionados.has(id)) continue;
+    if (!_state.exercisesCatalog.some(ex => ex.id === id) || alvo.selecionados.has(id) ||
+        regrasExercicioPatologia(id).some(regra => regra.bloqueado)) continue;
     definirSelecaoExercicioPatologia(id);
     const guardada = dados.doses?.[id];
     if (doseProtocoloCompleta(guardada?.dose)) {
@@ -8630,6 +8639,8 @@ function renderLinhaExercicioPatologia(ex, meta, origemTag) {
   const origemLabel = origemTag === 'protocolo' ? 'Protocolo' : 'Adicionado';
   const temDefaults = doseProtocoloCompleta(meta.prescription_defaults);
   const doseSimplificada = !!_embeddedCare && !_patologia.biblioteca;
+  const notaTenodeseGenerica = modeloOmbroAtual() === 'coifa' && ex.id === COIFA_FLEXAO_COTOVELO &&
+    meta.clinical_note?.trim() === 'Se existir tenodese bicipital associada, respeitar as restrições específicas definidas para o procedimento.';
   return `
     <div class="gcwo-pat-exercicio-row${marcado ? ' on' : ''}">
       ${_patologia.biblioteca ? '' : origemTag === 'protocolo' || doseSimplificada || ombroEmSeguimento()
@@ -8644,7 +8655,7 @@ function renderLinhaExercicioPatologia(ex, meta, origemTag) {
           ${meta.is_optional ? `<span class="gcwo-pat-optional-tag">Opcional</span>` : ''}
           ${doseSimplificada ? '' : temDefaults ? `<span class="gcwo-pat-defaults-tag">Dose inicial individualizável</span>` : `<span class="gcwo-pat-defaults-tag">Definir dose antes de prescrever</span>`}
         </span>
-        ${meta.clinical_note ? `<span class="gcwo-pat-clinical-note">${escHtml(meta.clinical_note)}</span>` : ''}
+        ${meta.clinical_note && !notaTenodeseGenerica ? `<span class="gcwo-pat-clinical-note">${escHtml(meta.clinical_note)}</span>` : ''}
         ${renderConfirmacaoExercicioCoifa(ex, marcado)}
         ${marcado && doseSimplificada && !bloqueado ? doseNaFaseHtml(ex.id, _patologia.selecionados.get(ex.id)) : ''}
       </div>
@@ -8761,7 +8772,12 @@ function wirePatologiaBody() {
     }
     if (ombroEmSeguimento() || bankartAbertoNoEditor()) _patologia.coifaConfirmacoes = {};
     if (chk.checked && eProtocoloCoifa(_patologia.protocolos.find(p => p.id === _patologia.protocoloId))) {
-      if (key === 'bicepsTenodesis') _patologia.surgicalModifiers.bicepsTenotomy = false;
+      if (key === 'bicepsTenodesis') {
+        _patologia.surgicalModifiers.bicepsTenotomy = false;
+        if (regrasExercicioPatologia(COIFA_FLEXAO_COTOVELO).some(regra => regra.bloqueado)) {
+          _patologia.selecionados.delete(COIFA_FLEXAO_COTOVELO);
+        }
+      }
       if (key === 'bicepsTenotomy') _patologia.surgicalModifiers.bicepsTenodesis = false;
     }
     // Desmarcar um modificador de texto livre (ex.: "Restrição específica do cirurgião") limpa
