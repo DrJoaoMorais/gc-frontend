@@ -6997,6 +6997,7 @@ async function carregarFasesPatologia(protocolId) {
   _patologia.coifaLado = ''; _patologia.coifaRevisoes = [];
   _patologia.coifaPlanoGuardado = false;
   _patologia.coifaMensagem = ''; _patologia.coifaErro = ''; _patologia.coifaInstrucao = '';
+  _patologia.dataCirurgiaPendente = undefined; _patologia.dataCirurgiaFeedback = ''; _patologia.dataCirurgiaErro = false;
   _patologia.coifaEnvioErro = ''; _patologia.coifaCarregando = false;
   _patologia.coifaMostrarDoente = false;
   _patologia.coifaConfirmacoes = {};
@@ -7211,6 +7212,12 @@ async function avancarParaPrescricaoPatologia() {
   const revisaoCirurgica = direto && ombroEmSeguimento();
   const grupos = agruparSelecaoPatologiaPorLocal();
   if (!grupos.size) return;
+  if (revisaoCirurgica && _patologia.dataCirurgiaPendente !== undefined &&
+      _patologia.dataCirurgiaPendente !== (_patologia.dataCirurgia || '')) {
+    document.getElementById('gcwoPatGuardarErro').textContent = 'Guarde primeiro a data da cirurgia.';
+    document.getElementById('gcwoPatDataCirurgia')?.focus();
+    return;
+  }
   if (revisaoCirurgica && (!_patologia.coifaLado || !_patologia.dataCirurgia || _patologia.dataCirurgia > isoHoje())) {
     const campo = document.getElementById('gcwoPatDataCirurgia');
     document.getElementById('gcwoPatGuardarErro').textContent = 'Indique o ombro operado e uma data de cirurgia válida.';
@@ -7938,6 +7945,9 @@ function revisaoAtualCoifa(alvo) {
 }
 
 async function recuperarRevisaoCoifa(alvo = _patologia) {
+  if (alvo.dataCirurgia) alvo.dataCirurgiaPendente = undefined;
+  alvo.dataCirurgiaFeedback = '';
+  alvo.dataCirurgiaErro = false;
   const anterior = revisaoAtualCoifa(alvo);
   if (!anterior && _embeddedCare && (!alvo.dataCirurgia || !alvo.coifaLado)) {
     renderPatologiaBody();
@@ -8023,9 +8033,67 @@ async function guardarRevisaoCoifa() {
   }
 }
 
+async function guardarDataCirurgia(event) {
+  event.preventDefault();
+  const alvo = _patologia;
+  const campo = event.currentTarget.elements.namedItem('dataCirurgia');
+  const data = campo.value;
+  const anterior = revisaoAtualCoifa(alvo);
+  if (!data || !campo.validity.valid || alvo.coifaSaving || alvo.coifaCarregando) return;
+
+  if (data === alvo.dataCirurgia && anterior) return;
+  const dataAnterior = alvo.dataCirurgia;
+  const protocoloId = alvo.protocoloId;
+  alvo.dataCirurgiaFeedback = '';
+  alvo.dataCirurgiaErro = false;
+  alvo.dataCirurgiaPendente = data;
+
+  try {
+    if (anterior) {
+      alvo.coifaSaving = true;
+      renderPatologiaBody();
+      const {data: confirmada, error} = await window.sb.rpc('correct_shoulder_surgery_date', {
+        p_protocol: modeloOmbroAtual(), p_patient_id: _state.patient.id, p_clinic_id: _state.clinicId,
+        p_review_id: anterior.id, p_previous_date: dataAnterior, p_new_date: data,
+      });
+      if (_patologia !== alvo || alvo.protocoloId !== protocoloId) return;
+      if (error || !confirmada) {
+        const mensagem = error?.code === '23505'
+          ? 'Já existe uma cirurgia desse lado nessa data. Escolha-a em «Cirurgia registada».'
+          : 'Não foi possível guardar a data. Verifique a data ou reabra o protocolo.';
+        throw new Error(mensagem);
+      }
+      for (const revisao of alvo.coifaRevisoes) {
+        if (revisao.surgery_date === dataAnterior && revisao.operated_side === anterior.operated_side) revisao.surgery_date = data;
+      }
+    } else {
+      alvo.dataCirurgia = data;
+      if (!await guardarRevisaoCoifa()) {
+        alvo.dataCirurgia = dataAnterior;
+        throw new Error(alvo.coifaMensagem || 'Selecione o lado e uma fase antes de guardar a data.');
+      }
+    }
+    alvo.dataCirurgia = data;
+    alvo.dataCirurgiaPendente = undefined;
+    alvo.dataCirurgiaFeedback = 'Data da cirurgia guardada.';
+  } catch (error) {
+    alvo.dataCirurgiaErro = true;
+    alvo.dataCirurgiaFeedback = error.message || 'Não foi possível guardar a data da cirurgia.';
+  } finally {
+    alvo.coifaSaving = false;
+    if (_patologia === alvo && alvo.protocoloId === protocoloId) renderPatologiaBody();
+  }
+}
+
 function renderControlosCirurgiaCoifa(protocolo, mostrarComparacao = true) {
   const { coifaLado, coifaCarregando, coifaSaving, dataCirurgia } = _patologia;
   const disabled = coifaCarregando || coifaSaving ? 'disabled' : '';
+  const editarData = !!_embeddedCare;
+  const valorData = _patologia.dataCirurgiaPendente ?? dataCirurgia ?? '';
+  const controloData = `<label class="gcwo-coifa-data">
+    <span>Data da cirurgia</span>
+    <input type="date" id="gcwoPatDataCirurgia" name="dataCirurgia" value="${escAttr(valorData)}" max="${escAttr(isoHoje())}" ${editarData ? 'required' : ''} ${disabled}>
+  </label>`;
   return `<div class="gcwo-coifa-controlos">
     <fieldset class="gcwo-coifa-lado" ${disabled}>
       <legend>Ombro operado</legend>
@@ -8036,12 +8104,13 @@ function renderControlosCirurgiaCoifa(protocolo, mostrarComparacao = true) {
         </label>`).join('')}
       </div>
     </fieldset>
-    <label class="gcwo-coifa-data">
-      <span>Data da cirurgia</span>
-      <input type="date" id="gcwoPatDataCirurgia" value="${escAttr(dataCirurgia || '')}" max="${escAttr(isoHoje())}" ${disabled}>
-    </label>
+    ${editarData ? `<form id="gcwoPatDataForm" class="gcwo-pat-date-form">
+      ${controloData}
+      <button type="submit" class="gcBtnPrimary" ${disabled || (!valorData || valorData === dataCirurgia || !coifaLado || !_patologia.faseId ? 'disabled' : '')}>${coifaSaving ? 'A guardar…' : 'Guardar data'}</button>
+    </form>` : controloData}
     ${mostrarComparacao ? renderComparacaoCoifa(protocolo) : ''}
   </div>
+  ${editarData ? `<p id="gcwoPatDataFeedback" role="status" class="${_patologia.dataCirurgiaErro ? 'gcwo-pat-date-error' : ''}">${escHtml(_patologia.dataCirurgiaFeedback || '')}</p>` : ''}
   ${_embeddedCare && (!coifaLado || !dataCirurgia) ? '<p class="gcwo-muted">Indique o lado operado e a data da cirurgia para guardar o plano.</p>' : ''}`;
 }
 
@@ -8690,7 +8759,22 @@ function wirePatologiaBody() {
     refreshCuidadosEspecificosPatologia();
   }));
   document.getElementById('gcwoCompararCoifa')?.addEventListener('click', abrirComparacaoCoifa);
+  const formularioData = document.getElementById('gcwoPatDataForm');
+  formularioData?.addEventListener('submit', guardarDataCirurgia);
+  const atualizarDataPendente = ({target}) => {
+    _patologia.dataCirurgiaPendente = target.value;
+    _patologia.dataCirurgiaFeedback = '';
+    _patologia.dataCirurgiaErro = false;
+    const mensagem = document.getElementById('gcwoPatDataFeedback');
+    mensagem.textContent = '';
+    mensagem.classList.remove('gcwo-pat-date-error');
+    formularioData.querySelector('button').disabled = !target.value || !target.validity.valid ||
+      target.value === _patologia.dataCirurgia || !_patologia.coifaLado || !_patologia.faseId;
+  };
+  formularioData?.addEventListener('input', atualizarDataPendente);
+  formularioData?.addEventListener('change', atualizarDataPendente);
   document.getElementById('gcwoPatDataCirurgia')?.addEventListener('change', (e) => {
+    if (formularioData) return;
     _patologia.dataCirurgia = e.target.value || '';
     if (ombroEmSeguimento()) recuperarRevisaoCoifa();
     else renderPatologiaBody();

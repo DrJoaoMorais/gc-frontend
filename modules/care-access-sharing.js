@@ -39,43 +39,88 @@
    <button type="button" class="btn primary" id="asQuickWhatsApp">WhatsApp</button>
    <button type="button" class="btn" id="asQuickEditExpiry" aria-expanded="false">Renovar ligação</button>
    <form id="asQuickRenew" hidden>
-     <label>Até quando fica ativa? <input type="date" id="asQuickExpiry" required></label>
-     <button type="submit" class="btn" id="asQuickRenewSave">Guardar validade</button>
+     <label for="asQuickExpiryText">Até quando fica ativa?</label>
+     <div class="as-expiry-field">
+       <input id="asQuickExpiryText" type="text" inputmode="numeric" placeholder="DD/MM/AAAA" maxlength="10" autocomplete="off" required>
+       <label class="as-expiry-picker" title="Abrir calendário">
+         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18"/></svg>
+         <input type="date" id="asQuickExpiry" aria-label="Escolher data no calendário">
+       </label>
+     </div>
+     <button type="submit" class="btn primary" id="asQuickRenewSave">Guardar validade</button>
    </form>
    <input type="text" id="asQuickLink" aria-label="Ligação do doente" readonly hidden>
    <p id="asQuickFeedback" role="status"></p>`;
  const prescriptionRoot=el('gcwoPrescricaoRoot');
  prescriptionRoot.after(quick);
- let phaseSaved=false, phaseIncluded=false, editingValidity=false, activatedHere=false;
+ let phaseSaved=false, phaseIncluded=false, editingValidity=false, activatedHere=false, savingValidity=false;
  const naFase=()=>!!el('gcwoPatAvancar');
  const expirada=()=>!!token&&!accessTerminated&&!ready();
  const primeiraValidade=()=>naFase()&&!!token&&!accessTerminated&&!portal?.access_expires_at&&
    !portal?.last_opened_at&&!portal?.device_bound_at&&
    !['med','diary','question','activity'].some(key=>accessIncluded(key));
  const dateInput=el('asQuickExpiry');
+ const dateText=el('asQuickExpiryText');
+ const saveValidity=el('asQuickRenewSave');
+ function formatExpiryDate(iso){
+   return iso ? iso.split('-').reverse().join('/') : '';
+ }
+ function typedExpiryDate(value){
+   const parts=value.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+   if(!parts)return '';
+   const [,day,month,year]=parts;
+   const iso=[year,month.padStart(2,'0'),day.padStart(2,'0')].join('-');
+   const parsed=new Date(iso+'T00:00:00Z');
+   return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===iso?iso:'';
+ }
+ dateText.oninput=()=>{
+   const digits=dateText.value.replace(/\D/g,'').slice(0,8);
+   if(!dateText.value.includes('/')&&digits.length>2){
+     dateText.value=[digits.slice(0,2),digits.slice(2,4),digits.slice(4)].filter(Boolean).join('/');
+   }
+   dateInput.value=typedExpiryDate(dateText.value);
+   el('asQuickFeedback').textContent='';
+ };
+ dateInput.oninput=dateInput.onchange=()=>{
+   dateText.value=formatExpiryDate(dateInput.value);
+   el('asQuickFeedback').textContent='';
+ };
  el('asQuickEditExpiry').onclick=()=>{
    editingValidity=!editingValidity;
-   if(editingValidity)dateInput.value=calendarDatePart(portal?.access_expires_at)||'';
+   if(editingValidity){
+     dateInput.value=calendarDatePart(portal?.access_expires_at)||'';
+     dateText.value=formatExpiryDate(dateInput.value);
+     el('asQuickFeedback').textContent='';
+   }
    refreshQuickShare();
-   if(editingValidity)dateInput.focus();
+   if(editingValidity){dateText.focus();dateText.select()}
  };
  el('asQuickRenew').onsubmit=async event=>{
    event.preventDefault();
-   const value=dateInput.value, expires=dateEnd(value);
+   if(savingValidity)return;
+   const value=typedExpiryDate(dateText.value), expires=dateEnd(value);
    if(!expires||value<isoDay(new Date())){
-     el('asQuickFeedback').textContent='Indique uma data de fim igual ou posterior a hoje.';
+     el('asQuickFeedback').textContent='Introduza uma data válida, igual ou posterior a hoje (DD/MM/AAAA).';
+     dateText.focus();
      return;
    }
-   const button=el('asQuickRenewSave');
-   button.disabled=true;
+   savingValidity=true;
    const first=primeiraValidade();
+   refreshQuickShare();
    try{
      if(await persistAccess({},expires)){
        activatedHere=first;
        editingValidity=false;
-       el('asQuickFeedback').textContent='Validade guardada.';
+       el('asQuickFeedback').textContent='Validade guardada. Ligação ativa até '+formatExpiryDate(value)+'.';
+     }else{
+       el('asQuickFeedback').textContent='Não foi possível guardar a validade. Tente novamente.';
      }
-   }finally{button.disabled=false;refreshQuickShare()}
+   }catch{
+     el('asQuickFeedback').textContent='Não foi possível guardar a validade. Tente novamente.';
+   }finally{
+     savingValidity=false;
+     refreshQuickShare();
+   }
  };
  function resetQuickFeedback(){
    el('asQuickCopy').textContent='Copiar ligação';
@@ -86,12 +131,11 @@
  prescriptionRoot.addEventListener('gc-phase-rendered', event=>{
    phaseSaved=event.detail.saved;
    phaseIncluded=event.detail.included===true;
-   editingValidity=false;
-   activatedHere=false;
+   if(!phaseSaved){editingValidity=false;activatedHere=false}
    const action=el('gcwoPatPublicacao');
    if(action)action.append(quick);
    else prescriptionRoot.after(quick);
-   resetQuickFeedback();
+   if(!phaseSaved)resetQuickFeedback();
    refreshQuickShare();
  });
  function quickCanShare(){
@@ -106,11 +150,12 @@
    quick.hidden=phase ? !phaseSaved||pending : !exerciseActive||pending||!el('gcwoGerar');
    if(phase)el('gcwoPatAvancar').hidden=!quick.hidden&&(enabled||((expired||first)&&phaseIncluded));
    el('asQuickRenew').hidden=quick.hidden||!(expired||first||editingValidity);
-   dateInput.min=isoDay(new Date());
+   if(dateInput.min!==isoDay(new Date()))dateInput.min=isoDay(new Date());
+   dateInput.disabled=dateText.disabled=saveValidity.disabled=savingValidity;
    el('asQuickEditExpiry').hidden=!enabled||expired||first;
    el('asQuickEditExpiry').setAttribute('aria-expanded',String(editingValidity));
    el('asQuickEditExpiry').textContent=portal?.access_expires_at?'Renovar ligação':'Definir validade';
-   el('asQuickRenewSave').textContent=expired?'Renovar ligação':first?'Ativar ligação':'Guardar validade';
+   saveValidity.textContent=savingValidity?'A guardar…':first?'Ativar ligação':'Guardar validade';
    el('asQuickCopy').hidden=el('asQuickWhatsApp').hidden=!enabled;
    el('asQuickValidity').textContent=enabled?(portal?.access_expires_at?'Ativa até '+shortDate(portal.access_expires_at):'Sem data de fim'):'';
    el('asQuickTitle').textContent=enabled?(phase&&!activatedHere?'Plano atualizado na ligação existente.':'Plano disponível.'):
