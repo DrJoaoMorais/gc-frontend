@@ -66,7 +66,9 @@
    return iso ? iso.split('-').reverse().join('/') : '';
  }
  function typedExpiryDate(value){
-   const parts=value.trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
+   const text=value.trim();
+   const parts=text.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/) ||
+     text.match(/^(\d{2})(\d{2})(\d{4})$/);
    if(!parts)return '';
    const [,day,month,year]=parts;
    const iso=[year,month.padStart(2,'0'),day.padStart(2,'0')].join('-');
@@ -74,10 +76,6 @@
    return Number.isFinite(parsed.getTime())&&parsed.toISOString().slice(0,10)===iso?iso:'';
  }
  dateText.oninput=()=>{
-   const digits=dateText.value.replace(/\D/g,'').slice(0,8);
-   if(!dateText.value.includes('/')&&digits.length>2){
-     dateText.value=[digits.slice(0,2),digits.slice(2,4),digits.slice(4)].filter(Boolean).join('/');
-   }
    dateInput.value=typedExpiryDate(dateText.value);
    el('asQuickFeedback').textContent='';
  };

@@ -8838,7 +8838,8 @@ function wirePatologiaBody() {
     document.getElementById('gcwoPatCatalogBusca')?.focus();
   });
   if (_embeddedCare && !_patologia.biblioteca) {
-    const invalidarPartilha = () => {
+    const invalidarPartilha = (event) => {
+      if (event.target.closest('#asQuickShare')) return;
       _patologia.coifaPlanoGuardado = false;
       host.dispatchEvent(new CustomEvent('gc-phase-rendered', {bubbles:true, detail:{saved:false}}));
     };

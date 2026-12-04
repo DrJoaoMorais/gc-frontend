@@ -100,9 +100,9 @@ body[data-care-area="pathology"] #carePlanState:not(.pending){display:none}
 #asQuickShare{display:flex;flex-wrap:wrap;align-items:center;gap:10px;width:100%}
 #asQuickShare[hidden],#gcwoPatAvancar[hidden],#gcwoPatCatalogHeader[hidden]{display:none}
 #asQuickShare p{margin:0}
-#asQuickRenew{display:flex;flex-wrap:wrap;align-items:center;gap:8px;flex-basis:100%}
+#asQuickRenew{display:flex;flex-wrap:wrap;align-items:center;gap:8px;max-width:100%;margin-left:auto}
 #asQuickRenew[hidden]{display:none}
-#asQuickRenew>label{font-weight:600}
+#asQuickRenew>label{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .as-expiry-field{display:flex;align-items:stretch;border:1px solid var(--line);border-radius:8px;background:#fff;overflow:hidden}
 .as-expiry-field:focus-within{outline:2px solid var(--blue);outline-offset:1px}
 #asQuickExpiryText{font:inherit;color:var(--navy);width:9em;padding:8px 10px;border:0;outline:0;background:transparent}
@@ -289,7 +289,7 @@ async function initCareCalendar(){
   careExerciseLoading=(async()=>{
     try{
       window.sb=sb;
-      const {initCarePrescription}=await import('./exercicio/prescricao/prescricao.js?v=2026-12-04-seguimento-em-linha');
+      const {initCarePrescription}=await import('./exercicio/prescricao/prescricao.js?v=2026-12-04-validade-na-linha');
       careExercise=await initCarePrescription({patientId,clinicId,portalLinkId:portal?.id,onCalendar:decorateCareCalendar,onSaved:refreshCareExercise,onChange:pending=>{const status=$('carePlanState');status.textContent=pending?'Plano com alterações por guardar':'Plano sem alterações por guardar';status.classList.toggle('pending',pending);refreshPlanHeader()}});
     }catch(error){console.error('Não foi possível abrir o calendário.',error);$('gcwoPrescricaoRoot').innerHTML='<p class="training-results-empty">Não foi possível carregar o calendário. <button class="btn" id="retryCalendar" type="button">Tentar novamente</button></p>';$('retryCalendar').onclick=()=>initCareCalendar()}
     finally{careExerciseLoading=null}
@@ -1007,5 +1007,5 @@ function refreshAccessCards(){
  for(const [id,on] of [['pathologyGroupStatus',path],['metabolicGroupStatus',met]]){$(id).textContent=on?'Ativo':'Não ativo';$(id).classList.toggle('on',on)}
 }
 mountAccessOverview();
-</script><script src="/modules/care-access-sharing.js?v=20261204-validade-editavel"></script></body></html>
+</script><script src="/modules/care-access-sharing.js?v=20261204-validade-na-linha"></script></body></html>
 

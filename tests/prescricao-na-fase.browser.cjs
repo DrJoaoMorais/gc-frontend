@@ -49,8 +49,10 @@ function slice(start, end, source = src) {
       ${slice('async function handleGerar(', '/* ================================================================\n   PASSO 3')}
       ${slice('async function avancarParaPrescricaoPatologia(', 'function renderPatologia()')}
       function renderPatologiaBody(){
-        document.querySelector('main').innerHTML=doseNaFaseHtml(ex.id,info)+'<div id="gcwoPatPublicacao"><button id="gcwoPatAvancar">Disponibilizar ao doente</button><p id="gcwoPatGuardarErro"></p></div>';
+        const host=document.querySelector('main');
+        host.innerHTML=doseNaFaseHtml(ex.id,info)+'<div id="gcwoPatPublicacao"><button id="gcwoPatAvancar">Disponibilizar ao doente</button><p id="gcwoPatGuardarErro"></p></div>';
         document.getElementById('gcwoPatAvancar').onclick=avancarParaPrescricaoPatologia;
+        ${slice('  if (_embeddedCare && !_patologia.biblioteca) {\n    const invalidarPartilha', "  host.querySelectorAll('[data-fase-dose]')")}
         document.querySelector('main').dispatchEvent(new CustomEvent('gc-phase-rendered',{detail:{saved:!!_patologia.coifaPlanoGuardado,included:!!_patologia.coifaInclusaoConfirmada}}));
       }
       const el=id=>document.getElementById(id), dirty=false, accessTerminated=false, token='ficticio';
@@ -59,7 +61,7 @@ function slice(start, end, source = src) {
       const accessIncluded=key=>key==='pathology'||key==='med'&&medication;
       const careExercise={hasUnsavedChanges:()=>false};
       const isoDay=()=>new Date().toISOString().slice(0,10);
-      const shortDate=value=>value.slice(0,10), calendarDatePart=shortDate;
+      const shortDate=value=>value?.slice(0,10)||'', calendarDatePart=shortDate;
       const dateEnd=value=>value ? value+'T23:59:59Z' : null;
       const persistAccess=async (_,expires)=>{portal.access_expires_at=expires;return true};
       Object.defineProperty(navigator,'clipboard',{value:{writeText:async()=>{throw Error('bloqueado')}}});
@@ -87,12 +89,21 @@ function slice(start, end, source = src) {
     assert.equal(await page.locator('[data-fase-dose]').count(), 1);
     assert.equal(await page.locator('#gcwoPatPublicacao #asQuickTitle').textContent(), 'Plano atualizado na ligação existente.');
     assert.equal(await page.locator('#gcwoPatAvancar').isVisible(), false);
+    await page.locator('#asQuickEditExpiry').click();
+    const digits=(await page.evaluate(() => isoDay())).split('-').reverse().join('');
+    await page.locator('#asQuickExpiryText').pressSequentially(digits);
+    assert.equal(await page.locator('#asQuickExpiryText').inputValue(), digits);
+    assert.equal(await page.locator('#gcwoPatAvancar').isVisible(), false);
+    await page.locator('#asQuickRenewSave').click();
+    assert.match(await page.locator('#asQuickFeedback').textContent(), /Validade guardada/);
+
     await page.getByRole('button',{name:'Copiar ligação'}).click();
     assert.equal(await page.locator('#asQuickLink').inputValue(), await page.evaluate(() => portalLink()));
     await page.getByRole('button',{name:'WhatsApp',exact:true}).click();
     assert.equal(new URL(await page.evaluate(() => opened)).searchParams.get('text'), await page.evaluate(() => portalLink()));
     await page.evaluate(() => {
       medication=false;
+      portal.access_expires_at=null;
       _patologia.coifaPlanoGuardado=false;
       renderPatologiaBody();
     });
