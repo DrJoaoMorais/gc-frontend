@@ -7250,7 +7250,10 @@ async function avancarParaPrescricaoPatologia() {
     renderPatologiaBody();
     return;
   }
-  const pendenteConfirmar = confirmacoes.find(ex => !confirmacaoExercicioCoifa(ex.id));
+  const pendenteConfirmar = confirmacoes.find(ex => {
+    const confirmacao = confirmacaoExercicioCoifa(ex.id);
+    return !confirmacao || (confirmacao === true && regrasExercicioPatologia(ex.id).some(regra => !regra.confirmacaoClinica));
+  });
   if (pendenteConfirmar) {
     _patologia.coifaMostrarDoente = false;
     _patologia.coifaEnvioErro = `Confirme as condições de «${pendenteConfirmar.name}» ou retire-o da seleção.`;
@@ -7315,7 +7318,8 @@ async function avancarParaPrescricaoPatologia() {
     gruposArr.push({ local, items: entradas.map(({ ex, info }) => {
       const item = criarItemPatologia(ex, info);
       if (info.doseInstruction) item.prescription_note = [info.doseInstruction, item.prescription_note].filter(Boolean).join('\n\n');
-      const instrucao = confirmacoes.some(c => c.id === ex.id) && confirmacaoExercicioCoifa(ex.id);
+      const confirmacao = confirmacoes.some(c => c.id === ex.id) && confirmacaoExercicioCoifa(ex.id);
+      const instrucao = typeof confirmacao === 'string' ? confirmacao : '';
       const clinica = bankart && local === 'Clínica' ? 'Exercício para realizar na clínica, com supervisão profissional.' : '';
       if (instrucao || clinica) item.prescription_note = [clinica, instrucao && textoParaDoente(instrucao), item.prescription_note].filter(Boolean).join('\n\n');
       return item;
@@ -7888,6 +7892,16 @@ function regrasExercicioPatologia(id) {
 
 const COIFA_FLEXAO_COTOVELO = '3eb1a9fa-e078-4a56-9c32-84c90837900a';
 
+const COIFA_MOBILIDADE_PROTEGIDA = ['7b3e8df2-0afc-48c3-b13a-74e3f7d574a7', 'e62a352c-ea41-4fe2-ab52-0db7f30aca4d'];
+const COIFA_AUTORIZACOES_POR_FASE = [
+  { fase: 1, ids: COIFA_MOBILIDADE_PROTEGIDA,
+    detalhe: 'Confirmo que a mobilização do ombro está autorizada nesta fase.' },
+  { fase: 2, ids: ['4792ce62-8eae-45c3-bcbb-518439ac6a34'],
+    detalhe: 'Confirmo que o doente pode iniciar a elevação ativa do ombro.' },
+  { fase: 3, ids: ['723425b9-b485-4219-a749-31d8fb687431'],
+    detalhe: 'Confirmo que está autorizado o apoio com baixa carga no braço operado.' },
+];
+
 const REGRAS_EXERCICIOS_COIFA = [
   { key: 'bicepsTenodesis', ids: [COIFA_FLEXAO_COTOVELO],
     detalhe: 'Tenodese · indique se o cotovelo se move com ajuda ou ativamente e se é permitida carga.' },
@@ -7895,7 +7909,7 @@ const REGRAS_EXERCICIOS_COIFA = [
     detalhe: 'Subescapular · confirme a autorização e escreva o limite de rotação externa.' },
   { key: 'subscapular', ids: ['ec1134a2-523c-42e8-9bb4-48ff667a9495'],
     detalhe: 'Subescapular · confirme a autorização para rotação interna contra resistência e indique o limite aplicável.' },
-  { key: 'extensiveOrRevision', ids: ['7b3e8df2-0afc-48c3-b13a-74e3f7d574a7', 'e62a352c-ea41-4fe2-ab52-0db7f30aca4d'],
+  { key: 'extensiveOrRevision', ids: COIFA_MOBILIDADE_PROTEGIDA,
     detalhe: 'Rotura extensa ou revisão · confirme se a mobilização do ombro está autorizada e em que condições.' },
 ];
 
@@ -7905,6 +7919,10 @@ function regrasExercicioCoifa(id) {
   if (id === COIFA_FLEXAO_COTOVELO && _patologia.surgicalModifiers.bicepsTenodesis &&
       modeloOmbroAtual() === 'coifa' && fase?.phase_order === 1) {
     return [{ bloqueado: true, detalhe: 'Flexão/extensão ativa do cotovelo excluída na fase de Proteção com tenodese bicipital.' }];
+  }
+  if (modeloOmbroAtual() === 'coifa' && !regras.length) {
+    const autorizacao = COIFA_AUTORIZACOES_POR_FASE.find(regra => regra.fase === fase?.phase_order && regra.ids.includes(id));
+    if (autorizacao) return [{ ...autorizacao, confirmacaoClinica: true }];
   }
   return regras;
 }
@@ -7921,11 +7939,16 @@ function renderConfirmacaoExercicioCoifa(ex, marcado) {
   if (bloqueios.length) return `<span class="gcwo-pat-clinical-note">Indisponível · ${bloqueios.map(r => escHtml(r.detalhe)).join(' ')}</span>`;
   if (_patologia.biblioteca) return `<span class="gcwo-pat-clinical-note">${regras.map(r => escHtml(r.detalhe)).join(' ')}</span>`;
   const instrucao = confirmacaoExercicioCoifa(ex.id);
+  if (regras.every(regra => regra.confirmacaoClinica)) {
+    return marcado
+      ? `<label class="gcwo-pat-restricao-texto"><input type="checkbox" data-coifa-confirmar="${escAttr(ex.id)}" ${instrucao ? 'checked' : ''}> ${escHtml(regras[0].detalhe)}</label>`
+      : '<span class="gcwo-pat-optional-tag">Requer autorização clínica</span>';
+  }
   return `<span class="gcwo-pat-optional-tag">${instrucao ? 'Condições confirmadas' : 'Requer confirmação'}</span>
     ${marcado ? `<label class="gcwo-field gcwo-pat-restricao-texto">
       <span>${regras.map(r => escHtml(r.detalhe)).join(' ')}</span>
       <textarea data-coifa-confirmar="${escAttr(ex.id)}" rows="2" maxlength="600"
-        placeholder="Escreva a instrução autorizada para o doente.">${escHtml(instrucao)}</textarea>
+        placeholder="Escreva a instrução autorizada para o doente.">${escHtml(typeof instrucao === 'string' ? instrucao : '')}</textarea>
     </label>` : ''}`;
 }
 
@@ -8779,6 +8802,9 @@ function wirePatologiaBody() {
         }
       }
       if (key === 'bicepsTenotomy') _patologia.surgicalModifiers.bicepsTenodesis = false;
+      if (key === 'extensiveOrRevision' && _patologia.fases.find(f => f.id === _patologia.faseId)?.phase_order === 1) {
+        for (const id of COIFA_MOBILIDADE_PROTEGIDA) _patologia.selecionados.delete(id);
+      }
     }
     // Desmarcar um modificador de texto livre (ex.: "Restrição específica do cirurgião") limpa
     // o texto — não fica um cuidado "fantasma" sem checkbox nenhuma a explicá-lo.
@@ -8840,7 +8866,7 @@ function wirePatologiaBody() {
   host.querySelectorAll('[data-coifa-confirmar]').forEach(input => input.addEventListener('change', () => {
     const fase = _patologia.faseId;
     _patologia.coifaConfirmacoes[fase] ||= {};
-    _patologia.coifaConfirmacoes[fase][input.dataset.coifaConfirmar] = input.value.trim();
+    _patologia.coifaConfirmacoes[fase][input.dataset.coifaConfirmar] = input.type === 'checkbox' ? input.checked : input.value.trim();
   }));
   host.querySelectorAll('[data-pat-exid]').forEach(chk => chk.addEventListener('change', () => {
     alternarSelecaoExercicioPatologia(chk.getAttribute('data-pat-exid'));
