@@ -74,7 +74,7 @@ body[data-care-area="pathology"] #carePlanState:not(.pending){display:none}
 .gcwo-pat-patient-header{margin-bottom:16px}
 .gcwo-pat-patient-header .gcwo-coifa-titulo{gap:14px}
 .gcwo-pat-patient-header .gcwo-coifa-titulo h2{font-size:clamp(20px,2vw,26px)}
-.gcwo-pat-surgery-overview{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px;margin-top:14px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:#f7f9fc}
+.gcwo-pat-surgery-overview{display:flex;flex-wrap:wrap;align-items:flex-start;gap:12px clamp(16px,2vw,32px);margin-top:14px;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:#f7f9fc}
 .gcwo-pat-surgery-overview .gcwo-coifa-controlos{align-items:flex-end}
 #gcwoPrescricaoRoot #gcwoPatDataCirurgia{font:inherit;font-size:14px;min-height:38px;max-width:100%;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--navy);box-sizing:border-box}
 .gcwo-pat-date-form{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
@@ -82,9 +82,18 @@ body[data-care-area="pathology"] #carePlanState:not(.pending){display:none}
 #gcwoPatDataFeedback{margin:8px 0 0;color:#08734e;font-size:13px;font-weight:650}
 #gcwoPatDataFeedback:empty{display:none}
 #gcwoPatDataFeedback.gcwo-pat-date-error{color:#a12727}
-.gcwo-pat-surgery-overview .gcwo-coifa-seguimento{margin:0;gap:8px;align-content:start}
-.gcwo-pat-surgery-overview .gcwo-coifa-seguimento select{max-width:100%}
-.gcwo-pat-surgery-overview .gcwo-coifa-seguimento details{flex-basis:100%}
+.gcwo-pat-surgery-overview>section,.gcwo-pat-followup-summary{min-width:0}
+.gcwo-pat-followup-summary{align-self:flex-start;padding:3px 0;font-size:13px;color:var(--navy)}
+.gcwo-pat-followup-summary p{margin:4px 0 0}
+.gcwo-pat-followup-summary:empty,.gcwo-pat-followup-actions:empty{display:none}
+.gcwo-pat-surgery-selector{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
+.gcwo-pat-surgery-selector select{max-width:100%}
+.gcwo-pat-followup-actions{margin-left:auto;display:flex;flex-wrap:wrap;align-items:flex-start;gap:8px;max-width:100%;padding-top:2px}
+.gcwo-pat-followup-actions summary{cursor:pointer;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--navy);padding:8px 10px;font-size:13px}
+.gcwo-pat-followup-actions details[open]{flex-basis:100%}
+.gcwo-pat-followup-actions details ul{margin:8px 0;padding-left:22px}
+.gcwo-pat-followup-feedback{flex-basis:100%;margin:0}
+@media(max-width:760px){.gcwo-pat-followup-actions{margin-left:0}}
 .gcwo-pat-postop{font-size:13px;font-weight:700;color:var(--navy)}
 .gcwo-pat-patient-header ~ #gcwoPatLayout .gcwo-pat-fase-card{padding:12px}
 .gcwo-pat-patient-header ~ #gcwoPatLayout .gcwo-pat-fase-badge{padding:3px 6px;font-size:11px;width:fit-content}
@@ -280,7 +289,7 @@ async function initCareCalendar(){
   careExerciseLoading=(async()=>{
     try{
       window.sb=sb;
-      const {initCarePrescription}=await import('./exercicio/prescricao/prescricao.js?v=2026-12-04-guardar-data');
+      const {initCarePrescription}=await import('./exercicio/prescricao/prescricao.js?v=2026-12-04-seguimento-em-linha');
       careExercise=await initCarePrescription({patientId,clinicId,portalLinkId:portal?.id,onCalendar:decorateCareCalendar,onSaved:refreshCareExercise,onChange:pending=>{const status=$('carePlanState');status.textContent=pending?'Plano com alterações por guardar':'Plano sem alterações por guardar';status.classList.toggle('pending',pending);refreshPlanHeader()}});
     }catch(error){console.error('Não foi possível abrir o calendário.',error);$('gcwoPrescricaoRoot').innerHTML='<p class="training-results-empty">Não foi possível carregar o calendário. <button class="btn" id="retryCalendar" type="button">Tentar novamente</button></p>';$('retryCalendar').onclick=()=>initCareCalendar()}
     finally{careExerciseLoading=null}

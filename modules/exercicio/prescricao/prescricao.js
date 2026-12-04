@@ -8123,18 +8123,37 @@ function renderSeguimentoCoifa(protocolo = null) {
   const data = value => String(value || '').slice(0, 10).split('-').reverse().join('/');
   const compacto = !!protocolo;
   const semanas = semanasPosCirurgiaPatologia();
+  const faseValidada = anterior
+    ? `<p>Última fase validada · <strong>${escHtml(anterior.settings.phase_name || '')}</strong> · ${escHtml(data(anterior.created_at))}</p>`
+    : '';
+  const seletorCirurgia = (cirurgias.length > 1 || (cirurgias.length && (!compacto || !anterior)))
+    ? `<label class="gcwo-pat-surgery-selector">Cirurgia registada <select id="gcwoCoifaAnterior" ${alvo.coifaSaving ? 'disabled' : ''}><option value="">Escolher</option>${cirurgias.map(r =>
+        `<option value="${escAttr(r.id)}" ${r.id === anterior?.id ? 'selected' : ''}>${escHtml(r.operated_side)} · ${escHtml(data(r.surgery_date))}</option>`).join('')}</select></label>`
+    : '';
+  const historicoPlano = anterior ? `<button type="button" class="gcBtnGhost" id="gcwoCoifaPlanos">${compacto ? 'Histórico do plano' : 'Histórico do plano do doente'}</button>` : '';
+  const revisoes = historico.length > 1 ? `<details class="gcwo-pat-review-history"><summary>Histórico de revisões</summary><ul>${historico.map(r =>
+    `<li>${escHtml(data(r.created_at))} · ${escHtml(r.settings.phase_name || '')}${r.settings.patient_instruction ? ` — ${escHtml(r.settings.patient_instruction)}` : ''}</li>`).join('')}</ul></details>` : '';
+  const feedback = alvo.coifaErro || alvo.coifaMensagem;
+  if (compacto) return `
+    <div class="gcwo-pat-followup-summary">
+      ${semanas != null ? `<span class="gcwo-pat-postop">${semanas} sem. pós-operatórias</span>` : ''}
+      ${faseValidada}
+      ${seletorCirurgia}
+    </div>
+    <div class="gcwo-pat-followup-actions">
+      ${renderComparacaoCoifa(protocolo)}
+      ${historicoPlano}
+      ${revisoes}
+    </div>
+    ${feedback ? `<p class="gcwo-pat-followup-feedback" role="status">${escHtml(feedback)}</p>` : ''}`;
+
   return `<section class="gcwo-coifa-seguimento" aria-label="Seguimento cirúrgico">
-    ${compacto && semanas != null ? `<span class="gcwo-pat-postop">${semanas} sem. pós-operatórias</span>` : ''}
-    ${compacto && anterior ? `<p>Última fase validada · <strong>${escHtml(anterior.settings.phase_name || '')}</strong> · ${escHtml(data(anterior.created_at))}</p>` : ''}
-    ${(cirurgias.length > 1 || (cirurgias.length && (!compacto || !anterior))) ? `<label>Cirurgia registada <select id="gcwoCoifaAnterior" ${alvo.coifaSaving ? 'disabled' : ''}><option value="">Escolher</option>${cirurgias.map(r =>
-      `<option value="${escAttr(r.id)}" ${r.id === anterior?.id ? 'selected' : ''}>${escHtml(r.operated_side)} · ${escHtml(data(r.surgery_date))}</option>`).join('')}</select></label>` : ''}
-    ${compacto ? renderComparacaoCoifa(protocolo) : ''}
-    ${anterior ? `<button type="button" class="gcBtnGhost" id="gcwoCoifaPlanos">${compacto ? 'Histórico do plano' : 'Histórico do plano do doente'}</button>` : ''}
-    ${!compacto && anterior ? `<p>Última fase validada: <strong>${escHtml(anterior.settings.phase_name || '')}</strong> · ${escHtml(data(anterior.created_at))}</p>` : ''}
-    ${historico.length > 1 ? `<details><summary>Histórico de revisões</summary><ul>${historico.map(r =>
-      `<li>${escHtml(data(r.created_at))} · ${escHtml(r.settings.phase_name || '')}${r.settings.patient_instruction ? ` — ${escHtml(r.settings.patient_instruction)}` : ''}</li>`).join('')}</ul></details>` : ''}
-    ${!compacto && semanas != null ? `<span class="gcwo-muted">${semanas} sem. pós-operatórias</span>` : ''}
-    ${alvo.coifaErro || alvo.coifaMensagem ? `<p role="status">${escHtml(alvo.coifaErro || alvo.coifaMensagem)}</p>` : ''}
+    ${seletorCirurgia}
+    ${historicoPlano}
+    ${faseValidada}
+    ${revisoes}
+    ${semanas != null ? `<span class="gcwo-muted">${semanas} sem. pós-operatórias</span>` : ''}
+    ${feedback ? `<p role="status">${escHtml(feedback)}</p>` : ''}
   </section>`;
 }
 
