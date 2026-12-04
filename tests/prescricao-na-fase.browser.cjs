@@ -49,12 +49,20 @@ function slice(start, end, source = src) {
       ${slice('async function handleGerar(', '/* ================================================================\n   PASSO 3')}
       ${slice('async function avancarParaPrescricaoPatologia(', 'function renderPatologia()')}
       function renderPatologiaBody(){
-        document.querySelector('main').innerHTML=doseNaFaseHtml(ex.id,info)+'<button id="gcwoPatAvancar">Disponibilizar ao doente</button><p id="gcwoPatGuardarErro"></p>';
+        document.querySelector('main').innerHTML=doseNaFaseHtml(ex.id,info)+'<div id="gcwoPatPublicacao"><button id="gcwoPatAvancar">Disponibilizar ao doente</button><p id="gcwoPatGuardarErro"></p></div>';
         document.getElementById('gcwoPatAvancar').onclick=avancarParaPrescricaoPatologia;
         document.querySelector('main').dispatchEvent(new CustomEvent('gc-phase-rendered',{detail:{saved:!!_patologia.coifaPlanoGuardado,included:!!_patologia.coifaInclusaoConfirmada}}));
       }
-      const el=id=>document.getElementById(id), ready=()=>true, dirty=false, accessTerminated=false, token='ficticio';
-      const accessIncluded=()=>true, careExercise={hasUnsavedChanges:()=>false};
+      const el=id=>document.getElementById(id), dirty=false, accessTerminated=false, token='ficticio';
+      let portal={last_opened_at:null,access_expires_at:null}, medication=true;
+      const ready=()=>!portal.access_expires_at||new Date(portal.access_expires_at)>new Date();
+      const accessIncluded=key=>key==='pathology'||key==='med'&&medication;
+      const careExercise={hasUnsavedChanges:()=>false};
+      const isoDay=()=>new Date().toISOString().slice(0,10);
+      const shortDate=value=>value.slice(0,10), calendarDatePart=shortDate;
+      const dateEnd=value=>value ? value+'T23:59:59Z' : null;
+      const persistAccess=async (_,expires)=>{portal.access_expires_at=expires;return true};
+      Object.defineProperty(navigator,'clipboard',{value:{writeText:async()=>{throw Error('bloqueado')}}});
       const portalLink=()=> 'https://gc.example/acompanhamento?t=ficticio';
       let exerciseActive=true, opened;
       window.open=url=>{opened=url};
@@ -77,10 +85,29 @@ function slice(start, end, source = src) {
     assert.equal(await page.evaluate(() => stored.data.sessions[1].items[0].dose.sets), 3);
     assert.equal(await page.evaluate(() => stored.data.sessions[1].items[0].dose.reps_fixed), 10);
     assert.equal(await page.locator('[data-fase-dose]').count(), 1);
-    await page.getByRole('button',{name:'WhatsApp · só ligação'}).click();
+    assert.equal(await page.locator('#gcwoPatPublicacao #asQuickTitle').textContent(), 'Plano atualizado na ligação existente.');
+    assert.equal(await page.locator('#gcwoPatAvancar').isVisible(), false);
+    await page.getByRole('button',{name:'Copiar ligação'}).click();
+    assert.equal(await page.locator('#asQuickLink').inputValue(), await page.evaluate(() => portalLink()));
+    await page.getByRole('button',{name:'WhatsApp',exact:true}).click();
     assert.equal(new URL(await page.evaluate(() => opened)).searchParams.get('text'), await page.evaluate(() => portalLink()));
+    await page.evaluate(() => {
+      medication=false;
+      _patologia.coifaPlanoGuardado=false;
+      renderPatologiaBody();
+    });
     await page.getByRole('button', { name: 'Disponibilizar ao doente' }).click();
     await page.waitForFunction(() => shares === 2);
+    assert.equal(await page.getByRole('button',{name:'WhatsApp',exact:true}).isVisible(), false);
+    const date=await page.evaluate(() => isoDay());
+    await page.locator('#asQuickExpiry').fill(date);
+    await page.getByRole('button',{name:'Ativar ligação'}).click();
+    assert.match(await page.locator('#asQuickValidity').textContent(), new RegExp(date));
+    assert.equal(await page.getByRole('button',{name:'WhatsApp',exact:true}).isVisible(), true);
+    await page.evaluate(() => { portal.access_expires_at='2000-01-01'; refreshQuickShare(); });
+    await page.locator('#asQuickExpiry').fill(date);
+    await page.locator('#asQuickRenewSave').click();
+    assert.equal(await page.getByRole('button',{name:'WhatsApp',exact:true}).isVisible(), true);
     assert.equal(await page.evaluate(() => stored.data.sessions.length), 2);
     assert.equal(await page.evaluate(() => reviews), ombro ? 3 : 0);
     console.log('Fase: dose validada, falha recuperável, gravação e nova gravação sem duplicar sessões.');

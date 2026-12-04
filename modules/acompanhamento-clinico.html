@@ -67,7 +67,18 @@
 .care-area-tabs{display:flex;flex-wrap:wrap;gap:3px}.care-area-tabs .btn{border:0;border-bottom:3px solid transparent;border-radius:0;background:transparent;color:var(--muted);padding:12px 10px}
 .care-area-tabs [aria-selected="true"]{border-bottom-color:var(--blue);color:var(--blue);background:#edf3ff}
 .care-area-tabs button:focus-visible{outline:3px solid #9bbcff;outline-offset:-3px}
-#careAreaTitle{margin:0 0 18px}#accessDomains{display:grid;grid-template-columns:1fr;gap:18px}
+#careAreaTitle{margin:0 0 18px}
+#carePlan[aria-busy="true"] #gcwoPrescricaoRoot{display:none}
+body[data-care-area="pathology"] #carePlanState:not(.pending){display:none}
+#gcwoPatologiaBody,#careAreaContent{scroll-margin-top:var(--care-header-height,0px)}
+.gcwo-pat-patient-header{margin-bottom:20px}
+.gcwo-pat-patient-header .gcwo-coifa-titulo{margin-bottom:12px}
+.gcwo-pat-patient-header .gcwo-coifa-controlos input[type="date"]{min-height:44px}
+#asQuickShare{display:flex;flex-wrap:wrap;align-items:center;gap:10px;width:100%}
+#asQuickShare[hidden],#gcwoPatAvancar[hidden],#gcwoPatCatalogHeader[hidden]{display:none}
+#asQuickShare p{margin:0}
+#asQuickLink{width:min(100%,36rem)}
+#asQuickTitle{font-weight:700}#accessDomains{display:grid;grid-template-columns:1fr;gap:18px}
 .care-module-summary{display:grid;grid-template-columns:1fr 1fr;gap:12px}.care-module-summary .access-card{margin:0;background:#fff}.care-summary-wide{width:100%}
 body[data-care-area="summary"] .care-summary h2{font-size:17px}
 body[data-care-area="med"] #carePlan,body[data-care-area="diary"] #carePlan,body[data-care-area="question"] #carePlan{display:none!important}
@@ -245,7 +256,7 @@ async function initCareCalendar(){
   careExerciseLoading=(async()=>{
     try{
       window.sb=sb;
-      const {initCarePrescription}=await import('./exercicio/prescricao/prescricao.js?v=2026-12-03-partilha-na-fase');
+      const {initCarePrescription}=await import('./exercicio/prescricao/prescricao.js?v=2026-12-04-percurso-protocolos');
       careExercise=await initCarePrescription({patientId,clinicId,portalLinkId:portal?.id,onCalendar:decorateCareCalendar,onSaved:refreshCareExercise,onChange:pending=>{const status=$('carePlanState');status.textContent=pending?'Plano com alterações por guardar':'Plano sem alterações por guardar';status.classList.toggle('pending',pending);refreshPlanHeader()}});
     }catch(error){console.error('Não foi possível abrir o calendário.',error);$('gcwoPrescricaoRoot').innerHTML='<p class="training-results-empty">Não foi possível carregar o calendário. <button class="btn" id="retryCalendar" type="button">Tentar novamente</button></p>';$('retryCalendar').onclick=()=>initCareCalendar()}
     finally{careExerciseLoading=null}
@@ -814,9 +825,12 @@ function mountCareNavigation(panel){
  const tabs=document.createElement('nav');tabs.className='care-area-tabs';tabs.setAttribute('aria-label','Áreas do acompanhamento');tabs.setAttribute('role','tablist');
  tabs.innerHTML=areas.map(([key,label])=>`<button class="btn" type="button" role="tab" id="careTab-${key}" data-care-area="${key}" aria-controls="careAreaContent" aria-selected="false">${label}</button>`).join('');header.append(tabs);
  const body=document.createElement('div');body.id='careAreaContent';body.setAttribute('role','tabpanel');body.setAttribute('aria-labelledby','careTab-summary');panel.after(body);
+ const loading=document.createElement('p');loading.id='careAreaLoading';loading.setAttribute('role','status');loading.hidden=true;loading.textContent='A carregar…';
+ const syncHeaderHeight=()=>document.body.style.setProperty('--care-header-height',header.offsetHeight+'px');
+ new ResizeObserver(syncHeaderHeight).observe(header);syncHeaderHeight();
  ['accessDomains','accessPreview'].forEach(id=>body.append($(id)));
  body.append(document.querySelector('.layout'),$('carePlan'),$('trainingHistory'),document.querySelector('.training-results'));
- const title=document.createElement('h2');title.id='careAreaTitle';title.className='editor-title';body.prepend(title);
+ const title=document.createElement('h2');title.id='careAreaTitle';title.className='editor-title';body.prepend(title);title.after(loading);
  document.querySelector('.access-toolbar').hidden=true;
  // The exercise status belongs to the exercise editor, separate from diary/medication saves.
  $('carePlan').prepend($('carePlanState'));$('carePlanState').classList.add('care-exercise-save-state');
@@ -836,6 +850,16 @@ function mountCareNavigation(panel){
 function showAccessEditor(key){
  const labels={summary:'Resumo do acompanhamento',pathology:'Exercícios por patologia',activity:'Atividade física',med:'Medicação',question:'Questionários',diary:'Diário',calendar:'Calendário',history:'Resultados do acompanhamento'};
  if(!labels[key])return;
+ const areaChanged=careArea!==key;
+ const accessPanel=$('patientLinkPanel');
+ const accessWasOpen=accessPanel&&!accessPanel.hidden;
+ if(accessWasOpen){
+   accessPanel.hidden=true;
+   $('careShareToggle').setAttribute('aria-expanded','false');
+ }
+ if($('asBackToShare'))$('asBackToShare').hidden=true;
+ if($('careAreaLoading'))$('careAreaLoading').hidden=true;
+ $('carePlan').setAttribute('aria-busy','false');
  careArea=key;document.body.dataset.careArea=key;document.body.classList.toggle('overview-mode',key==='summary');
  $('accessDomains').hidden=key!=='summary';$('returnAccess').hidden=true;
  document.querySelectorAll('.config .module').forEach(n=>n.hidden=n.id!==key+'Module');
@@ -844,11 +868,12 @@ function showAccessEditor(key){
  $('carePlan').hidden=!['activity','pathology','calendar'].includes(key);
  document.querySelectorAll('.training-evolution,.training-results').forEach(n=>n.hidden=key!=='history');
  if(['diary','med'].includes(key))$(key+'Module').dataset.open='true';
- $('careAreaTitle').textContent=labels[key];
+ $('careAreaTitle').textContent=labels[key];$('careAreaTitle').hidden=key==='pathology';
  const selected=key==='history'?'summary':key;
  document.querySelectorAll('.care-area-tabs [data-care-area]').forEach(button=>{const on=button.dataset.careArea===selected;button.setAttribute('aria-selected',String(on));button.tabIndex=on?0:-1});
  $('careAreaContent').setAttribute('aria-labelledby','careTab-'+selected);
- document.querySelector('.care-navigation [aria-current]').textContent='Acompanhamento · '+(key==='summary'?'Resumo':labels[key]);
+ document.querySelector('.care-navigation [aria-current]').textContent='Acompanhamento';
+ if(areaChanged||accessWasOpen)$('careAreaContent').scrollIntoView?.({block:'start',behavior:'instant'});
 }
 async function selectCareArea(key, exerciseMode){
  const request=++careAreaRequest;
@@ -860,7 +885,14 @@ async function selectCareArea(key, exerciseMode){
      alert('Existem alterações no programa de exercício. Conclua ou guarde a edição antes de mudar entre o programa e o calendário.');return;
    }
    showAccessEditor(key);
-   await initCareCalendar();if(request!==careAreaRequest)return;
+   if(!careExercise){
+     if($('careAreaLoading'))$('careAreaLoading').hidden=false;
+     $('carePlan').setAttribute('aria-busy','true');
+   }
+   await initCareCalendar();
+   if(request!==careAreaRequest)return;
+   if($('careAreaLoading'))$('careAreaLoading').hidden=true;
+   $('carePlan').setAttribute('aria-busy','false');
    if(!careExercise)return;
    if(changingSubview){
      careExercise.closePathology?.();
@@ -942,5 +974,5 @@ function refreshAccessCards(){
  for(const [id,on] of [['pathologyGroupStatus',path],['metabolicGroupStatus',met]]){$(id).textContent=on?'Ativo':'Não ativo';$(id).classList.toggle('on',on)}
 }
 mountAccessOverview();
-</script><script src="/modules/care-access-sharing.js?v=20261203-partilha-na-fase"></script></body></html>
+</script><script src="/modules/care-access-sharing.js?v=20261204-percurso-protocolos"></script></body></html>
 

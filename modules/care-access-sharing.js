@@ -1,7 +1,7 @@
 /* Acesso e partilha: usa os editores e as funções autorizadas existentes. */
 (()=>{
  const el=id=>document.getElementById(id),safe=escapeHtml;
- let contacts={phone:'',email:''},contactLoaded=false,contactError=false,messageEdited=false,lastMessage='',previewReturn=false;
+ let contacts={phone:'',email:''},contactLoaded=false,contactError=false,messageEdited=false,lastMessage='';
  const shortDate=value=>value?new Date(value).toLocaleDateString('pt-PT',{timeZone:'Europe/Lisbon'}):'Sem data definida';
  function dateEnd(value){if(!/^\d{4}-\d{2}-\d{2}$/.test(value))return null;const [y,m,d]=value.split('-').map(Number),noon=new Date(Date.UTC(y,m-1,d,12));const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/Lisbon',timeZoneName:'longOffset'}).formatToParts(noon),offset=parts.find(p=>p.type==='timeZoneName').value;const match=offset.match(/GMT([+-])(\d{2}):(\d{2})/),minutes=match?(Number(match[2])*60+Number(match[3]))*(match[1]==='+'?1:-1):0;return new Date(Date.UTC(y,m-1,d+1)-minutes*60000-1).toISOString()}
  function phoneNumber(raw){let n=String(raw||'').trim().replace(/[\s().-]/g,'');if(n.startsWith('00'))n='+'+n.slice(2);if(/^9\d{8}$/.test(n))n='+351'+n;if(!/^\+[1-9]\d{7,14}$/.test(n))return null;return n.slice(1)}
@@ -9,12 +9,12 @@
  const available=()=>Object.keys(accessLabels).filter(k=>accessIncluded(k));
  const panel=el('patientLinkPanel');if(!panel)return;
  const old=document.createElement('div');old.hidden=true;old.id='legacyAccessControls';while(panel.firstChild)old.append(panel.firstChild);panel.append(old);
- panel.insertAdjacentHTML('beforeend',`<header class="as-heading"><div><small>ACOMPANHAMENTO INDIVIDUAL</small><h2>Acesso e partilha</h2><p>Período, conteúdos e envio da ligação do doente.</p></div><span id="asOverall" class="as-pill"></span></header><div class="as-top"><section class="as-box"><h3><span>1</span>Quando termina o acesso?</h3><div class="as-date"><small>Fim do acompanhamento</small><strong id="asEnd"></strong><small>Hora de Lisboa · no final da data indicada</small></div><p>O acesso do doente termina nesta data. Os tratamentos e os prazos clínicos mantêm-se próprios.</p><div id="asExpiryHost"></div><p class="as-note">Alterar o acesso não acrescenta sessões nem prolonga medicação ou questionários.</p></section><section class="as-box"><h3><span>2</span>Quem pode abrir a ligação?</h3><strong id="asDevice"></strong><p id="asDeviceInfo"></p><p>A autorização é do navegador. Safari e o navegador do WhatsApp podem ser reconhecidos como dispositivos diferentes.</p><div id="asDeviceActions" class="as-actions"></div></section></div><section class="as-box"><h3><span>3</span>O que o doente pode consultar</h3><p>Prepare primeiro o conteúdo que quer disponibilizar ao doente.</p><div id="asModules"></div><p id="asConflicts" class="as-warning" hidden></p></section><section class="as-box"><h3><span>4</span>Enviar ao doente</h3><div class="as-send"><div><label for="asPhone">Telefone da ficha · confirme o destinatário</label><input id="asPhone" type="tel" autocomplete="off"><label for="asEmail">Email da ficha</label><input id="asEmail" type="email" autocomplete="off"><p id="asContactsStatus" class="as-note">A consultar os contactos…</p><label for="asMessage">Mensagem editável</label><textarea id="asMessage" rows="7"></textarea><button class="btn" id="asResetMessage" type="button">Repor mensagem sugerida</button></div><aside><h4>Antes de enviar</h4><div id="asSendSummary"></div><button class="btn" id="asPreview" type="button">Ver como o doente</button><div id="asLocalPreview" hidden></div><button class="btn primary" id="asWhatsApp" type="button">Abrir WhatsApp do doente ↗</button><p>A conversa abre com a mensagem preenchida. Confirme o envio no WhatsApp.</p><div class="as-actions"><button class="btn" id="asMail" type="button">Preparar email</button><button class="btn" id="asCopy" type="button">Copiar mensagem e ligação</button></div><p id="asSendStatus" role="status" aria-live="polite"></p></aside></div></section><details class="as-box as-security"><summary>Opções avançadas de acesso</summary><p>Use estas opções se precisar de retirar o acesso ou se o endereço foi enviado à pessoa errada. Para trocar de equipamento, use «Trocar dispositivo».</p><div class="as-actions" id="asSecurityActions"></div></details><div id="asRestartAccess"></div>`);
+ panel.insertAdjacentHTML('beforeend',`<header class="as-heading"><div><h2>Acesso e partilha</h2><p>Período, conteúdos e envio da ligação do doente.</p></div><span id="asOverall" class="as-pill"></span></header><div class="as-top"><section class="as-box"><h3>Validade da ligação</h3><div class="as-date"><small>Fim do acompanhamento</small><strong id="asEnd"></strong><small>Hora de Lisboa · no final da data indicada</small></div><p>O acesso do doente termina nesta data. Os tratamentos e os prazos clínicos mantêm-se próprios.</p><div id="asExpiryHost"></div><p class="as-note">Alterar o acesso não acrescenta sessões nem prolonga medicação ou questionários.</p></section><section class="as-box"><h3>Dispositivo autorizado</h3><strong id="asDevice"></strong><p id="asDeviceInfo"></p><p>A autorização é do navegador. Safari e o navegador do WhatsApp podem ser reconhecidos como dispositivos diferentes.</p><div id="asDeviceActions" class="as-actions"></div></section></div><details class="as-box"><summary>Conteúdos disponíveis ao doente</summary><div id="asModules"></div><p id="asConflicts" class="as-warning" hidden></p></details><details class="as-box"><summary>Enviar ao doente</summary><div class="as-send"><div><label for="asPhone">Telefone da ficha · confirme o destinatário</label><input id="asPhone" type="tel" autocomplete="off"><label for="asEmail">Email da ficha</label><input id="asEmail" type="email" autocomplete="off"><p id="asContactsStatus" class="as-note">A consultar os contactos…</p><label for="asMessage">Mensagem editável</label><textarea id="asMessage" rows="7"></textarea><button class="btn" id="asResetMessage" type="button">Repor mensagem sugerida</button></div><aside><h4>Antes de enviar</h4><div id="asSendSummary"></div><button class="btn" id="asPreview" type="button">Ver como o doente</button><div id="asLocalPreview" hidden></div><button class="btn primary" id="asWhatsApp" type="button">Abrir WhatsApp do doente ↗</button><p>A conversa abre com a mensagem preenchida. Confirme o envio no WhatsApp.</p><div class="as-actions"><button class="btn" id="asMail" type="button">Preparar email</button><button class="btn" id="asCopy" type="button">Copiar mensagem e ligação</button></div><p id="asSendStatus" role="status" aria-live="polite"></p></aside></div></details><details class="as-box as-security"><summary>Opções avançadas de acesso</summary><p>Use estas opções se precisar de retirar o acesso ou se o endereço foi enviado à pessoa errada. Para trocar de equipamento, use «Trocar dispositivo».</p><div class="as-actions" id="asSecurityActions"></div></details><div id="asRestartAccess"></div>`);
  const expiry=el('accessExpiry'),saveExpiry=el('saveAccessExpiry');el('asExpiryHost').append(expiry,saveExpiry);expiry.setAttribute('aria-label','Fim do acesso ao acompanhamento');saveExpiry.textContent='Guardar data de fim';
  el('asDeviceActions').append(el('resetDevice'));el('asSecurityActions').append(el('rotateLink'),el('terminateAccess'));el('asRestartAccess').append(el('startAccess'));
  const back=document.createElement('button');back.id='asBackToShare';back.className='btn';back.type='button';back.textContent='← Voltar a Acesso e partilha';back.hidden=true;el('careAreaTitle').before(back);
- const originalSelect=selectCareArea;selectCareArea=async function(key){if(careArea!==key&&(dirty||careExercise?.hasUnsavedChanges()||el('questionForm')?.classList.contains('open'))){alert('Existem alterações por guardar. Guarde ou cancele a edição antes de mudar de área.');return}await originalSelect(key);};
- async function openArea(key){previewReturn=true;await selectCareArea(key);if(careArea===key){panel.hidden=true;el('careShareToggle').setAttribute('aria-expanded','false');back.hidden=false;el('careAreaTitle').scrollIntoView({block:'start'})}}
+ const originalSelect=selectCareArea;selectCareArea=async function(key,exerciseMode){if(careArea!==key&&(dirty||careExercise?.hasUnsavedChanges()||el('questionForm')?.classList.contains('open'))){alert('Existem alterações por guardar. Guarde ou cancele a edição antes de mudar de área.');return}await originalSelect(key,exerciseMode);};
+ async function openArea(key){await selectCareArea(key);if(careArea===key){panel.hidden=true;el('careShareToggle').setAttribute('aria-expanded','false');back.hidden=false;el('careAreaContent').scrollIntoView({block:'start'})}}
  back.onclick=async()=>{await selectCareArea('summary');if(careArea!=='summary')return;panel.hidden=false;el('careShareToggle').setAttribute('aria-expanded','true');back.hidden=true;refresh();panel.scrollIntoView({block:'start'})};
  function clinical(key){if(['pathology','activity'].includes(key)){const ss=(exercisePlan?.data?.sessions||[]).filter(s=>String(s.notes||'').startsWith('Origem:')===(key==='pathology'));return{label:'Sessões prescritas',end:ss.map(s=>s.date).filter(Boolean).sort().at(-1)||exercisePlan?.data?.endDate,detail:el('accessDomains').querySelector(`[data-access-detail="${key}"]`)?.textContent||'Sem plano'}}if(key==='diary')return{label:'Período de registo',end:diaryCalendarPeriod?.end,detail:diaryCalendarPeriod?.start?shortDate(diaryCalendarPeriod.start)+' – '+shortDate(diaryCalendarPeriod.end):'Sem diário activo'};if(key==='question'){const q=questionHistory.find(q=>(!q.portal_link_id||q.portal_link_id===portal?.id)&&['pending_rgpd','in_progress'].includes(q.status)&&new Date(q.expires_at)>new Date());return{label:'Prazo de resposta',end:q?.expires_at,detail:q?'Até '+shortDate(q.expires_at):'Sem questionário por responder'}}const meds=medications.filter(m=>m.enabled!==false);return{label:'Tratamento prescrito',end:meds.some(m=>!m.data_fim)?null:meds.map(m=>m.data_fim).sort().at(-1),detail:meds.length?meds.map(m=>m.nome+' · '+(m.data_fim?'até '+shortDate(m.data_fim):'sem data de fim')).join('; '):'Sem medicação activa',openEnded:meds.some(m=>!m.data_fim)}}
  function defaultMessage(){const first=patientName.trim().split(/\s+/)[0]||'';return `Olá${first?', '+first:''}.\n\nO seu acompanhamento está disponível: ${available().map(k=>accessLabels[k].toLowerCase()).join(', ')||'consulte as indicações disponíveis'}.\n\n${portalLink()}\n\n${portal?.access_expires_at?'Acesso até '+shortDate(portal.access_expires_at)+'. ':''}Guarde esta mensagem para voltar às suas indicações.\n\nDr. João Morais`}
@@ -32,62 +32,108 @@
  }
  const quick=document.createElement('section');
  quick.id='asQuickShare';
- quick.className='as-box';
  quick.hidden=true;
- quick.innerHTML=`<h3>Partilhar com o doente</h3>
-   <p id="asQuickState" role="status"></p>
-   <div id="asQuickRenew" hidden><label>Válida até <input type="date" id="asQuickExpiry"></label> <button type="button" class="btn" id="asQuickRenewSave">Renovar acesso</button></div>
-   <div class="access-share-buttons">
-     <button type="button" class="btn" id="asQuickCopy">Copiar ligação</button>
-     <button type="button" class="btn primary" id="asQuickWhatsApp">WhatsApp · só ligação</button>
-     <button type="button" class="btn" id="asQuickManage">Acesso e partilha</button>
-   </div>
+ quick.innerHTML=`<strong id="asQuickTitle" role="status"></strong>
+   <span id="asQuickValidity"></span>
+   <button type="button" class="btn" id="asQuickCopy">Copiar ligação</button>
+   <button type="button" class="btn primary" id="asQuickWhatsApp">WhatsApp</button>
+   <button type="button" class="btn" id="asQuickEditExpiry" aria-expanded="false">Renovar ligação</button>
+   <form id="asQuickRenew" hidden>
+     <label>Até quando fica ativa? <input type="date" id="asQuickExpiry" required></label>
+     <button type="submit" class="btn" id="asQuickRenewSave">Guardar validade</button>
+   </form>
+   <input type="text" id="asQuickLink" aria-label="Ligação do doente" readonly hidden>
    <p id="asQuickFeedback" role="status"></p>`;
- el('gcwoPrescricaoRoot').after(quick);
- let phaseSaved=false, phaseIncluded=false;
+ const prescriptionRoot=el('gcwoPrescricaoRoot');
+ prescriptionRoot.after(quick);
+ let phaseSaved=false, phaseIncluded=false, editingValidity=false, activatedHere=false;
  const naFase=()=>!!el('gcwoPatAvancar');
  const expirada=()=>!!token&&!accessTerminated&&!ready();
- el('asQuickRenewSave').onclick=async()=>{
-   const value=el('asQuickExpiry').value, expires=dateEnd(value);
+ const primeiraValidade=()=>naFase()&&!!token&&!accessTerminated&&!portal?.access_expires_at&&
+   !portal?.last_opened_at&&!portal?.device_bound_at&&
+   !['med','diary','question','activity'].some(key=>accessIncluded(key));
+ const dateInput=el('asQuickExpiry');
+ el('asQuickEditExpiry').onclick=()=>{
+   editingValidity=!editingValidity;
+   if(editingValidity)dateInput.value=calendarDatePart(portal?.access_expires_at)||'';
+   refreshQuickShare();
+   if(editingValidity)dateInput.focus();
+ };
+ el('asQuickRenew').onsubmit=async event=>{
+   event.preventDefault();
+   const value=dateInput.value, expires=dateEnd(value);
    if(!expires||value<isoDay(new Date())){
      el('asQuickFeedback').textContent='Indique uma data de fim igual ou posterior a hoje.';
      return;
    }
    const button=el('asQuickRenewSave');
    button.disabled=true;
+   const first=primeiraValidade();
    try{
      if(await persistAccess({},expires)){
-       el('asQuickFeedback').textContent='Validade renovada.';
+       activatedHere=first;
+       editingValidity=false;
+       el('asQuickFeedback').textContent='Validade guardada.';
      }
    }finally{button.disabled=false;refreshQuickShare()}
  };
- el('gcwoPrescricaoRoot').addEventListener('gc-phase-rendered', event=>{phaseSaved=event.detail.saved;phaseIncluded=event.detail.included===true;refreshQuickShare()});
+ function resetQuickFeedback(){
+   el('asQuickCopy').textContent='Copiar ligação';
+   el('asQuickLink').hidden=true;
+   el('asQuickLink').value='';
+   el('asQuickFeedback').textContent='';
+ }
+ prescriptionRoot.addEventListener('gc-phase-rendered', event=>{
+   phaseSaved=event.detail.saved;
+   phaseIncluded=event.detail.included===true;
+   editingValidity=false;
+   activatedHere=false;
+   const action=el('gcwoPatPublicacao');
+   if(action)action.append(quick);
+   else prescriptionRoot.after(quick);
+   resetQuickFeedback();
+   refreshQuickShare();
+ });
  function quickCanShare(){
-   return ready() && !dirty && !careExercise?.hasUnsavedChanges() &&
+   return ready() && !primeiraValidade() && !dirty && !careExercise?.hasUnsavedChanges() &&
      (naFase() ? phaseSaved && phaseIncluded && accessIncluded('pathology') : accessIncluded('pathology') || accessIncluded('activity'));
  }
  function refreshQuickShare(){
    const pending=!!careExercise?.hasUnsavedChanges() || el('carePlanState').classList.contains('pending');
-   quick.hidden=naFase() ? !phaseSaved : !exerciseActive || pending || !el('gcwoGerar');
-   el('asQuickRenew').hidden=!expirada();
+   if(!quick.isConnected)prescriptionRoot.after(quick);
+   const phase=naFase(), expired=expirada(), first=primeiraValidade();
    const enabled=quickCanShare()&&!pending;
+   quick.hidden=phase ? !phaseSaved||pending : !exerciseActive||pending||!el('gcwoGerar');
+   if(phase)el('gcwoPatAvancar').hidden=!quick.hidden&&(enabled||((expired||first)&&phaseIncluded));
+   el('asQuickRenew').hidden=quick.hidden||!(expired||first||editingValidity);
+   dateInput.min=isoDay(new Date());
+   el('asQuickEditExpiry').hidden=!enabled||expired||first;
+   el('asQuickEditExpiry').setAttribute('aria-expanded',String(editingValidity));
+   el('asQuickEditExpiry').textContent=portal?.access_expires_at?'Renovar ligação':'Definir validade';
+   el('asQuickRenewSave').textContent=expired?'Renovar ligação':first?'Ativar ligação':'Guardar validade';
    el('asQuickCopy').hidden=el('asQuickWhatsApp').hidden=!enabled;
-   el('asQuickManage').textContent='Acesso e partilha';
-   el('asQuickState').textContent=enabled?'Plano disponível na ligação existente.':
-     accessTerminated?'Acompanhamento terminado.':expirada()?'Plano guardado. A ligação expirou. Renove o acesso para partilhar.':
-     naFase()&&!phaseIncluded?'Plano guardado. Inclusão no acesso por confirmar. Volte a clicar em Disponibilizar ao doente.':
+   el('asQuickValidity').textContent=enabled?(portal?.access_expires_at?'Ativa até '+shortDate(portal.access_expires_at):'Sem data de fim'):'';
+   el('asQuickTitle').textContent=enabled?(phase&&!activatedHere?'Plano atualizado na ligação existente.':'Plano disponível.'):
+     accessTerminated?'Acesso retirado.':expired?'Plano guardado. A ligação expirou.':
+     first?'Plano guardado. Escolha a validade da ligação.':
+     phase&&!phaseIncluded?'Plano guardado. Volte a clicar em Disponibilizar ao doente para confirmar o acesso.':
      dirty?'Guarde as alterações clínicas antes de partilhar.':'Verifique se os exercícios estão incluídos no acesso.';
  }
- el('asQuickManage').onclick=()=>{
-   panel.hidden=false;
-   el('careShareToggle').setAttribute('aria-expanded','true');
-   panel.scrollIntoView({block:'start'});
-   if(token&&!ready()&&!accessTerminated)expiry.focus({preventScroll:true});
- };
  el('asQuickCopy').onclick=async()=>{
    if(!quickCanShare())return;
-   try{await navigator.clipboard.writeText(portalLink());el('asQuickFeedback').textContent='Ligação copiada.'}
-   catch{el('asQuickFeedback').textContent=portalLink()}
+   resetQuickFeedback();
+   const link=portalLink();
+   try{
+     await navigator.clipboard.writeText(link);
+     el('asQuickCopy').textContent='Copiado ✓';
+   }catch{
+     const field=el('asQuickLink');
+     field.value=link;
+     field.hidden=false;
+     field.focus();
+     field.select();
+     el('asQuickFeedback').textContent='Copie a ligação selecionada.';
+   }
  };
  el('asQuickWhatsApp').onclick=()=>{
    if(!quickCanShare())return;
@@ -109,19 +155,14 @@
  el('asMail').onclick=()=>{if(!checkSend())return;const email=el('asEmail').value.trim();if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)){alert('Confirme o email do doente.');return}location.href='mailto:'+encodeURIComponent(email)+'?subject='+encodeURIComponent('O seu acompanhamento')+'&body='+encodeURIComponent(el('asMessage').value);el('asSendStatus').textContent='Email preparado. Confirme o envio na sua aplicação.'};
  el('asCopy').onclick=async()=>{if(!checkSend())return;try{await navigator.clipboard.writeText(el('asMessage').value);el('asSendStatus').textContent='Mensagem e ligação copiadas.'}catch(_){el('asMessage').select();el('asSendStatus').textContent='Seleccione e copie a mensagem.'}};
  // As vias antigas deixam de contornar a janela de confirmação de contacto.
- sharePatientAccess=()=>{panel.hidden=false;el('asPhone').focus()};shareExerciseAccess=sharePatientAccess;
+ sharePatientAccess=()=>{panel.hidden=false;el('careShareToggle').setAttribute('aria-expanded','true');el('asPhone').closest('details').open=true;el('asPhone').focus()};shareExerciseAccess=sharePatientAccess;
  const exerciseShare=el('exerciseShare');if(exerciseShare)exerciseShare.hidden=true;
  const oldShareRefresh=refreshExerciseShare;refreshExerciseShare=function(){oldShareRefresh();if(el('exerciseShare'))el('exerciseShare').hidden=true};
  const oldQuestionLink=questionnaireDirectLink;questionnaireDirectLink=()=>portalLink();
  const oldRenderQuestions=renderQuestionnaires;renderQuestionnaires=function(){oldRenderQuestions();document.querySelectorAll('[data-copy-questionnaire]').forEach(b=>b.textContent='Copiar ligação do acompanhamento')};
- // Acesso na grelha do resumo e na mesma linha da navegação clínica.
+ // O acesso tem um único atalho na navegação clínica.
  const shareToggle=el('careShareToggle'),tabs=document.querySelector('.care-area-tabs');
  const navRow=document.createElement('div');navRow.className='as-navigation-row';tabs.before(navRow);navRow.append(tabs,shareToggle);
- const shareCard=document.createElement('article');shareCard.className='access-card as-share-card';shareCard.id='asShareCard';
- shareCard.innerHTML='<button type="button" class="open-module" id="asOpenFromSummary" aria-controls="patientLinkPanel"><span class="icon" aria-hidden="true">🔗</span><span><strong>Acesso e partilha <span aria-hidden="true">›</span></strong><small>Enviar a ligação, gerir o período e o dispositivo.</small></span></button>';
- document.querySelector('.care-module-summary').append(shareCard);
- el('asOpenFromSummary').onclick=()=>{panel.hidden=false;shareToggle.setAttribute('aria-expanded','true');panel.scrollIntoView({block:'start',behavior:'smooth'});};
- const oldShow=showAccessEditor;showAccessEditor=function(key){oldShow(key);if(previewReturn)back.hidden=key==='summary'};
  refresh();
  // Contactos são metadados da ficha, nunca inferidos da mensagem.
  if(!isLocalPreview&&patientId&&clinicId)sb.from('patients').select('phone,email').eq('id',patientId).single().then(({data,error})=>{if(!error&&data){contacts=data;el('asPhone').value=data.phone||'';el('asEmail').value=data.email||'';el('asContactsStatus').textContent='Confirme o destinatário. Alterações aqui aplicam-se apenas a este envio.'}else el('asContactsStatus').textContent='Introduza e confirme o contacto para este envio.'});

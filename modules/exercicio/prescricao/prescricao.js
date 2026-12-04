@@ -6622,7 +6622,7 @@ async function handleGerar(opcoes = {}) {
 
   _savingPrescription = true;
   btn.disabled = true;
-  btn.textContent = 'A gravar…';
+  btn.textContent = opcoes.manterFase ? 'A disponibilizar…' : 'A gravar…';
   if (_embeddedCare) { _embeddedCare.saving = true; document.getElementById('gcwoPrescricaoRoot').inert = true; }
 
   // Guarda todos os tokens que passem a ser conhecidos durante a gravação (o candidato
@@ -7446,7 +7446,7 @@ function renderPatologia() {
   const root = document.getElementById('gcwoPrescricaoRoot');
   if (!root) return;
   root.innerHTML = `
-    <div class="gc-page-header gcwo-pat-header">
+    <div class="gc-page-header gcwo-pat-header" id="gcwoPatCatalogHeader">
       <div>
         <button type="button" class="gcwo-backlink" id="gcwoPatBackToLanding">← Exercício</button>
         <div class="gc-page-title gcwo-pat-titulo">Patologias/Protocolos</div>
@@ -7474,16 +7474,18 @@ function renderPatologiaBody() {
   if (!host || !_patologia) return;
   const protocolo = _patologia.protocolos.find(p => p.id === _patologia.protocoloId);
   const modeloOmbro = modeloProtocoloOmbro(protocolo);
+  const dentroDoProtocolo = _embeddedCare && !!protocolo;
+  document.getElementById('gcwoPatCatalogHeader').hidden = dentroDoProtocolo;
   host.innerHTML = `
     ${_patologia.erro ? `<div class="gcwo-pat-erro">${escHtml(_patologia.erro)}</div>` : ''}
-    ${modeloOmbro ? `<div class="gcwo-coifa-cabecalho">
+    ${modeloOmbro || dentroDoProtocolo ? `<div class="${dentroDoProtocolo ? 'gcwo-pat-patient-header' : 'gcwo-coifa-cabecalho'}">
       <div class="gcwo-coifa-titulo">
         <button type="button" class="gcBtnGhost" id="gcwoCoifaVoltar">← Protocolos</button>
         <h2>${escHtml(protocolo.name)}</h2>
         ${_patologia.biblioteca && modeloOmbro
           ? '<button type="button" class="gcBtnPrimary" id="gcwoCoifaEscolherDoente">Preparar plano para um doente</button>' : ''}
       </div>
-      ${ombroEmSeguimento() ? renderControlosCirurgiaCoifa(protocolo) : ''}
+      ${ombroEmSeguimento() ? `${dentroDoProtocolo ? '<h3>Dados da cirurgia</h3>' : ''}${renderControlosCirurgiaCoifa(protocolo)}` : ''}
     </div>` : renderSeletorProtocoloPatologia()}
     ${_patologia.protocoloId ? `
     <div class="gcwo-pat-layout${modeloOmbro ? ' gcwo-coifa-layout' : ''}" id="gcwoPatLayout">
@@ -7694,7 +7696,7 @@ function renderResumoProtocoloPatologia(compacto = false) {
   const grupos = agruparSelecaoPatologiaPorLocal();
   const total = _patologia.selecionados.size;
   const resumoLocais = [...grupos.entries()].map(([local, entradas]) => `${local || 'Sem local'} (${entradas.length})`).join(' · ');
-  if (compacto) return `<div class="gcwo-coifa-actions">
+  if (compacto) return `<div class="gcwo-coifa-actions" id="gcwoPatPublicacao">
     <button type="button" class="gcBtnSuccess" id="gcwoPatAvancar" ${total && !_patologia.coifaSaving ? '' : 'disabled'}>${_embeddedCare ? 'Disponibilizar ao doente' : 'Preparar plano do doente'}</button>
     ${total ? `<span>${escHtml(resumoLocais)}</span>` : ''}
     <p id="gcwoPatGuardarErro" role="status">${escHtml(_patologia.coifaEnvioErro || (_embeddedCare && !_patologia.coifaPlanoGuardado ? _patologia.coifaErro || _patologia.coifaMensagem : '') || '')}</p>
@@ -8595,7 +8597,7 @@ function wireCartoesProtocoloPatologia(scope) {
     const id = btn.getAttribute('data-pat-protocolo');
     if (_patologia.protocoloId === id) return;
     await carregarFasesPatologia(id);
-    document.getElementById('gcwoPatLayout')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    document.getElementById(_embeddedCare ? 'gcwoPatologiaBody' : 'gcwoPatLayout')?.scrollIntoView({ behavior: 'instant', block: 'start' });
   }));
 }
 
