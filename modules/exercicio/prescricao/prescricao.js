@@ -7170,7 +7170,7 @@ function criarItemPatologia(ex, info) {
     tecnica_info: conteudoParaDoente(ex.tecnica_info || null),
     equipamento: ex.equipamento || [],
     machine_adjustment_suggestions: Array.isArray(ex.ajustes_maquina) ? ex.ajustes_maquina.map(a => a?.etiqueta).filter(Boolean) : [],
-    prescription_note: (typeof info?.clinical_note === 'string' && info.clinical_note.trim() && info.clinical_note.trim() !== '{}') ? textoParaDoente(info.clinical_note.trim()) : null,
+    prescription_note: null,
     categoria: ex.categoria || [],
     sets: usaTempo ? (ex.name.toLowerCase().includes('bicicleta') ? 1 : 3) : 3,
     reps_min: usaTempo ? null : 8,
@@ -7279,7 +7279,7 @@ async function avancarParaPrescricaoPatologia() {
       if (!rows || _patologia !== alvo) return;
       rows.forEach((row,i) => {
         pendentes[i].info.prescription_defaults = row.dose;
-        pendentes[i].info.clinical_note = [row.instruction,String(pendentes[i].info.clinical_note || '').replace(/Dose não especificada no texto:.*?essa decisão\./g, '').trim()].filter(Boolean).join('\n\n');
+        pendentes[i].info.doseInstruction = row.instruction;
       });
       avancarParaPrescricaoPatologia();
     }).catch(error => { alvo.definindoDoses = false; console.error('[prescricao] doses individuais:', error); });
