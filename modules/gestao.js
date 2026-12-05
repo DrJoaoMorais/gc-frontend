@@ -1593,7 +1593,7 @@ async function renderSeccaoPermissoesFinanceiras(container, clinicId, profission
   panel.append(body);
   const note = document.createElement("p");
   note.style.cssText = "font-size:12px;color:#64748b;margin:0 0 16px";
-  note.textContent = "Configuração das autorizações por clínica. Nesta etapa, as autorizações são registadas e aplicadas à nova consulta de honorários; as operações do módulo financeiro existente mantêm-se até à validação da integração.";
+  note.textContent = "Autorizações individuais por clínica. Os profissionais consultam os próprios honorários, salvo autorização adicional. A edição delegada de tarifários protege os movimentos existentes.";
   body.append(note);
   if (!clinicId) {
     const msg = document.createElement("p");
