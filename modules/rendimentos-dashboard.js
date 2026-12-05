@@ -1,5 +1,8 @@
+import { ACCOUNTANT } from './agenda-fecho-model.js';
+import { emailURL } from './agenda-contactos.js';
+
 /* Interface clínica -> dias -> doentes. Só usa os dados já carregados. */
-export function renderRendimentosDashboard({ clinicas, entidades, registos, tarefas, presencas = [], periodoHTML, periodoLabel, eur, escape, contaParaTotal, selecao = {}, mes, ano, faturacaoWeb = false }) {
+export function renderRendimentosDashboard({ clinicas, entidades, registos, tarefas, presencas = [], reconciliacao = false, periodoHTML, periodoLabel, eur, escape, contaParaTotal, selecao = {}, mes, ano, faturacaoWeb = false }) {
   const rows = clinicas.map(c => ({ entidade: c.entidade, regs: c.regs, hon: c.hon }));
   const abrangidas = new Set(rows.flatMap(c => c.regs.map(r => r.id)));
   entidades.forEach(e => {
@@ -26,7 +29,34 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
   let body;
   let title = 'Resumo de rendimentos';
   let back = '';
-  if (!c) {
+  if (reconciliacao) {
+    title = 'Reconciliação mensal';
+    const monthKey = `${ano}-${String(mes).padStart(2,'0')}`;
+    const currentKey = new Intl.DateTimeFormat('sv-SE',{
+      timeZone:'Europe/Lisbon',year:'numeric',month:'2-digit',
+    }).format(new Date());
+    const eligible = tarefas.filter(task=>task.data?.startsWith(monthKey) && task.valor>0);
+    const groups = new Map();
+    for (const task of eligible) {
+      const key = task.entidade.nome;
+      if (!groups.has(key)) groups.set(key,[]);
+      groups.get(key).push(task);
+    }
+    const groupHTML = [...groups].map(([name,items])=>`<section class="rd-panel"><div class="rd-panel-head"><h2>${escape(name)}</h2></div>
+      ${items.map(task=>{
+        const item = task.granularidade==='mensal' ? 'Avença mensal' : dataFmt(task.data);
+        const subject = `Conferência de honorários · ${name} · ${periodoLabel}`;
+        const body = `Olá,\r\n\r\nPodes conferir este valor?\r\n\r\nEntidade: ${name}\r\nMovimento: ${item}\r\nValor registado: ${eur(task.valor)}\r\n\r\nObrigado,\r\nJoão Morais`;
+        const url = emailURL(ACCOUNTANT,subject,body);
+        return `<div class="rd-task"><div><strong>${escape(item)} · ${eur(task.valor)}</strong><br><span class="rd-muted">${task.estado==='pago'?'Recebido':'Pagamento por confirmar'}</span></div>
+          <div class="rd-actions">${task.estado==='pago'?'':`<button class="dash-fat-btn rd-primary" ${attrs(task)} data-estado="pago">Marcar como recebido</button>`}
+          <a class="rd-email" href="${escape(url)}">Abrir email à contabilista</a></div></div>`;
+      }).join('')}
+    </section>`).join('');
+    body = monthKey>=currentKey
+      ? '<p class="rd-note">Podes confirmar os recebimentos a partir do dia 1 do mês seguinte.</p>'
+      : groupHTML || '<p class="rd-note">Sem movimentos disponíveis para confirmar neste mês.</p>';
+  } else if (!c) {
     const total=rows.reduce((s,c)=>s+c.hon,0),pago=rows.reduce((s,c)=>s+recebido(c),0);
     const fixas=rows.reduce((s,c)=>s+c.regs.filter(r=>r.tipo_acto==='Avença mensal').reduce((n,r)=>n+honorario(r),0),0);
     const presencasTotal = presencas
@@ -79,6 +109,7 @@ export function buildReciboMensalHTML({ entidade, registos, mes, eur, escape, co
 }
 
 function dashboardStyles(){ return `<style>
+.rd-email{display:inline-flex;align-items:center;color:#123858;font-weight:650;padding:7px 10px}
 .rd-income-summary{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1.7fr);align-items:end;gap:14px 28px;background:#123858;color:#fff;border-radius:16px;padding:20px 24px;margin-bottom:16px}
 .rd-income-total span,.rd-income-total strong{display:block}
 .rd-income-total strong{font-size:clamp(34px,5vw,58px);line-height:1.04;letter-spacing:-.05em}

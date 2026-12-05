@@ -1505,9 +1505,27 @@ function buildDashboardRendimentosHTML(ctx) {
   }
   return renderRendimentosDashboard({
     clinicas: porClinica, entidades, registos: registosFiltrados,
-    tarefas: tarefasFaturacao, presencas, periodoHTML: periodBarHTML, periodoLabel: navLabel,
+    tarefas: tarefasFaturacao, presencas, reconciliacao: ctx.reconciliacao, periodoHTML: periodBarHTML, periodoLabel: navLabel,
     eur: pgEur, escape: escapeHtml, contaParaTotal, selecao: selecaoDashboard, mes, ano, faturacaoWeb: canViewAgendaFinance(G.role),
   });
+}
+
+function renderClinicasExternas(entities,selected,presencas,periodoLabel,eur) {
+  const active = selected?.id;
+  const items = presencas.filter(p=>p.entidade_id===active);
+  const buttons = entities.map(entity=>`<button type="button" class="gc-btn" data-clinica-externa="${escapeHtml(entity.id)}" aria-pressed="${entity.id===active}" ${entity.id===active?'style="background:#123858;color:#fff"':''}>${escapeHtml(entity.nome)}</button>`).join("");
+  return `<section class="gc-conf" aria-label="Outras Clínicas">
+    <link rel="stylesheet" href="/modules/faturacao-visual.css">
+    <div class="gc-conf-head"><h2>Outras Clínicas</h2><span>${escapeHtml(periodoLabel)}</span></div>
+    <div class="gc-conf-head" role="group" aria-label="Escolher clínica">${buttons}</div>
+    ${selected ? `<article class="gc-nc">
+      <div class="gc-nc-head"><h3>${escapeHtml(selected.nome)}</h3><div class="gc-conf-head">
+        <button type="button" class="gc-btn" data-presenca-externa>Registar dia</button>
+        ${selected.usa_subsistemas?'<button type="button" class="gc-btn" data-servicos-externos>Valores por serviço</button>':''}
+      </div></div>
+      ${items.map(row=>`<div class="gc-conf-head"><span>${escapeHtml(row.data_inicio.split("-").reverse().join("/"))}${row.descricao?` · ${escapeHtml(row.descricao)}`:''}</span><strong>${eur(Number(row.valor_calculado || 0))}</strong></div>`).join("") || '<p>Sem dias registados no período.</p>'}
+    </article>` : '<p>Sem clínicas externas disponíveis.</p>'}
+  </section>`;
 }
 
 /* ==== FC — Render principal ==== */
@@ -1548,6 +1566,7 @@ export async function renderFinancas() {
      "dashboard" é a vista inicial, como pedido. */
   let vistaDashboard = "dashboard"; // dashboard | panorama
   let selecaoDashboard = { entidadeId: null, dia: null };
+  let clinicaExternaAtiva = "";
 
   async function render() {
     let entidades = [], registos = [], presencas = [], controloFaturacao = [];
@@ -2160,11 +2179,36 @@ ${pendVencidos.length > 0 ? `
     /* FASE 3.2 — Dashboard Rendimentos: mesmo padrão de despacho do
        Panorama Geral (FASE 2A) — só é construído quando a vista "novo"
        está activa. Mesmo ctx (mesmo período, mesmas entidades/registos). */
+    const clinicasExternas = entidades.filter(e=>[
+      "Cintramédica","Fisicontrol","Dr. José Capitão","Hospital Luz Oeiras",
+    ].includes(e.nome) && e.tipo==="diaria");
+    const entidadeExterna = clinicasExternas.find(e=>e.id===clinicaExternaAtiva) || clinicasExternas[0];
+    const atividadeManual = entidades.filter(e=>e.nome==="FPF" || e.nome==="Universidade Católica");
+    const monthParts = new Intl.DateTimeFormat("en-US",{
+      timeZone:"Europe/Lisbon",year:"numeric",month:"2-digit",
+    }).formatToParts(new Date());
+    const monthNow = Number(monthParts.find(part=>part.type==="month").value);
+    const yearNow = Number(monthParts.find(part=>part.type==="year").value);
+    const anterior = new Date(Date.UTC(yearNow,monthNow-2,1));
+    const mesAnterior = anterior.getUTCMonth()+1;
+    const anoAnterior = anterior.getUTCFullYear();
+    const avisoFecho = vistaDashboard === "dashboard" && !selecaoDashboard.entidadeId
+      ? `<div class="rd-note" style="border-radius:8px;margin-bottom:12px">
+        <button type="button" class="gc-btn" id="btnFechoAnterior">Conferir recebimentos de ${escapeHtml(mesLabel(anoAnterior,mesAnterior))}</button>
+      </div>` : "";
+    const registoManualHTML = vistaDashboard === "dashboard" && !selecaoDashboard.entidadeId
+      ? `<section class="rd-panel"><div class="rd-panel-head"><h2>Registar atividade</h2><div class="rd-actions">
+        ${atividadeManual.map(e=>`<button type="button" class="gc-btn" data-rd-presenca="${escapeHtml(e.id)}">${e.nome==="FPF"?"Estágio FPF":"Módulo · Universidade Católica"}</button>`).join("")}
+      </div></div></section>` : "";
+    const externasHTML = vistaDashboard === "externas"
+      ? renderClinicasExternas(clinicasExternas,entidadeExterna,presencas,navLabel,pgEur)
+      : "";
+
     const dashboardHTML = vistaGeral === "novo"
       ? buildDashboardRendimentosHTML({
           entidades, registosFiltrados: registos, entClinicasTodas, clinicPricesByClinicId,
           controloFaturacao, presencas, mes, ano, modoAtivo, navLabel, periodoIni, periodoFim, selecaoDashboard,
-          conferencia: vistaDashboard === "faturacao", entidadesExternasHTML,
+          conferencia: vistaDashboard === "faturacao", reconciliacao: vistaDashboard === "reconciliacao", entidadesExternasHTML,
         })
       : "";
 
@@ -2176,6 +2220,8 @@ ${pendVencidos.length > 0 ? `
 <div style="display:flex;gap:6px;margin-bottom:14px;">
   <button id="btnVistaDashboard" style="font-family:inherit;font-size:12px;font-weight:600;padding:6px 14px;border-radius:8px;border:0.5px solid #e2e8f0;cursor:pointer;${vistaDashboard === "dashboard" ? "background:#0f2d52;color:#fff;border-color:#0f2d52;" : "background:#fff;color:#0f2d52;"}">Dashboard</button>
   <button id="btnVistaPanoramaGeral" style="font-family:inherit;font-size:12px;font-weight:600;padding:6px 14px;border-radius:8px;border:0.5px solid #e2e8f0;cursor:pointer;${vistaDashboard === "panorama" ? "background:#0f2d52;color:#fff;border-color:#0f2d52;" : "background:#fff;color:#0f2d52;"}">Panorama Geral</button>
+  <button id="btnVistaExternas" class="gc-btn" aria-pressed="${vistaDashboard === "externas"}" style="${vistaDashboard === "externas" ? "background:#0f2d52;color:#fff" : ""}">Outras Clínicas</button>
+  <button id="btnVistaReconciliacao" class="gc-btn" aria-pressed="${vistaDashboard === "reconciliacao"}" style="${vistaDashboard === "reconciliacao" ? "background:#0f2d52;color:#fff" : ""}">Reconciliação mensal</button>
   ${canViewAgendaFinance(G.role) ? `<button id="btnVistaFaturacao" class="gc-btn" aria-pressed="${vistaDashboard === "faturacao"}" style="${vistaDashboard === "faturacao" ? "background:#0f2d52;color:#fff" : ""}">Faturação</button>` : ""}
 </div>`;
 
@@ -2195,7 +2241,7 @@ ${pendVencidos.length > 0 ? `
             entidades, registosFiltrados: registos, clinicPricesByClinicId, navLabel,
           })
         : (vistaGeral === "novo"
-            ? vistaPrincipalToggleHTML + (vistaDashboard === "panorama" ? panoramaGeralHTML : dashboardHTML)
+            ? vistaPrincipalToggleHTML + (vistaDashboard === "panorama" ? panoramaGeralHTML : vistaDashboard === "externas" ? externasHTML : avisoFecho + dashboardHTML + registoManualHTML)
             : classicoHTML);
 
     const faturacao = content.querySelector("[data-rd-faturacao]");
@@ -2250,6 +2296,40 @@ ${pendVencidos.length > 0 ? `
       render();
     });
 
+    document.getElementById("btnFechoAnterior")?.addEventListener("click",()=>{
+      ano = anoAnterior; mes = mesAnterior;
+      vistaDashboard = "reconciliacao";
+      periodoIni = ""; periodoFim = "";
+      render();
+    });
+    content.querySelectorAll("[data-rd-presenca]").forEach(button=>{
+      button.onclick = () => {
+        const ent = atividadeManual.find(entity=>entity.id===button.dataset.rdPresenca);
+        if (ent) openModalPresenca({ ent, onSave: render });
+      };
+    });
+    document.getElementById("btnVistaExternas")?.addEventListener("click", () => {
+      vistaDashboard = "externas";
+      periodoIni = ""; periodoFim = "";
+      render();
+    });
+    content.querySelectorAll("[data-clinica-externa]").forEach(button=>{
+      button.onclick = () => {
+        clinicaExternaAtiva = button.dataset.clinicaExterna;
+        render();
+      };
+    });
+    content.querySelector("[data-presenca-externa]")?.addEventListener("click",()=>{
+      openModalPresenca({ ent: entidadeExterna, onSave: render });
+    });
+    content.querySelector("[data-servicos-externos]")?.addEventListener("click",()=>{
+      openModalSubsistemas(entidadeExterna);
+    });
+    document.getElementById("btnVistaReconciliacao")?.addEventListener("click", () => {
+      vistaDashboard = "reconciliacao";
+      periodoIni = ""; periodoFim = "";
+      render();
+    });
     document.getElementById("btnVistaFaturacao")?.addEventListener("click", () => {
       vistaDashboard = "faturacao";
       render();
