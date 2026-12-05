@@ -2620,18 +2620,14 @@ async function loadAndRenderVencidos() {
   if (!section) return;
   try {
     const hoje = new Date().toISOString().slice(0, 10);
-    const { data, error, count } = await window.sb
-      .from("registos_financeiros")
-      .select("id, data, patient_id, appointment_id, tipo_acto, appt_status, financial_status, entidades_financeiras!inner(nome,clinic_id), patients(full_name)", { count: "exact" })
-      .in("entidades_financeiras.clinic_id", normalizeClinicIds(G.clinics, G.agendaClinicIds))
-      .in("appt_status", ["scheduled", "arrived"])
-      .lt("data", hoje)
-      .order("data", { ascending: false })
-      .limit(20);
+    const { data, error } = await window.sb.rpc("gc_agenda_pending_finance_status", {
+      p_clinic_ids: normalizeClinicIds(G.clinics, G.agendaClinicIds),
+      p_before: hoje, p_limit: 20
+    });
     if (request !== agendaRefreshRequest) return;
     if (error) throw error;
-    const rows = data || [];
-    updateRegularizarSummary(section, count ?? rows.length);
+    const rows = data?.rows || [];
+    updateRegularizarSummary(section, data?.count ?? rows.length);
     if (!rows.length) { section.innerHTML = ""; return; }
     _renderVencidos(rows);
   } catch (e) {
@@ -2724,13 +2720,10 @@ function _renderVencidos(rows) {
 
       try {
         /* Actualizar registos_financeiros */
-        const rfUpdate = { appt_status: newVal };
-        if (newVal === "honorarios_dispensados") rfUpdate.financial_status = "honorarios_dispensados";
-        const { error: rfErr } = await window.sb
-          .from("registos_financeiros")
-          .update(rfUpdate)
-          .eq("id", regId);
-        if (rfErr) throw rfErr;
+        const { data: updated, error: rfErr } = await window.sb.rpc("gc_agenda_set_finance_status", {
+          p_registo_id: regId, p_status: newVal
+        });
+        if (rfErr || updated !== true) throw rfErr || new Error("Estado não confirmado.");
 
         /* Tentar actualizar appointments.status (pode falhar por constraint — ignora silenciosamente) */
         if (apptId && newVal !== "honorarios_dispensados") {
