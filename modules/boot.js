@@ -47,6 +47,7 @@ import { wireLogout, ensureAAL2, __gcForceSessionLock, __gcIsAuthError, __gcSess
 import { fmtDateISO, isoLocalDayRangeFromISODate } from "./helpers.js";
 import { renderDoentePanorama } from "./doente-admin.js";
 import { renderFinancas }                  from "./financas.js";
+import { renderScopedFinancas }            from "./financas-profissional.js?v=20261205-f3";
 import { renderGestao }                    from "./gestao.js";
 import { initGestaoAgenda }               from "./gestaoagenda.js";
 
@@ -187,12 +188,9 @@ export async function boot() {
   (async () => {
     try {
       const hoje = new Date().toISOString().slice(0, 10);
-      const { count } = await window.sb
-        .from("registos_financeiros")
-        .select("id", { count: "exact", head: true })
-        .in("appt_status", ["scheduled", "arrived"])
-        .lt("data", hoje);
-      const c = count ?? 0;
+      const { data, error } = await window.sb.rpc("gc_agenda_pending_finance_status",{p_clinic_ids:null,p_before:hoje,p_limit:0});
+      if(error)throw error;
+      const c = data?.count ?? 0;
       if (c > 0) {
         // Badge no ícone de Rendimentos
         const btnFin = document.querySelector('[data-nav="financas"]');
@@ -332,7 +330,8 @@ async function renderCurrentView() {
 
   /* Vista Financas */
   if (view === "financas") {
-    await renderFinancas();
+    if (["super_admin","admin"].includes(String(G.role||"").toLowerCase())) await renderFinancas();
+    else await renderScopedFinancas();
     return;
   }
 
