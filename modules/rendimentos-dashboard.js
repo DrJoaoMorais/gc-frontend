@@ -1,5 +1,5 @@
 /* Interface clínica -> dias -> doentes. Só usa os dados já carregados. */
-export function renderRendimentosDashboard({ clinicas, entidades, registos, tarefas, periodoHTML, periodoLabel, eur, escape, contaParaTotal, selecao = {}, mes, ano, faturacaoWeb = false }) {
+export function renderRendimentosDashboard({ clinicas, entidades, registos, tarefas, presencas = [], periodoHTML, periodoLabel, eur, escape, contaParaTotal, selecao = {}, mes, ano, faturacaoWeb = false }) {
   const rows = clinicas.map(c => ({ entidade: c.entidade, regs: c.regs, hon: c.hon }));
   const abrangidas = new Set(rows.flatMap(c => c.regs.map(r => r.id)));
   entidades.forEach(e => {
@@ -24,12 +24,22 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
   const tabelaDoentes = (regs, web = false) => `<div class="rd-table-wrap"><table><thead><tr><th>Doente</th><th>Ato</th><th>Estado</th><th class="rd-num">Honorários</th></tr></thead><tbody>${regs.map(r=>`<tr><td>${escape(r.patients?.full_name || 'Nome não disponível')}</td><td>${escape(r.tipo_acto || 'Ato não identificado')}</td><td><span class="rd-badge ${contaParaTotal(r.appt_status,r.financial_status)?'pago':''}">${estado(r)}</span></td><td class="rd-num">${web && r.web_preco_pendente ? '<span class="rd-badge">Por confirmar</span>' : eur(honorario(r))}${web && contaParaTotal(r.appt_status,r.financial_status) && r.valor_faturado == null && r.valor_manual == null && !r.web_preco_pendente ? '<br><small>Preço ao doente por confirmar</small>' : ''}</td></tr>`).join('')}</tbody></table></div>`;
   const c = rows.find(c => c.entidade.id === selecao.entidadeId);
   let body;
-  let title = 'Os teus rendimentos';
+  let title = 'Resumo de rendimentos';
   let back = '';
   if (!c) {
     const total=rows.reduce((s,c)=>s+c.hon,0),pago=rows.reduce((s,c)=>s+recebido(c),0);
     const fixas=rows.reduce((s,c)=>s+c.regs.filter(r=>r.tipo_acto==='Avença mensal').reduce((n,r)=>n+honorario(r),0),0);
-    body=`<div class="rd-metrics">${metric('Honorários do período',total,'Atos e componentes fixas')}${metric('Dos quais avenças',fixas,'Registos mensais do período')}${metric('Recebido confirmado',pago,'Controlo de faturação')}${metric('Por receber',total-pago,'Sem confirmação de recebimento')}</div><section class="rd-panel"><div class="rd-panel-head"><h2>Clínicas e entidades</h2><small>Clínica → dias → doentes</small></div><div class="rd-table-wrap"><table><thead><tr><th>Clínica / entidade</th><th>Modelo</th><th class="rd-num">Honorários</th><th>Recebimento</th></tr></thead><tbody>${rows.length?rows.map(row=>{const ts=tsDaLinha(row),pending=ts.filter(t=>t.estado!=='pago');return `<tr><td><button class="rd-clinic-link" data-rd-entidade="${escape(row.entidade.id)}">${escape(row.entidade.nome)} →</button></td><td>${row.entidade.tipo==='avenca'?'Avença mensal':'Consultas e atos'}</td><td class="rd-num">${eur(row.hon)}</td><td><span class="rd-badge ${ts.length&&!pending.length?'pago':''}">${pending.length?pending.length+' pendência(s)':ts.length?'Recebido':'Sem confirmação'}</span></td></tr>`;}).join(''):'<tr><td colspan="4">Sem entidades neste período.</td></tr>'}</tbody></table></div></section>`;
+    const presencasTotal = presencas
+      .filter(presenca => presenca.financial_status !== 'honorarios_dispensados')
+      .reduce((sum,presenca) => sum + Number(presenca.valor_calculado || 0),0);
+    body=`<section class="rd-income-summary" aria-label="Composição dos honorários">
+      <div class="rd-income-total"><span>Honorários registados</span><strong>${eur(total)}</strong></div>
+      <dl>
+        <div><dt>Atos clínicos</dt><dd>${eur(total-fixas)}</dd></div>
+        <div><dt>Avenças</dt><dd>${eur(fixas)}</dd></div>
+        <div><dt>Estágios, diárias e módulos</dt><dd>${eur(presencasTotal)}</dd><small>Registados à parte</small></div>
+      </dl>
+    </section><div class="rd-metrics rd-payment-metrics">${metric('Recebido confirmado',pago,'Controlo de faturação')}${metric('Sem confirmação de recebimento',total-pago,'Atos e avenças')}</div><section class="rd-panel"><div class="rd-panel-head"><h2>Clínicas e entidades</h2><small>Clínica → dias → doentes</small></div><div class="rd-table-wrap"><table><thead><tr><th>Clínica / entidade</th><th>Modelo</th><th class="rd-num">Honorários</th><th>Recebimento</th></tr></thead><tbody>${rows.length?rows.map(row=>{const ts=tsDaLinha(row),pending=ts.filter(t=>t.estado!=='pago');return `<tr><td><button class="rd-clinic-link" data-rd-entidade="${escape(row.entidade.id)}">${escape(row.entidade.nome)} →</button></td><td>${row.entidade.tipo==='avenca'?'Avença mensal':'Consultas e atos'}</td><td class="rd-num">${eur(row.hon)}</td><td><span class="rd-badge ${ts.length&&!pending.length?'pago':''}">${pending.length?pending.length+' pendência(s)':ts.length?'Recebido':'Sem confirmação'}</span></td></tr>`;}).join(''):'<tr><td colspan="4">Sem entidades neste período.</td></tr>'}</tbody></table></div></section>`;
   } else {
     title=c.entidade.nome;
     const dia=selecao.dia;
@@ -69,6 +79,16 @@ export function buildReciboMensalHTML({ entidade, registos, mes, eur, escape, co
 }
 
 function dashboardStyles(){ return `<style>
+.rd-income-summary{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1.7fr);align-items:end;gap:14px 28px;background:#123858;color:#fff;border-radius:16px;padding:20px 24px;margin-bottom:16px}
+.rd-income-total span,.rd-income-total strong{display:block}
+.rd-income-total strong{font-size:clamp(34px,5vw,58px);line-height:1.04;letter-spacing:-.05em}
+.rd-income-summary dl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0}
+.rd-income-summary dl div{border-inline-start:2px solid #88b8ea;padding-inline-start:10px}
+.rd-income-summary dt,.rd-income-summary small{color:#d9e8f7}
+.rd-income-summary dd{margin:0;font-size:clamp(16px,2.4vw,25px);font-weight:720}
+.rd-payment-metrics.rd-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:720px){.rd-income-summary{grid-template-columns:minmax(0,1fr);padding:16px}}
+
 .rd-dashboard{color:#132d4b;font:14px/1.5 system-ui,sans-serif}.rd-dashboard *{box-sizing:border-box}.rd-dashboard h1{font-size:25px;margin:0;letter-spacing:-.6px}.rd-dashboard h2{font-size:16px;margin:0}.rd-dashboard small,.rd-muted{color:#617185;font-size:12px}.rd-header{display:flex;justify-content:space-between;gap:16px;align-items:center;flex-wrap:wrap;margin:14px 0 22px}.rd-period{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.rd-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:22px}.rd-metric{background:#fff;border:1px solid #e0e6ed;border-radius:11px;padding:16px;display:flex;flex-direction:column}.rd-metric:first-child{border-top:3px solid #123858}.rd-metric strong{font-size:26px;letter-spacing:-.7px;font-variant-numeric:tabular-nums;margin:6px 0}.rd-panel{background:#fff;border:1px solid #e0e6ed;border-radius:12px;overflow:hidden;margin-bottom:20px}.rd-panel-head{padding:16px 18px;border-bottom:1px solid #e0e6ed;display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.rd-dashboard button{font:inherit;color:#132d4b;border:1px solid #dce4ed;border-radius:7px;padding:7px 10px;background:#fff;cursor:pointer}.rd-dashboard button.rd-primary{background:#123858;color:#fff;border-color:#123858}.rd-dashboard button:disabled{opacity:.6;cursor:wait}.rd-dashboard button:focus-visible,.rd-dashboard summary:focus-visible{outline:2px solid #185fa5;outline-offset:3px}.rd-actions{display:flex;gap:6px;flex-wrap:wrap}.rd-task{display:flex;justify-content:space-between;gap:16px;padding:12px 18px;border-bottom:1px solid #e0e6ed;align-items:center}.rd-task:last-child{border:0}.rd-badge{display:inline-block;font-size:12px;background:#fff4df;color:#865416;padding:3px 7px;border-radius:5px}.rd-badge.pago{color:#25654c;background:#eaf5ef}.rd-entity{border-bottom:1px solid #e0e6ed}.rd-entity:last-child{border:0}.rd-entity summary{display:grid;grid-template-columns:minmax(160px,2fr) 1fr 1fr minmax(130px,1.3fr);gap:14px;align-items:center;padding:16px 18px;cursor:pointer;list-style:none}.rd-entity summary::-webkit-details-marker{display:none}.rd-entity summary strong{display:block}.rd-entity[open] summary{background:#f3f6fa}.rd-entity[open] .rd-open{display:none}.rd-num{text-align:right;font-variant-numeric:tabular-nums}.rd-table-wrap{overflow:auto}.rd-dashboard table{border-collapse:collapse;width:100%;font-size:13px}.rd-dashboard th{font-weight:500;color:#617185;text-align:left;background:#f5f7fa}.rd-dashboard td,.rd-dashboard th{padding:12px 18px;border-bottom:1px solid #e0e6ed}.rd-dashboard tr:last-child td{border:0}.rd-note{background:#f0f5fa;padding:12px 18px;font-size:12px;color:#51647b}.rd-detail{padding:16px 18px}.rd-table-head{display:grid;grid-template-columns:minmax(160px,2fr) 1fr 1fr minmax(130px,1.3fr);gap:14px;padding:10px 18px;background:#f5f7fa;color:#617185;font-size:12px}.rd-empty{padding:18px;color:#617185}.rd-extra summary{cursor:pointer;padding:16px 18px}.rd-footer{color:#617185;font-size:12px}@media(max-width:650px){.rd-metrics{grid-template-columns:1fr 1fr}.rd-entity summary{grid-template-columns:1fr 1fr}.rd-table-head{display:none}.rd-task{align-items:flex-start;flex-direction:column}.rd-metric strong{font-size:22px}.rd-dashboard td,.rd-dashboard th{padding:10px}.rd-num{text-align:left}}@media(pointer:coarse){.rd-dashboard button{min-height:44px}}
 
 .rd-dashboard button.rd-clinic-link{border:0;background:none;padding:4px 0;color:#123858;font-weight:600;text-align:left;text-decoration:underline;text-underline-offset:3px}

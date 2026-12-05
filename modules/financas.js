@@ -1293,7 +1293,7 @@ function dashComponenteFixaOuTraco(v) {
 function buildDashboardRendimentosHTML(ctx) {
   const {
     entidades, registosFiltrados, entClinicasTodas, clinicPricesByClinicId,
-    controloFaturacao, mes, ano, modoAtivo, navLabel, periodoIni, periodoFim, selecaoDashboard,
+    controloFaturacao, presencas, mes, ano, modoAtivo, navLabel, periodoIni, periodoFim, selecaoDashboard,
   } = ctx;
 
   /* ---- Produção por clínica — mesma base do Panorama Geral. Fase 3
@@ -1505,7 +1505,7 @@ function buildDashboardRendimentosHTML(ctx) {
   }
   return renderRendimentosDashboard({
     clinicas: porClinica, entidades, registos: registosFiltrados,
-    tarefas: tarefasFaturacao, periodoHTML: periodBarHTML, periodoLabel: navLabel,
+    tarefas: tarefasFaturacao, presencas, periodoHTML: periodBarHTML, periodoLabel: navLabel,
     eur: pgEur, escape: escapeHtml, contaParaTotal, selecao: selecaoDashboard, mes, ano, faturacaoWeb: canViewAgendaFinance(G.role),
   });
 }
@@ -2163,7 +2163,7 @@ ${pendVencidos.length > 0 ? `
     const dashboardHTML = vistaGeral === "novo"
       ? buildDashboardRendimentosHTML({
           entidades, registosFiltrados: registos, entClinicasTodas, clinicPricesByClinicId,
-          controloFaturacao, mes, ano, modoAtivo, navLabel, periodoIni, periodoFim, selecaoDashboard,
+          controloFaturacao, presencas, mes, ano, modoAtivo, navLabel, periodoIni, periodoFim, selecaoDashboard,
           conferencia: vistaDashboard === "faturacao", entidadesExternasHTML,
         })
       : "";
