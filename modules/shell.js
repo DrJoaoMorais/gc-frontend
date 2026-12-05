@@ -23,6 +23,7 @@ export function renderAppShell() {
   injectDesignSystem();
   installMobileStyles();
   const canSeeManagement = ["super_admin", "admin"].includes(String(G.role || "").toLowerCase());
+  const canSeeEarnings = canSeeManagement || ["medico","administrativo","fisioterapeuta"].includes(String(G.role || "").toLowerCase());
   if (String(G.currentView || "").toLowerCase().startsWith("exercicio") && !canAccessExercise()) G.currentView = "agenda";
   const currentView = String(G.currentView || "agenda").toLowerCase();
 
@@ -44,7 +45,7 @@ export function renderAppShell() {
     { id: "doentes",       icon: iconDoentes,      label: "Doentes" },
     { id: "historico",     icon: iconHistorico,    label: "Histórico" },
     ...(canAccessExercise() ? [{ id: "exercicio-clinico", icon: iconHistorico, label: "Acompanhamento Clínico" }, { id: "exercicio", icon: iconExercicio, label: "Exercício" }] : []),
-    ...(canSeeManagement ? [{ id: "financas",   icon: iconFinancas,  label: "Rendimentos" }] : []),
+    ...(canSeeEarnings ? [{ id: "financas",   icon: iconFinancas,  label: "Rendimentos" }] : []),
     ...(canSeeManagement ? [{ id: "management", icon: iconGestao,    label: "Gestão" }] : []),
   ];
 

@@ -290,6 +290,7 @@ export async function renderGestao() {
   <button class="gest-tab${seccaoActiva === "espacos" ? " on" : ""}" data-tab="espacos">Espaços e gabinetes</button>
   <button class="gest-tab${seccaoActiva === "precos" ? " on" : ""}" data-tab="precos">Tabela de preços</button>
   <button class="gest-tab${seccaoActiva === "avencas" ? " on" : ""}" data-tab="avencas">Avenças</button>
+  <button class="gest-tab${seccaoActiva === "permissoes-financeiras" ? " on" : ""}" data-tab="permissoes-financeiras">Permissões financeiras</button>
 </div>
 
 <!-- CONTEÚDO DAS TABS -->
@@ -319,6 +320,7 @@ export async function renderGestao() {
       else if (seccaoActiva === "espacos")       renderSeccaoEspacos(tabContent, espacos, clinicaFiltro);
       else if (seccaoActiva === "precos")        renderSeccaoPrecos(tabContent, precos, procedureTypes, clinicaFiltro);
       else if (seccaoActiva === "avencas")       renderSeccaoAvencas(tabContent, avencas, todasClinicas);
+      else if (seccaoActiva === "permissoes-financeiras") renderSeccaoPermissoesFinanceiras(tabContent, clinicaFiltro, profissionais);
     }
 
     renderTab();
@@ -1575,3 +1577,116 @@ export function initGestao() {
 }
 
 initGestao();
+
+
+/* ==== Permissões financeiras — Fase 3 ==== */
+async function renderSeccaoPermissoesFinanceiras(container, clinicId, profissionais) {
+  const panel = document.createElement("section");
+  panel.className = "gest-card";
+  container.replaceChildren(panel);
+  const title = document.createElement("div");
+  title.className = "gest-card-head";
+  title.textContent = "Permissões financeiras por profissional";
+  panel.append(title);
+  const body = document.createElement("div");
+  body.style.padding = "16px";
+  panel.append(body);
+  const note = document.createElement("p");
+  note.style.cssText = "font-size:12px;color:#64748b;margin:0 0 16px";
+  note.textContent = "Autorizações individuais por clínica. Os profissionais consultam os próprios honorários, salvo autorização adicional. A edição delegada de tarifários protege os movimentos existentes.";
+  body.append(note);
+  if (!clinicId) {
+    const msg = document.createElement("p");
+    msg.textContent = "Seleciona uma clínica no filtro superior.";
+    body.append(msg);
+    return;
+  }
+  const status = document.createElement("p");
+  status.setAttribute("role","status");
+  status.textContent = "A carregar permissões…";
+  body.append(status);
+  try {
+    const { data: sessionData, error: sessionError } = await window.sb.auth.getUser();
+    if (sessionError || !sessionData?.user) throw new Error("Sessão indisponível.");
+    const { data, error } = await window.sb.rpc("gc_finance_get_permissions", {p_clinic_id: clinicId});
+    if (error) throw error;
+    if (!panel.isConnected) return;
+    const rows = data || [];
+    const own = rows.find(row => row.user_id === sessionData.user.id);
+    status.textContent = "";
+    if (!own?.is_manager) {
+      status.textContent = "Não tens autorização para gerir as permissões desta clínica.";
+      return;
+    }
+    const fields = [
+      ["view_other_honoraria","Consultar honorários de outros profissionais"],
+      ["edit_prices","Alterar preços dos atos"],
+      ["edit_honoraria","Alterar valores dos honorários"],
+      ["edit_percentages","Alterar percentagens de remuneração"]
+    ];
+    for (const row of rows) {
+      const card = document.createElement("div");
+      card.style.cssText = "border:1px solid #e2e8f0;border-radius:8px;padding:12px;margin:0 0 10px";
+      const head = document.createElement("div");
+      head.style.cssText = "font-size:13px;font-weight:600;margin-bottom:8px";
+      const profile = profissionais.find(p => p.user_id === row.user_id && p.clinic_id === clinicId);
+      head.textContent = (row.display_name || profile?.profiles?.nome_completo || "Profissional") + " · " + roleLabel(row.role);
+      card.append(head);
+      const editable = !row.is_manager && ["medico","administrativo"].includes(row.role);
+      const checks = {};
+      for (const [key,label] of fields) {
+        const line = document.createElement("label");
+        line.style.cssText = "display:flex;align-items:center;gap:8px;font-size:12px;margin:7px 0";
+        const input = document.createElement("input");
+        input.type = "checkbox";
+        input.checked = !!row[key];
+        input.disabled = !editable;
+        checks[key] = input;
+        line.append(input,document.createTextNode(label));
+        card.append(line);
+      }
+      if (editable) {
+        const save = document.createElement("button");
+        save.type = "button";
+        save.className = "gest-btn-sm";
+        save.textContent = "Guardar permissões";
+        const msg = document.createElement("span");
+        msg.style.cssText = "font-size:12px;margin-left:10px";
+        msg.setAttribute("role","status");
+        const baseline = Object.fromEntries(fields.map(([k])=>[k,!!row[k]]));
+        const refresh = () => { save.disabled = !fields.some(([k])=>checks[k].checked !== baseline[k]); };
+        Object.values(checks).forEach(input => input.addEventListener("change",refresh));
+        refresh();
+        save.addEventListener("click", async () => {
+          save.disabled = true;
+          Object.values(checks).forEach(input=>input.disabled=true);
+          msg.textContent = "A guardar…";
+          const requested = Object.fromEntries(fields.map(([k])=>[k,checks[k].checked]));
+          try {
+            const { error: saveError } = await window.sb.rpc("gc_finance_set_permissions", {
+              p_clinic_id: clinicId, p_user_id: row.user_id,
+              p_view_other_honoraria: requested.view_other_honoraria,
+              p_edit_prices: requested.edit_prices,
+              p_edit_honoraria: requested.edit_honoraria,
+              p_edit_percentages: requested.edit_percentages
+            });
+            if (saveError) throw saveError;
+            const { data: verified, error: verifyError } = await window.sb.rpc("gc_finance_get_permissions",{p_clinic_id:clinicId});
+            if (verifyError) throw verifyError;
+            const saved = verified?.find(x=>x.user_id===row.user_id);
+            if (!saved || fields.some(([k])=>!!saved[k]!==requested[k])) throw new Error("Não foi possível confirmar a configuração.");
+            Object.assign(baseline,requested);
+            msg.textContent = "Configuração guardada.";
+          } catch (e) { msg.textContent = "Não foi possível confirmar: " + (e.message || "Erro."); }
+          finally { Object.values(checks).forEach(input=>input.disabled=false); refresh(); }
+        });
+        card.append(save,msg);
+      } else {
+        const hint = document.createElement("small");
+        hint.textContent = row.is_manager ? "Permissões inerentes à gestão." : "Perfil não delegável nesta fase.";
+        card.append(hint);
+      }
+      body.append(card);
+    }
+  } catch(e) { if(panel.isConnected) status.textContent = "Erro ao carregar permissões: "+(e.message||"Erro."); }
+}

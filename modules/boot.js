@@ -18,7 +18,7 @@ import { fetchProcedureTypes, loadAppointmentsForRange } from "./db.js";
 import {
   renderAppShell,
   hydrateShellHeader
-}                                          from "./shell.js?v=20261110-clinico";
+}                                          from "./shell.js?v=20261205-f3";
 import {
   setHomeDashboardConsultasHoje,
   setHomeDashboardPedidosOnline,
@@ -37,17 +37,18 @@ import {
   setAgendaSubtitleForSelectedDay,
   refreshAgenda,
   renderClinicsSelect
-}                                          from "./agenda.js?v=20261024-iphone";
-import { openApptModal }                   from "./agenda.js?v=20261024-iphone";
+}                                          from "./agenda.js?v=20261205-f3";
+import { openApptModal }                   from "./agenda.js?v=20261205-f3";
 import { openNewPatientMainModal }         from "./novo-doente.js";
 import { openClinicalDiary }               from "./diario-clinico.js";
 import { wireQuickPatientSearch }                      from "./pesquisa.js";
-import { openCalendarOverlay, openWeekView }           from "./agenda.js?v=20261024-iphone";
+import { openCalendarOverlay, openWeekView }           from "./agenda.js?v=20261205-f3";
 import { wireLogout, ensureAAL2, __gcForceSessionLock, __gcIsAuthError, __gcSessionLockActive } from "./session.js";
 import { fmtDateISO, isoLocalDayRangeFromISODate } from "./helpers.js";
 import { renderDoentePanorama } from "./doente-admin.js";
 import { renderFinancas }                  from "./financas.js";
-import { renderGestao }                    from "./gestao.js";
+import { renderScopedFinancas }            from "./financas-profissional.js?v=20261205-f3";
+import { renderGestao }                    from "./gestao.js?v=20261205-f3";
 import { initGestaoAgenda }               from "./gestaoagenda.js";
 
 // Import dinâmico e versionado (não estático): evita que o browser/CDN sirva
@@ -187,12 +188,9 @@ export async function boot() {
   (async () => {
     try {
       const hoje = new Date().toISOString().slice(0, 10);
-      const { count } = await window.sb
-        .from("registos_financeiros")
-        .select("id", { count: "exact", head: true })
-        .in("appt_status", ["scheduled", "arrived"])
-        .lt("data", hoje);
-      const c = count ?? 0;
+      const { data, error } = await window.sb.rpc("gc_agenda_pending_finance_status",{p_clinic_ids:null,p_before:hoje,p_limit:0});
+      if(error)throw error;
+      const c = data?.count ?? 0;
       if (c > 0) {
         // Badge no ícone de Rendimentos
         const btnFin = document.querySelector('[data-nav="financas"]');
@@ -332,7 +330,8 @@ async function renderCurrentView() {
 
   /* Vista Financas */
   if (view === "financas") {
-    await renderFinancas();
+    if (["super_admin","admin"].includes(String(G.role||"").toLowerCase())) await renderFinancas();
+    else await renderScopedFinancas();
     return;
   }
 
