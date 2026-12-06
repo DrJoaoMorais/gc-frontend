@@ -73,6 +73,7 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
         <label>Honorários do dia (€)<input type="number" step=".01" min=".01" name="amount" required></label>
         <label class="rd-image-drop">Anexar ou arrastar imagens da agenda<input type="file" accept="image/png,image/jpeg,image/webp,image/heic,image/heif" multiple></label>
         <span data-file-count></span>
+        ${entity.nome==='Cintramédica' ? '<button type="button" class="gc-btn" data-read-agenda disabled>Ler imagens do Clicloud</button><small>Usa capturas completas de «Consultas Efetuadas».</small>' : ''}
         <button type="submit" class="gc-btn">Registar dia</button>
       </form>
       <section class="rd-external-card">
@@ -98,7 +99,7 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
         <div class="rd-external-scroll"><table><thead><tr><th>Serviço / convenção</th><th>Cobrado</th><th>Clínica</th><th>Honorários</th><th>Qtd.</th><th aria-label="Editar"></th></tr></thead><tbody></tbody></table></div>
         <div class="rd-services-total"><button type="button" class="gc-btn" data-calculate>Usar honorários calculados</button></div>
       </section>
-    </div><p role="status" data-status></p>`;
+    </div><p role="status" data-status></p><section data-agenda-review class="rd-agenda-review" hidden></section>`;
   const day = host.querySelector('[data-day-form]');
   const config = host.querySelector('[data-rate-form]');
   const search = host.querySelector('[data-search]');
@@ -145,6 +146,11 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
       if (!files.some(f=>f.name===file.name && f.size===file.size && f.lastModified===file.lastModified)) files.push(file);
     }
     host.querySelector('[data-file-count]').textContent = files.length ? `${files.length} imagem(ns)` : '';
+    const readButton = host.querySelector('[data-read-agenda]');
+    if (readButton) {
+      readButton.disabled = !files.length;
+      host.querySelector('[data-agenda-review]').hidden=true;
+    }
   };
   fileInput.onchange=()=>{ addFiles(fileInput.files); fileInput.value=''; };
   const drop = fileInput.closest('label');
@@ -261,6 +267,102 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
     } catch (error) {console.error(error);status('Não foi possível guardar o serviço.');}
     finally {button.disabled=false;}
   };
+  const readButton = host.querySelector('[data-read-agenda]');
+  const review = host.querySelector('[data-agenda-review]');
+  if (readButton) readButton.onclick=async()=>{
+    readButton.disabled=true;
+    review.hidden=true;
+    try {
+      const {agendaProposal,readClicloudAgenda} = await import('./rendimentos-agenda-ocr.js');
+      const date=day.elements.date.value.split('-').reverse().join('/');
+      const sourceFiles=[...files];
+      const result=await readClicloudAgenda(sourceFiles,date,(index,total)=>status(`A ler imagem ${index} de ${total}…`));
+      if (!host.isConnected) return;
+      if (files.length!==sourceFiles.length) {status('Foram acrescentadas imagens. Volta a ler a agenda.');return;}
+      if (!result.records.length) {status('Não foram lidas linhas para este dia. Confirma a data e usa capturas completas do Clicloud.');return;}
+      const dates=[...new Set(result.records.map(record=>record.date))];
+      if (dates.length!==1) {status('As imagens incluem várias datas. Escolhe a data das consultas e volta a ler.');return;}
+      const reviewedDate=dates[0].split('/').reverse().join('-');
+      if (!date) day.elements.date.value=reviewedDate;
+      const proposal=agendaProposal(result.records,rates);
+      const pending=proposal.review.filter(row=>!row.service);
+      const selections=new Map(proposal.review.filter(row=>row.service).map(row=>[row,row.service]));
+      const notes=[
+        result.expected!=null ? `Clicloud: ${result.expected} registos.` : '',
+        result.expected!=null && result.expected!==proposal.uniqueCount ? 'O total lido difere do Clicloud. Confere a lista original e completa as quantidades em falta.' : result.expected==null ? 'Confirma que as capturas cobrem toda a lista.' : '',
+        result.otherDates || result.unreadableImages ? 'Algumas imagens ou linhas ficaram de fora da leitura do dia.' : '',
+      ].filter(Boolean).join(' ');
+      review.innerHTML=`
+        <h4>Conferir leitura da agenda</h4>
+        <p>${proposal.uniqueCount} registos lidos · ${proposal.patientCount} utentes distintos · ${proposal.duplicateCount} repetições entre capturas removidas.</p>
+        <p>${notes}</p><p data-agenda-count></p><div data-agenda-totals></div>
+        ${pending.length ? `<details><summary>${pending.length} registo(s) para classificar</summary>
+          ${pending.map((row,index)=>`<div class="rd-agenda-pending">
+            <div><strong>${escape(row.time)} · ${escape(row.organism)}</strong><small>${escape(row.reason)}</small></div>
+            <input type="search" aria-label="Pesquisar serviço para ${escape(row.time)}" placeholder="Pesquisar serviço" data-review-search="${index}">
+            <div data-review-matches></div>
+          </div>`).join('')}</details>` : ''}
+        <button type="button" class="gc-btn" data-apply-agenda>Preencher quantidades conferidas</button>`;
+      const counts=()=>{
+        const totals=new Map();
+        for (const service of selections.values()) totals.set(service,(totals.get(service) || 0)+1);
+        return totals;
+      };
+      const drawTotals=()=>{
+        const total=[...selections].filter(([row,service])=>{
+          const rate=rates.find(rate=>rate[0]===service);
+          const isConsultation = /consulta/i.test(rate?.[4] ?? service);
+          return isConsultation || (row.service===service && !!row.convention && !row.repeated);
+        }).length;
+        const other=selections.size-total;
+        review.querySelector('[data-agenda-count]').textContent = `${total} consultas propostas · ${other} ${other===1?'outro ato classificado':'outros atos classificados'} · ${proposal.review.length-selections.size} por classificar.`;
+        review.querySelector('[data-agenda-totals]').textContent=[...counts()]
+          .sort(([a],[b])=>serviceOrder.compare(a,b)).map(([name,n])=>`${name}: ${n}`).join(' · ');
+      };
+      review.oninput=event=>{
+        const field=event.target.closest('[data-review-search]');
+        if (!field) return;
+        const row=pending[Number(field.dataset.reviewSearch)];
+        selections.delete(row);
+        const matches=field.closest('.rd-agenda-pending').querySelector('[data-review-matches]');
+        const term=searchKey(field.value.trim());
+        matches.innerHTML=term ? rates.map(([name],index)=>({name,index})).filter(({name})=>searchKey(name).includes(term)).slice(0,5)
+          .map(({name,index})=>`<button type="button" class="gc-btn" data-review-rate="${index}">${escape(name)}</button>`).join(''):'';
+        drawTotals();
+      };
+      review.onclick=event=>{
+        const choice=event.target.closest('[data-review-rate]');
+        if (choice) {
+          const field=choice.closest('.rd-agenda-pending').querySelector('[data-review-search]');
+          const name=rates[Number(choice.dataset.reviewRate)][0];
+          selections.set(pending[Number(field.dataset.reviewSearch)],name);
+          field.value=name;
+          choice.parentElement.replaceChildren();
+          drawTotals();
+        }
+        if (event.target.closest('[data-apply-agenda]')) {
+          if (day.elements.date.value!==reviewedDate) {status('A data mudou. Volta a ler as imagens para esse dia.');return;}
+          const proposed=counts();
+          if (!proposed.size || [...proposed.keys()].some(name=>!rates.some(rate=>rate[0]===name))) {status('Revê os serviços e volta a ler a agenda.');return;}
+          if ([...proposed.keys()].some(name=>Number(quantities.get(name) || 0)>0) &&
+              !window.confirm('Substituir as quantidades já introduzidas para os serviços desta proposta?')) return;
+          invalidateCalculatedAmount();
+          for (const [name,n] of proposed) quantities.set(name,String(n));
+          search.value='';
+          drawRates();
+          host.querySelector('[data-calculate]').click();
+          if (selections.size<proposal.review.length) status('Quantidades reconhecidas preenchidas. Confere os registos restantes antes de guardar o dia.');
+        }
+      };
+      drawTotals();
+      review.hidden=false;
+      review.scrollIntoView({block:'nearest'});
+      status('Revê a proposta antes de a aplicar.');
+    } catch (error) {
+      console.error('Falha na leitura local da agenda.',error);
+      status('Não foi possível ler estas imagens. Podes continuar a introduzir as quantidades manualmente.');
+    } finally {readButton.disabled=!files.length;}
+  };
   day.onsubmit=async event=>{
     event.preventDefault();
     const date=day.elements.date.value;
@@ -286,6 +388,7 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
         descricao:'Consultas e atos clínicos',valor_calculado:total,valor_manual:total,
         subsistemas:snapshot.length?snapshot:null,imagens_agenda:uploaded});
       saved=true;
+      review.hidden=true;
       status('Dia registado.');
       await onSaved(date);
     } catch (error) {

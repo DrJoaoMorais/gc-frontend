@@ -100,3 +100,12 @@
   .rd-rate-editor-row .rd-rate-fields{grid-template-columns:repeat(3,minmax(78px,96px))}
   .rd-rate-editor-row .rd-rate-fields [data-rate-name]{grid-column:1/-1}
 }
+
+.rd-agenda-review{background:#f4f8f6;border:1px solid #cfdfd7;border-radius:12px;padding:14px}
+.rd-agenda-review h4,.rd-agenda-review p{margin:0 0 8px}
+.rd-agenda-review [data-agenda-totals]{margin-bottom:8px}
+.rd-agenda-pending{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:8px;align-items:center;margin:8px 0}
+.rd-agenda-pending small{display:block;color:#526477}
+.rd-agenda-pending input{min-width:0;padding:7px;border:1px solid #b8c8db;border-radius:8px}
+.rd-agenda-pending [data-review-matches]{grid-column:2}
+.rd-agenda-pending button{margin:0 5px 5px 0}
