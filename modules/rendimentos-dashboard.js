@@ -1,8 +1,50 @@
 import { ACCOUNTANT } from './agenda-fecho-model.js';
 import { emailURL } from './agenda-contactos.js';
 
+function renderAnoClinica({row,ano,eur,escape,honorario,valorAtividade}) {
+  const meses = Array.from({length:12},()=>({avencas:0,consultas:0,atividade:0,dias:new Map(),registos:[]}));
+  const mesDaData = data => data?.startsWith(`${ano}-`) ? meses[Number(data.slice(5,7))-1] : undefined;
+  for (const registo of row.regs) {
+    const mes = mesDaData(registo.data);
+    if (!mes) continue;
+    const valor = honorario(registo);
+    if (registo.tipo_acto==='Avença mensal') {
+      mes.avencas += valor;
+    } else {
+      mes.consultas += valor;
+      mes.dias.set(registo.data,(mes.dias.get(registo.data)||0)+valor);
+    }
+  }
+  for (const item of row.atividade || []) {
+    const mes = mesDaData(item.data_inicio);
+    if (!mes) continue;
+    mes.atividade += valorAtividade(item);
+    mes.registos.push(item);
+  }
+  const nomeMes = new Intl.DateTimeFormat('pt-PT',{month:'long',timeZone:'UTC'});
+  const dataFmt = value => value.split('-').reverse().join('/');
+  let totalAno = 0;
+  const html = meses.map((mes,i)=>{
+    const total = mes.avencas+mes.consultas+mes.atividade;
+    totalAno += total;
+    return `<section class="rd-year-month"><header>
+      <h3>${escape(nomeMes.format(new Date(Date.UTC(ano,i,1))))}</h3>
+      <div class="rd-year-month-values"><span>Avença <strong>${eur(mes.avencas)}</strong></span>
+        <span>Consultas e atos <strong>${eur(mes.consultas)}</strong></span>
+        ${mes.registos.length?`<span>Outra atividade <strong>${eur(mes.atividade)}</strong></span>`:''}
+        <span>Total do mês <strong>${eur(total)}</strong></span></div>
+        ${mes.dias.size || mes.registos.length || mes.avencas ? `<button type="button" class="rd-recibo-mensal" data-entidade="${escape(row.entidade.id)}" data-mes="${ano}-${String(i+1).padStart(2,'0')}">PDF mensal</button>` : ''}
+      </header>
+      ${mes.dias.size ? `<ul>${[...mes.dias].sort(([a],[b])=>a.localeCompare(b)).map(([dia,valor])=>`<li>
+        <button type="button" class="rd-clinic-link" data-rd-entidade="${escape(row.entidade.id)}" data-rd-dia="${escape(dia)}">${dataFmt(dia)} →</button><span>${eur(valor)}</span></li>`).join('')}</ul>`:''}
+      ${mes.registos.length ? `<ul>${mes.registos.map(item=>`<li><span>${dataFmt(item.data_inicio)} · ${escape(item.descricao || 'Atividade registada')}</span><span>${eur(valorAtividade(item))}</span></li>`).join('')}</ul>`:''}
+    </section>`;
+  }).join('');
+  return `<section class="rd-panel"><div class="rd-panel-head"><h2>Atividade por mês · ${ano}</h2><strong>Total anual · ${eur(totalAno)}</strong></div>${html}</section>`;
+}
+
 /* Interface clínica -> dias -> doentes. Só usa os dados já carregados. */
-export function renderRendimentosDashboard({ clinicas, entidades, registos, tarefas, presencas = [], entidadesAtividade = [], reconciliacao = false, periodoHTML, periodoLabel, eur, escape, contaParaTotal, selecao = {}, mes, ano, faturacaoWeb = false }) {
+export function renderRendimentosDashboard({ clinicas, entidades, registos, tarefas, presencas = [], entidadesAtividade = [], reconciliacao = false, periodoHTML, periodoLabel, eur, escape, contaParaTotal, selecao = {}, mes, ano, anoAnalise = null, faturacaoWeb = false }) {
   const rows = clinicas.map(c => ({ entidade: c.entidade, regs: c.regs, hon: c.hon }));
   const abrangidas = new Set(rows.flatMap(c => c.regs.map(r => r.id)));
   entidades.forEach(e => {
@@ -123,7 +165,7 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
     const dia=selecao.dia;
     const pendencias = selecao.pendencias;
     if (pendencias && !dia) title += ' · Pendências em aberto';
-    back=`<button data-rd-entidade="${dia?escape(c.entidade.id):''}" ${dia && pendencias?'data-rd-pendencias':''}>← ${dia?(pendencias?'Pendências em aberto':'Dias de consulta'):'Todas as clínicas'}</button>`;
+    back=`<button data-rd-entidade="${dia?escape(c.entidade.id):''}" ${dia && pendencias?'data-rd-pendencias':''}>← ${dia?(pendencias?'Pendências em aberto':anoAnalise?'Atividade por mês':'Dias de consulta'):'Todas as clínicas'}</button>`;
     const acts=c.regs.filter(r=>r.tipo_acto!=='Avença mensal');
     const dates = [...c.regs.map(r=>r.data), ...(c.atividade || []).map(r=>r.data_inicio)];
     const months = [...new Set([`${ano}-${String(mes).padStart(2,'0')}`, ...dates.filter(Boolean).map(date=>date.slice(0,7))])].sort().reverse();
@@ -151,6 +193,8 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
         ? `<button type="button" class="rd-primary" data-rd-faturacao="${escape(dia)}" aria-expanded="false">Faturação deste dia</button>${ts.length ? `<details><summary>Controlo anterior</summary>${ts.map(acoesLegadas).join('')}</details>` : ''}`
         : '';
       body=`<div class="rd-metrics">${metric(web ? 'Honorários registados' : 'Honorários do dia' ,regs.reduce((s,r)=>s+honorario(r),0),`${regs.length} registo(s)`)}</div><section class="rd-panel"><div class="rd-panel-head"><h2>Doentes deste dia</h2><div class="rd-actions">${actions}</div></div>${regs.length?tabelaDoentes(regs, web):'<div class="rd-empty">Sem consultas neste dia.</div>'}${web ? '<div class="rd-detail" data-rd-faturacao-host hidden></div>' : ''}</section>${web?'':painelFaturacao(ts)}${documentoMensal}`;
+    } else if (anoAnalise && !pendencias) {
+      body = renderAnoClinica({row:c,ano:anoAnalise,eur,escape,honorario,valorAtividade});
     } else if (pendencias) {
       const tasks = tarefasPendentes(c);
       body = ((tasks.length ? painelFaturacao(tasks,web ? c.entidade : null) : '') + atividadeHTML
@@ -201,6 +245,12 @@ export function buildReciboMensalHTML({ entidade, registos, mes, eur, escape, co
 }
 
 function dashboardStyles(){ return `<style>
+.rd-year-month{padding:14px 18px;border-top:1px solid #dce4ed}
+.rd-year-month header,.rd-year-month-values,.rd-year-month li{display:flex;justify-content:space-between;align-items:center;gap:8px 18px;flex-wrap:wrap}
+.rd-year-month h3{margin:0;text-transform:capitalize}
+.rd-year-month-values span{display:grid;gap:3px}
+.rd-year-month ul{list-style:none;padding:0;margin:6px 0 0}
+.rd-year-month li{padding:7px 0;border-top:1px solid #eef2f6}
 .rd-dashboard button.rd-pending-link{border:0;cursor:pointer;text-decoration:underline}
 .rd-dashboard .rd-task-people{margin:5px 0;padding-left:18px}
 

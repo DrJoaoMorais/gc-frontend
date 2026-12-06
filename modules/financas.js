@@ -1497,6 +1497,7 @@ function buildDashboardRendimentosHTML(ctx) {
       <button data-modo="semana" class="finPreset" style="border:none;font-size:12px;padding:5px 11px;border-radius:6px;cursor:pointer;font-family:inherit;${modoAtivo === "semana" ? "background:#0f2d52;color:#fff;" : "background:none;color:#64748b;"}">Semana</button>
       <button data-modo="mes" class="finPreset" style="border:none;font-size:12px;padding:5px 11px;border-radius:6px;cursor:pointer;font-family:inherit;${modoAtivo === "mes" ? "background:#0f2d52;color:#fff;" : "background:none;color:#64748b;"}">Mês</button>
       <button data-modo="intervalo" class="finPreset" style="border:none;font-size:12px;padding:5px 11px;border-radius:6px;cursor:pointer;font-family:inherit;${modoAtivo === "intervalo" ? "background:#0f2d52;color:#fff;" : "background:none;color:#64748b;"}">Intervalo</button>
+      ${!ctx.conferencia && !ctx.reconciliacao ? `<button data-modo="ano" class="finPreset" style="border:none;font-size:12px;padding:5px 11px;border-radius:6px;cursor:pointer;font-family:inherit;${modoAtivo === "ano" ? "background:#0f2d52;color:#fff;" : "background:none;color:#64748b;"}">Ano</button>` : ""}
     </div>
     ${modoAtivo === "intervalo" ? `<div style="display:flex;align-items:center;gap:4px;background:#fff;border:0.5px solid #e2e8f0;border-radius:8px;padding:4px 10px;">
       <span style="font-size:11px;color:#94a3b8;white-space:nowrap;">De</span>
@@ -1536,7 +1537,7 @@ function buildDashboardRendimentosHTML(ctx) {
   return renderRendimentosDashboard({
     clinicas: porClinica, entidades, registos: registosFiltrados,
     tarefas: tarefasFaturacao, presencas, entidadesAtividade: ctx.externalBilling, reconciliacao: ctx.reconciliacao, periodoHTML: periodBarHTML, periodoLabel: navLabel,
-    eur: pgEur, escape: escapeHtml, contaParaTotal, selecao: selecaoDashboard, mes, ano, faturacaoWeb: canViewAgendaFinance(G.role),
+    eur: pgEur, escape: escapeHtml, contaParaTotal, selecao: selecaoDashboard, mes, ano, anoAnalise: modoAtivo==="ano" ? Number(periodoIni.slice(0,4)) : null, faturacaoWeb: canViewAgendaFinance(G.role),
   });
 }
 
@@ -1871,7 +1872,7 @@ export async function renderFinancas() {
         : { mes, ano };
       [entidades, registos, presencas, controloFaturacao] = await Promise.all([
         loadEntidades(),
-        loadRegistos(loadParams),
+        loadRegistos({...loadParams,allPages: Boolean(periodoIni && periodoFim && periodoIni.slice(5)==="01-01" && periodoFim.slice(5)==="12-31")}),
         loadPresencas(loadParams),
         loadControloFaturacao(loadParams)
       ]);
