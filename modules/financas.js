@@ -475,6 +475,7 @@ function cartoesContabHTML(entidades, regs, presencas) {
   const slug = s => "dc_" + String(s).replace(/\W+/g, "");
   const cartaoSemana = (c) => {
     const id = slug(c.nome);
+    const alfra = /alfra/i.test(c.nome);
     const linhas = c.semanas.map(w => {
       const tipos = Object.entries(w.porTipo || {}).map(([k, v]) => `${v.n}× ${k}`).join(" · ");
       return `<div style="display:flex;justify-content:space-between;align-items:center;padding:7px 0;border-top:0.5px solid #eef2f7;">
@@ -483,7 +484,7 @@ function cartoesContabHTML(entidades, regs, presencas) {
       </div>`;
     }).join("");
     const av = c.avenca > 0 ? `<div style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px;margin-top:7px;background:#fef9ec;border-radius:8px;">
-        <span style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#854F0B;"><i class="ti ti-lock" style="font-size:14px;"></i> Direção / avença · só no PDF mês</span>
+        <span style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:#854F0B;"><i class="ti ti-lock" style="font-size:14px;"></i> ${alfra?'Direção Clínica':'Direção / avença · só no PDF mês'}</span>
         <span style="font-size:13px;font-weight:700;color:#854F0B;">${eur(c.avenca)}</span></div>` : "";
     return `<div style="border:0.5px solid #e2e8f0;border-radius:12px;overflow:hidden;background:#fff;">
       <div onclick="gcContabTog('${id}',this)" style="cursor:pointer;display:flex;align-items:center;gap:7px;padding:10px 12px 0;">
@@ -492,7 +493,8 @@ function cartoesContabHTML(entidades, regs, presencas) {
       </div>
       <div style="display:flex;align-items:center;justify-content:space-between;padding:4px 12px 10px;">
         <span style="font-size:15px;font-weight:800;color:#1a56db;">${eur(c.totalMes)}</span>
-        <button class="gc-btn-sm" onclick="event.stopPropagation();gcContabPdf('mes','${c.clinic_id}')">PDF mês</button>
+        <button class="gc-btn-sm" onclick="event.stopPropagation();gcContabPdf('mes','${c.clinic_id}')">${alfra?'PDF consultas e atos':'PDF mês'}</button>
+        ${alfra && c.avenca>0?`<button class="gc-btn-sm" onclick="event.stopPropagation();gcContabPdf('direcao','${c.clinic_id}')">PDF Direção Clínica</button>`:''}
       </div>
       <div id="${id}" style="display:none;padding:0 12px 11px;">${linhas}${av}</div>
     </div>`;
@@ -598,8 +600,16 @@ window.gcContabPdf = function (mode, key, wk) {
   const ents = entidades.filter(x => x.clinic_id === key);
   const ids = new Set(ents.map(x => x.id));
   const nome = (G.clinicsById && G.clinicsById[key]?.name) || (ents[0]?.nome.split("—")[0].trim()) || "Clínica";
-  const avenca = registos.filter(r => ids.has(r.entidade_id) && r.tipo_acto === "Avença mensal" && contaParaTotal(r.appt_status, r.financial_status)).reduce((s, r) => s + Number(r.valor || 0), 0);
-  let regsSel = registos.filter(r => ids.has(r.entidade_id));
+  const alfra = /alfra/i.test(nome);
+  const direcaoIds = new Set(ents.filter(ent=>ent.tipo==="avenca" && /dire[cç][cç]?[aã]o cl[ií]nica/i.test(ent.nome)).map(ent=>ent.id));
+  const avencas = registos.filter(r => ids.has(r.entidade_id) && r.tipo_acto === "Avença mensal" && contaParaTotal(r.appt_status, r.financial_status));
+  if (mode === "direcao") {
+    const linhas = avencas.filter(r=>direcaoIds.has(r.entidade_id));
+    return openPdfAgregado({titulo:`${nome} · Direção Clínica`,subtitulo:periodoLabel,
+      porTipo:linhas.length ? {"Avença mensal":{n:linhas.length,valor:linhas.reduce((total,row)=>total+Number(row.valor||0),0)}} : {}});
+  }
+  const avenca = alfra ? 0 : avencas.reduce((sum,row)=>sum+Number(row.valor||0),0);
+  let regsSel = registos.filter(r=>ids.has(r.entidade_id) && (!alfra || (r.tipo_acto!=="Avença mensal" && !direcaoIds.has(r.entidade_id))));
   if (mode === "doente" || mode === "doente-dia") {
     let rs = regsSel, lbl = periodoLabel;
     if (mode === "doente-dia") { rs = rs.filter(r => r.data === wk); lbl = "Dia " + (rs[0] ? new Date(rs[0].data + "T00:00:00").toLocaleDateString("pt-PT") : wk); }
@@ -2708,9 +2718,8 @@ ${pendVencidos.length > 0 ? `
         w.document.body.textContent = "A preparar o resumo mensal...";
         try {
           const todos = await loadRegistos({ mes: mesDoc, ano: anoDoc });
-          const ids = new Set([ent.id, ...entidades.filter(e => e.tipo === "avenca" && ent.clinic_id && e.clinic_id === ent.clinic_id).map(e => e.id)]);
           const html = buildReciboMensalHTML({
-            entidade: ent, registos: todos.filter(r => ids.has(r.entidade_id)),
+            entidade: ent, registos: todos.filter(r => r.entidade_id === ent.id),
             mes: mesLabel(anoDoc, mesDoc), eur: pgEur, escape: escapeHtml, contaParaTotal,
           });
           w.document.open(); w.document.write(html); w.document.close();
