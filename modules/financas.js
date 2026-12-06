@@ -1516,7 +1516,7 @@ function buildDashboardRendimentosHTML(ctx) {
   }
   return renderRendimentosDashboard({
     clinicas: porClinica, entidades, registos: registosFiltrados,
-    tarefas: tarefasFaturacao, presencas, reconciliacao: ctx.reconciliacao, periodoHTML: periodBarHTML, periodoLabel: navLabel,
+    tarefas: tarefasFaturacao, presencas, entidadesAtividade: ctx.externalBilling, reconciliacao: ctx.reconciliacao, periodoHTML: periodBarHTML, periodoLabel: navLabel,
     eur: pgEur, escape: escapeHtml, contaParaTotal, selecao: selecaoDashboard, mes, ano, faturacaoWeb: canViewAgendaFinance(G.role),
   });
 }

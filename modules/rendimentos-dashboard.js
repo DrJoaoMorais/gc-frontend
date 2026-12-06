@@ -2,7 +2,7 @@ import { ACCOUNTANT } from './agenda-fecho-model.js';
 import { emailURL } from './agenda-contactos.js';
 
 /* Interface clínica -> dias -> doentes. Só usa os dados já carregados. */
-export function renderRendimentosDashboard({ clinicas, entidades, registos, tarefas, presencas = [], reconciliacao = false, periodoHTML, periodoLabel, eur, escape, contaParaTotal, selecao = {}, mes, ano, faturacaoWeb = false }) {
+export function renderRendimentosDashboard({ clinicas, entidades, registos, tarefas, presencas = [], entidadesAtividade = [], reconciliacao = false, periodoHTML, periodoLabel, eur, escape, contaParaTotal, selecao = {}, mes, ano, faturacaoWeb = false }) {
   const rows = clinicas.map(c => ({ entidade: c.entidade, regs: c.regs, hon: c.hon }));
   const abrangidas = new Set(rows.flatMap(c => c.regs.map(r => r.id)));
   entidades.forEach(e => {
@@ -12,10 +12,37 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
     rows.push({ entidade: e, regs, hon: regs.filter(r => contaParaTotal(r.appt_status, r.financial_status)).reduce((s,r) => s + Number(r.valor || 0), 0) });
     regs.forEach(r => abrangidas.add(r.id));
   });
+  const valorAtividade = item => item.financial_status === 'honorarios_dispensados' ? 0 : Number(item.valor_calculado || 0);
+  for (const entidade of entidadesAtividade) {
+    const atividade = presencas.filter(item=>item.entidade_id===entidade.id);
+    if (!atividade.length) continue;
+    let row = rows.find(item=>item.entidade.id===entidade.id);
+    if (!row) {
+      row = {entidade, regs:[], hon:0};
+      rows.push(row);
+    }
+    row.atividade = atividade;
+    row.honAtividade = atividade.reduce((total,item)=>total+valorAtividade(item),0);
+  }
+  const modelo = row => {
+    const principal = row.entidade.tipo==='avenca' ? 'Avença mensal' : 'Consultas e atos';
+    if (!row.atividade) return principal;
+    const atividade = row.entidade.nome==='FPF' ? 'Diárias de atividade' : row.entidade.tipo==='modulo' ? 'Módulos' : 'Dias de consulta';
+    return row.regs.length ? principal+' · '+atividade : atividade;
+  };
   const estados = { por_enviar: 'Por enviar', enviado_contabilista: 'Enviado à contabilista', recibo_emitido: 'Recibo emitido', pago: 'Recebido' };
   const tsDaLinha = c => {
     const ids = new Set([c.entidade.id, ...c.regs.map(r => r.entidade_id)]);
     return tarefas.filter(t => ids.has(t.entidade.id));
+  };
+  const estadoRecebimento = row => {
+    const tarefas = tsDaLinha(row);
+    const movimentos = (row.atividade || []).filter(item=>valorAtividade(item)>0);
+    const pendencias = tarefas.filter(item=>item.estado!=='pago').length
+      + movimentos.filter(item=>item.financial_status!=='pago').length;
+    if (pendencias) return {text:pendencias===1 ? '1 pendência' : `${pendencias} pendências`, pago:false};
+    if (tarefas.length || movimentos.length) return {text:'Recebido', pago:true};
+    return {text:row.atividade && !row.regs.length ? '—' : 'Sem confirmação', pago:false};
   };
   const recebido = c => tsDaLinha(c).filter(t => t.estado === 'pago').reduce((s,t) => s + t.valor, 0);
   const honorario = r => contaParaTotal(r.appt_status,r.financial_status) ? Number(r.valor || 0) : 0;
@@ -69,7 +96,7 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
         <div><dt>Avenças</dt><dd>${eur(fixas)}</dd></div>
         <div><dt>Estágios, diárias e módulos</dt><dd>${eur(presencasTotal)}</dd><small>Registados à parte</small></div>
       </dl>
-    </section><div class="rd-metrics rd-payment-metrics">${metric('Recebido confirmado',pago,'Controlo de faturação')}${metric('Sem confirmação de recebimento',total-pago,'Atos e avenças')}</div><section class="rd-panel"><div class="rd-panel-head"><h2>Clínicas e entidades</h2><small>Clínica → dias → doentes</small></div><div class="rd-table-wrap"><table><thead><tr><th>Clínica / entidade</th><th>Modelo</th><th class="rd-num">Honorários</th><th>Recebimento</th></tr></thead><tbody>${rows.length?rows.map(row=>{const ts=tsDaLinha(row),pending=ts.filter(t=>t.estado!=='pago');return `<tr><td><button class="rd-clinic-link" data-rd-entidade="${escape(row.entidade.id)}">${escape(row.entidade.nome)} →</button></td><td>${row.entidade.tipo==='avenca'?'Avença mensal':'Consultas e atos'}</td><td class="rd-num">${eur(row.hon)}</td><td><span class="rd-badge ${ts.length&&!pending.length?'pago':''}">${pending.length?pending.length+' pendência(s)':ts.length?'Recebido':'Sem confirmação'}</span></td></tr>`;}).join(''):'<tr><td colspan="4">Sem entidades neste período.</td></tr>'}</tbody></table></div></section>`;
+    </section><div class="rd-metrics rd-payment-metrics">${metric('Recebido confirmado',pago,'Controlo de faturação')}${metric('Sem confirmação de recebimento',total-pago,'Atos e avenças')}</div><section class="rd-panel"><div class="rd-panel-head"><h2>Clínicas e entidades</h2></div><div class="rd-table-wrap"><table><thead><tr><th>Clínica / entidade</th><th>Modelo</th><th class="rd-num">Honorários</th><th>Recebimento</th></tr></thead><tbody>${rows.length?rows.map(row=>{const estado=estadoRecebimento(row);return `<tr><td><button class="rd-clinic-link" data-rd-entidade="${escape(row.entidade.id)}">${escape(row.entidade.nome)} →</button></td><td>${modelo(row)}</td><td class="rd-num">${eur(row.hon+(row.honAtividade||0))}</td><td><span class="rd-badge ${estado.pago?'pago':''}">${estado.text}</span></td></tr>`;}).join(''):'<tr><td colspan="4">Sem entidades neste período.</td></tr>'}</tbody></table></div></section>`;
   } else {
     title=c.entidade.nome;
     const dia=selecao.dia;
@@ -78,6 +105,10 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
     const months=[...new Set([`${ano}-${String(mes).padStart(2,'0')}`, ...c.regs.map(r=>String(r.data||'').slice(0,7)).filter(Boolean)])].sort().reverse();
     const alfra=/alfra/i.test(c.entidade.nome);
     const documentoMensal=alfra?`<section class="rd-panel"><div class="rd-panel-head"><div><h2>Recibo mensal · AlfraClinic</h2><small>Nomes dos doentes, atos realizados e dispensas de honorários</small></div><div class="rd-actions">${months.map(m=>`<button class="rd-recibo-mensal rd-primary" data-entidade="${escape(c.entidade.id)}" data-mes="${escape(m)}">Resumo para recibo · ${escape(m)}</button>`).join('')}</div></div></section>`:'';
+    const atividadeHTML = c.atividade ? `<section class="rd-panel"><div class="rd-panel-head"><h2>Atividade registada</h2></div>
+      <div class="rd-table-wrap"><table><thead><tr><th>Data</th><th>Descrição</th><th class="rd-num">Honorários</th></tr></thead>
+      <tbody>${c.atividade.map(item=>`<tr><td>${dataFmt(item.data_inicio)}${item.data_fim && item.data_fim!==item.data_inicio ? ' – '+dataFmt(item.data_fim) : ''}</td>
+        <td>${escape(item.descricao || '—')}</td><td class="rd-num">${eur(valorAtividade(item))}</td></tr>`).join('')}</tbody></table></div></section>` : '';
     if (dia) {
       title += ' · ' + dataFmt(dia);
       const regs=acts.filter(r=>r.data===dia),ts=tsDaLinha(c).filter(t=>t.data===dia&&t.granularidade!=='mensal');
@@ -89,7 +120,7 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
     } else {
       const days=[...new Set(acts.map(r=>r.data).filter(Boolean))].sort().reverse();
       const avencas=c.regs.filter(r=>r.tipo_acto==='Avença mensal');
-      body=`<div class="rd-metrics">${metric('Honorários do período',c.hon,'Inclui componentes fixas registadas')}${metric('Recebido confirmado',recebido(c),'Controlo de faturação')}</div>${documentoMensal}${days.length?`<section class="rd-panel"><div class="rd-panel-head"><h2>Dias de consulta</h2><small>Escolhe um dia para abrir a listagem dos doentes</small></div><div class="rd-table-wrap"><table><thead><tr><th>Dia</th><th>Realizadas</th><th>Faltas</th><th>Dispensas</th><th class="rd-num">Honorários</th></tr></thead><tbody>${days.map(d=>{const regs=acts.filter(r=>r.data===d);return `<tr><td><button class="rd-clinic-link" data-rd-entidade="${escape(c.entidade.id)}" data-rd-dia="${escape(d)}">${dataFmt(d)} →</button></td><td>${regs.filter(r=>contaParaTotal(r.appt_status,r.financial_status)).length}</td><td>${regs.filter(r=>estado(r)==='Falta').length}</td><td>${regs.filter(r=>estado(r)==='Dispensa de honorários').length}</td><td class="rd-num">${eur(regs.reduce((s,r)=>s+honorario(r),0))}</td></tr>`;}).join('')}</tbody></table></div></section>`:c.entidade.tipo!=='avenca'?'<section class="rd-panel"><div class="rd-empty">Sem consultas neste período.</div></section>':''}${avencas.length||c.entidade.tipo==='avenca'?`<section class="rd-panel"><div class="rd-panel-head"><h2>Avenças e componentes fixas</h2></div>${avencas.length?avencas.map(r=>`<div class="rd-task"><div><strong>${escape(String(r.data).slice(0,7))}</strong> · ${eur(honorario(r))}</div>${tsDaLinha(c).filter(t=>t.granularidade==='mensal'&&t.linhas.some(l=>l.id===r.id)).map(acoes).join('')}</div>`).join(''):'<div class="rd-empty">Sem registo de avença neste período.</div>'}</section>`:''}`;
+      body=`<div class="rd-metrics">${metric('Honorários do período',c.hon+(c.honAtividade||0),'Valores registados')}${metric('Recebido confirmado',recebido(c),'Controlo de faturação')}</div>${atividadeHTML}${documentoMensal}${days.length?`<section class="rd-panel"><div class="rd-panel-head"><h2>Dias de consulta</h2><small>Escolhe um dia para abrir a listagem dos doentes</small></div><div class="rd-table-wrap"><table><thead><tr><th>Dia</th><th>Realizadas</th><th>Faltas</th><th>Dispensas</th><th class="rd-num">Honorários</th></tr></thead><tbody>${days.map(d=>{const regs=acts.filter(r=>r.data===d);return `<tr><td><button class="rd-clinic-link" data-rd-entidade="${escape(c.entidade.id)}" data-rd-dia="${escape(d)}">${dataFmt(d)} →</button></td><td>${regs.filter(r=>contaParaTotal(r.appt_status,r.financial_status)).length}</td><td>${regs.filter(r=>estado(r)==='Falta').length}</td><td>${regs.filter(r=>estado(r)==='Dispensa de honorários').length}</td><td class="rd-num">${eur(regs.reduce((s,r)=>s+honorario(r),0))}</td></tr>`;}).join('')}</tbody></table></div></section>`:c.entidade.tipo!=='avenca'&&!c.atividade?'<section class="rd-panel"><div class="rd-empty">Sem consultas neste período.</div></section>':''}${avencas.length||c.entidade.tipo==='avenca'?`<section class="rd-panel"><div class="rd-panel-head"><h2>Avenças e componentes fixas</h2></div>${avencas.length?avencas.map(r=>`<div class="rd-task"><div><strong>${escape(String(r.data).slice(0,7))}</strong> · ${eur(honorario(r))}</div>${tsDaLinha(c).filter(t=>t.granularidade==='mensal'&&t.linhas.some(l=>l.id===r.id)).map(acoes).join('')}</div>`).join(''):'<div class="rd-empty">Sem registo de avença neste período.</div>'}</section>`:''}`;
     }
   }
   return dashboardStyles()+`<div class="rd-dashboard"><div class="rd-actions">${back}</div><div class="rd-header"><div><h1>${escape(title)}</h1><div class="rd-muted">${escape(periodoLabel)}</div></div><div class="rd-period">${periodoHTML}</div></div>${body}<p class="rd-footer">Valores dos registos carregados do GC. O PDF não confirma envio nem pagamento.</p></div>`;
