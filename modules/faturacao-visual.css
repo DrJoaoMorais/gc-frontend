@@ -75,7 +75,11 @@
 .rd-new-external input[name=name]{border:1px solid #b8c8db;border-radius:7px;padding:7px;min-width:0}
 
 .rd-external-toolbar .rd-external-choice[aria-pressed=true]{background:#123858;border-color:#123858;color:white;box-shadow:inset 0 -3px #8bb9d8}
-.rd-external-toolbar .rd-external-activity{background:#f3f0e9;border-color:#ddd5c5;color:#51452f}
+.rd-external-activity-form[data-day-form]{max-width:520px;margin:12px 0;background:#f4f8f6;border-color:#cfdfd7}
+.rd-external-activity-form[data-day-form] h4{color:#254f41}
+.rd-external-activity-form[data-day-form]>button{background:#285b49;border-color:#285b49;color:#fff}
+.rd-external-activity-dates{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:10px}
+.rd-external-activity-form [role=status]:empty{display:none}
 .rd-external-toolbar .rd-add-external{background:#edf5f1;border-color:#c5dcd0;color:#245747}
 .rd-external-grid [data-day-form]{background:#f4f8f6;border-color:#cfdfd7}
 .rd-external-grid [data-day-form] h4{color:#254f41}

@@ -1537,7 +1537,7 @@ function renderExternalBillingDetail(entity,rows,period) {
   const id = escapeHtml(entity.id);
   return `<article class="gc-nc gc-billing-external" id="gc-billing-external-detail" tabindex="-1">
     <div class="gc-nc-head"><div><h3>${escapeHtml(entity.nome)}</h3><p>${escapeHtml(period)}</p></div>
-      <button type="button" class="gc-btn ${isActivity?"btnFinNovaPresenca":""}" ${isActivity?`data-entid="${id}"`:`data-conf-registar="${id}"`}>${isActivity?"Registar atividade":"Abrir registo da clínica"}</button></div>
+      <button type="button" class="gc-btn" data-conf-registar="${id}">${isActivity?"Registar atividade":"Abrir registo da clínica"}</button></div>
     ${rows.length ? rows.map(row=>{
       const pid=escapeHtml(row.id);
       const state=row.financial_status || "normal";
@@ -1559,6 +1559,61 @@ function renderExternalBillingDetail(entity,rows,period) {
   </article>`;
 }
 
+function renderExternalActivityForm(entity) {
+  const today = new Date().toLocaleDateString("sv-SE", {timeZone:"Europe/Lisbon"});
+  const isFpf = entity.nome === "FPF";
+  return `<form class="rd-external-card rd-external-activity-form" data-day-form data-external-activity-form>
+    <h4>Registar atividade</h4>
+    <div class="rd-external-activity-dates">
+      <label>Data de início <input type="date" name="start" value="${today}" required></label>
+      <label>Data de fim <input type="date" name="end" min="${today}"></label>
+    </div>
+    <label>Descrição <input name="description" placeholder="${isFpf ? "Jogo, estágio ou treino" : "Descrição da atividade"}"></label>
+    <label>Valor por dia (€) <input type="number" name="rate" min="0" step="0.01" value="${isFpf ? 200 : 0}" required></label>
+    <label>Notas <input name="notes"></label>
+    <p><output name="total"></output></p>
+    <button class="gc-btn" type="submit">Guardar atividade</button>
+    <p role="status" data-activity-status></p>
+  </form>`;
+}
+
+function bindExternalActivityForm(form, entity, eur, onSaved) {
+  const {start, end, rate, description, notes, total} = form.elements;
+  const submit = form.querySelector("[type=submit]");
+  const status = form.querySelector("[data-activity-status]");
+  const days = () => (Date.parse(end.value || start.value) - Date.parse(start.value)) / 86400000 + 1;
+  const amount = () => Math.round(days() * rate.valueAsNumber * 100) / 100;
+  const update = () => {
+    end.min = start.value;
+    const count = days();
+    total.value = count >= 1 && rate.validity.valid ? `${count} ${count === 1 ? "dia" : "dias"} · ${eur(amount())}` : "—";
+  };
+  form.addEventListener("input", update);
+  update();
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled || !form.reportValidity()) return;
+    const date = start.value;
+    const finish = end.value || date;
+    submit.disabled = true;
+    status.textContent = "";
+    try {
+      await insertPresenca({
+        entidade_id:entity.id, data_inicio:date, data_fim:finish,
+        tipo:date === finish ? "dia" : "intervalo",
+        descricao:description.value.trim() || null, valor_dia:rate.valueAsNumber,
+        valor_calculado:amount(), notas:notes.value.trim() || null,
+      });
+    } catch (error) {
+      console.error(error);
+      status.textContent = "Não foi possível guardar a atividade.";
+      submit.disabled = false;
+      return;
+    }
+    await onSaved(date);
+  };
+}
+
 function renderClinicasExternas(entities,selected,presencas,periodoLabel,eur,atividadeManual,canCreate) {
   const active = selected?.id;
   const items = presencas.filter(p=>p.entidade_id===active);
@@ -1567,7 +1622,7 @@ function renderClinicasExternas(entities,selected,presencas,periodoLabel,eur,ati
   const activityButton = entity=>{
     const label = entity.nome==="FPF" ? "Estágio FPF" : entity.nome==="Universidade Católica"
       ? "Módulo · Universidade Católica" : entity.nome;
-    return `<button type="button" class="gc-btn rd-external-activity" data-rd-presenca="${escapeHtml(entity.id)}">${escapeHtml(label)}</button>`;
+    return `<button type="button" class="gc-btn rd-external-choice" data-clinica-externa="${escapeHtml(entity.id)}" aria-pressed="${entity.id===active}">${escapeHtml(label)}</button>`;
   };
   const existing = standardClinicNames.map(name=>entities.find(entity=>entity.nome===name)).filter(Boolean);
   const fixedActivities = ["FPF","Universidade Católica"].map(name=>atividadeManual.find(entity=>entity.nome===name)).filter(Boolean);
@@ -1596,9 +1651,9 @@ function renderClinicasExternas(entities,selected,presencas,periodoLabel,eur,ati
     </form>` : ''}
     ${selected ? `<article class="gc-nc">
       <div class="gc-nc-head"><h3>${escapeHtml(selected.nome)}</h3></div>
-      <div data-external-workspace>A carregar os serviços…</div>
+      ${atividadeManual.includes(selected) ? renderExternalActivityForm(selected) : '<div data-external-workspace>A carregar os serviços…</div>'}
       <h4>Dias registados</h4>
-      ${items.map(row=>`<div class="rd-external-day"><span>${escapeHtml(row.data_inicio.split("-").reverse().join("/"))}${row.descricao?` · ${escapeHtml(row.descricao)}`:''}</span><strong>${eur(Number(row.valor_calculado || 0))}</strong>
+      ${items.map(row=>`<div class="rd-external-day"><span>${escapeHtml(row.data_inicio.split("-").reverse().join("/"))}${row.data_fim && row.data_fim !== row.data_inicio ? ` – ${escapeHtml(row.data_fim.split("-").reverse().join("/"))}` : ""}${row.descricao?` · ${escapeHtml(row.descricao)}`:''}</span><strong>${eur(Number(row.valor_calculado || 0))}</strong>
         ${row.imagens_agenda?.length ? `<button type="button" class="gc-btn" data-external-images="${escapeHtml(row.id)}">Imagens (${row.imagens_agenda.length})</button><span data-image-links></span>` : ''}</div>`).join("") || '<p>Sem dias registados no período.</p>'}
     </article>` : '<p>Sem clínicas externas disponíveis.</p>'}
   </section>`;
@@ -1722,9 +1777,9 @@ export async function renderFinancas() {
     /* Sub-grupos: "por dia de consultas" (sempre visíveis) vs "quando requisitado" (FPF/Católica) */
     const clinicasExternas = entidades.filter(e=>e.tipo==="diaria" && e.nome!=="FPF" &&
       (!e.clinic_id || ["Cintramédica","Fisicontrol","Dr. José Capitão","Hospital Luz Oeiras"].includes(e.nome)));
-    const entidadeExterna = clinicasExternas.find(e=>e.id===clinicaExternaAtiva) || clinicasExternas[0];
     const atividadeManual = entidades.filter(e=>e.nome==="FPF" || (e.tipo==="modulo" && (!e.clinic_id || e.nome==="Universidade Católica")));
     const externalBilling = [...clinicasExternas,...atividadeManual];
+    const entidadeExterna = externalBilling.find(e=>e.id===clinicaExternaAtiva) || externalBilling[0];
     const externalBillingIds = new Set(externalBilling.map(entity=>entity.id));
     const legacyExternal = vistaDashboard==="faturacao"
       ? entExternas.filter(entity=>!externalBillingIds.has(entity.id)) : entExternas;
@@ -2379,12 +2434,6 @@ ${pendVencidos.length > 0 ? `
       periodoIni = ""; periodoFim = "";
       render();
     });
-    content.querySelectorAll("[data-rd-presenca]").forEach(button=>{
-      button.onclick = () => {
-        const ent = atividadeManual.find(entity=>entity.id===button.dataset.rdPresenca);
-        if (ent) openModalPresenca({ ent, onSave: render });
-      };
-    });
     document.getElementById("btnVistaExternas")?.addEventListener("click", () => {
       vistaDashboard = "externas";
       periodoIni = ""; periodoFim = "";
@@ -2423,7 +2472,7 @@ ${pendVencidos.length > 0 ? `
         try {
           const {data,error} = await window.sb.rpc("gc_create_personal_external_activity", {p_nome:nome,p_tipo:tipo});
           if (error) throw error;
-          if (tipo==="diaria") clinicaExternaAtiva = data;
+          clinicaExternaAtiva = data;
         } catch (error) {
           console.error(error);
           message.textContent = error.code==="23505" ? "Já existe uma entidade externa com esse nome." : "Não foi possível adicionar a entidade.";
@@ -2433,16 +2482,21 @@ ${pendVencidos.length > 0 ? `
         await render();
       };
     }
+    const refreshExternalActivity = async (element,date) => {
+      if (!element.isConnected) return;
+      const [year,month] = date.split("-").map(Number);
+      ano=year; mes=month; periodoIni=""; periodoFim="";
+      await render();
+    };
+    const externalActivityForm = content.querySelector("[data-external-activity-form]");
+    if (externalActivityForm && entidadeExterna) {
+      bindExternalActivityForm(externalActivityForm,entidadeExterna,pgEur,date=>refreshExternalActivity(externalActivityForm,date));
+    }
     const externalWorkspace = content.querySelector("[data-external-workspace]");
     if (externalWorkspace && entidadeExterna) {
       bindExternalClinic(externalWorkspace,{
         sb:window.sb,entity:entidadeExterna,save:insertPresenca,escape:escapeHtml,
-        onSaved:async date=>{
-          if (!externalWorkspace.isConnected) return;
-          const [year,month] = date.split("-").map(Number);
-          ano=year; mes=month; periodoIni=""; periodoFim="";
-          await render();
-        },
+        onSaved:date=>refreshExternalActivity(externalWorkspace,date),
       }).catch(error=>{
         console.error(error);
         if (externalWorkspace.isConnected) externalWorkspace.textContent="Não foi possível abrir o registo da clínica.";
