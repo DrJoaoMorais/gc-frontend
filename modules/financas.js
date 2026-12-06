@@ -2686,9 +2686,15 @@ ${pendVencidos.length > 0 ? `
     });
     // A navegação reproduz clínica -> dias -> doentes.
     content.querySelectorAll("[data-rd-entidade]").forEach(btn => {
-      btn.addEventListener("click", () => {
-        selecaoDashboard = { entidadeId: btn.dataset.rdEntidade || null, dia: btn.dataset.rdDia || null };
-        render();
+      btn.addEventListener("click", async () => {
+        selecaoDashboard = {
+          entidadeId:btn.dataset.rdEntidade || null,
+          dia:btn.dataset.rdDia || null,
+          pendencias:btn.hasAttribute("data-rd-pendencias"),
+        };
+        await render();
+        if (btn.hasAttribute("data-rd-abrir-faturacao")) content.querySelector("[data-rd-faturacao]")?.click();
+        content.querySelector(".rd-header h1")?.scrollIntoView({block:"start"});
       });
     });
     content.querySelectorAll(".rd-recibo-mensal").forEach(btn => {
