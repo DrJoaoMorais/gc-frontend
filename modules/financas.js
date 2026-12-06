@@ -1427,23 +1427,25 @@ function buildDashboardRendimentosHTML(ctx) {
      financial_status nem qualquer cálculo de rendimentos. */
   const controloPorChave = new Map((controloFaturacao || []).map(x => [`${x.entidade_id}|${x.granularidade}|${x.chave}`, x]));
   const tarefasFaturacao = [];
-  entidades.filter(e => e.faturacao_granularidade).forEach(e => {
+  entidades.forEach(e => {
+    const granularidade = e.faturacao_granularidade || ({acto:"dia",avenca:"mensal"})[e.tipo];
+    if (!granularidade) return;
     const regs = registosFiltrados.filter(r => {
       if (r.entidade_id !== e.id) return false;
-      if (e.faturacao_granularidade === "mensal") {
-        return r.tipo_acto === "Avença mensal" && String(r.appt_status || "").toLowerCase() === "done";
+      if (granularidade === "mensal") {
+        return r.tipo_acto === "Avença mensal" && contaParaTotal(r.appt_status,r.financial_status);
       }
-      return !r.web_preco_pendente && !r.web_preco_confirmado_at &&
+      return r.tipo_acto !== "Avença mensal" && !r.web_preco_pendente && !r.web_preco_confirmado_at &&
         contaParaTotal(r.appt_status, r.financial_status) && Number(r.valor || 0) > 0;
     });
     const adicionar = ({ chave, data, linhas }) => {
-      const lookup = `${e.id}|${e.faturacao_granularidade}|${chave}`;
+      const lookup = `${e.id}|${granularidade}|${chave}`;
       const guardado = controloPorChave.get(lookup);
       tarefasFaturacao.push({
-        entidade: e, granularidade: e.faturacao_granularidade, chave, data,
+        entidade: e, granularidade: granularidade, chave, data,
         linhas, estado: guardado?.estado || "por_enviar",
         reciboEmitido: Boolean(guardado?.recibo_emitido_at || guardado?.estado === "recibo_emitido"),
-        registoId: e.faturacao_granularidade === "registo" ? linhas[0]?.id || null : null,
+        registoId: granularidade === "registo" ? linhas[0]?.id || null : null,
         valor: linhas.reduce((s, r) => s + Number(r.valor || 0), 0),
         valorFaturado: linhas.reduce((s, r) => {
           const cp = e.clinic_id ? clinicPricesByClinicId[e.clinic_id] : null;
@@ -1455,14 +1457,14 @@ function buildDashboardRendimentosHTML(ctx) {
         }, 0),
       });
     };
-    if (e.faturacao_granularidade === "mensal") {
+    if (granularidade === "mensal") {
       const porMes = new Map();
       regs.filter(r => r.tipo_acto === "Avença mensal").forEach(r => {
         const k = String(r.data || "").slice(0, 7);
         if (k) porMes.set(k, [...(porMes.get(k) || []), r]);
       });
       porMes.forEach((linhas, chave) => adicionar({ chave, data: `${chave}-01`, linhas }));
-    } else if (e.faturacao_granularidade === "dia") {
+    } else if (granularidade === "dia") {
       const porDia = new Map();
       regs.forEach(r => porDia.set(r.data, [...(porDia.get(r.data) || []), r]));
       porDia.forEach((linhas, chave) => adicionar({ chave, data: chave, linhas }));
@@ -1498,13 +1500,13 @@ function buildDashboardRendimentosHTML(ctx) {
       <button id="finNavNext" aria-label="Seguinte" style="border:none;background:none;padding:6px 11px;cursor:pointer;color:#0f2d52;font-size:18px;line-height:1;">›</button>
     </div>` : ""}
     <button id="finHoje" style="border:0.5px solid #e2e8f0;background:#fff;font-size:12px;padding:6px 13px;border-radius:8px;color:#0f2d52;cursor:pointer;font-family:inherit;font-weight:600;">Hoje</button>
-    <div style="display:flex;background:#f1f5f9;border-radius:8px;padding:3px;gap:2px;">
+    ${ctx.reconciliacao ? "" : `<div style="display:flex;background:#f1f5f9;border-radius:8px;padding:3px;gap:2px;">
       <button data-modo="dia" class="finPreset" style="border:none;font-size:12px;padding:5px 11px;border-radius:6px;cursor:pointer;font-family:inherit;${modoAtivo === "dia" ? "background:#0f2d52;color:#fff;" : "background:none;color:#64748b;"}">Dia</button>
       <button data-modo="semana" class="finPreset" style="border:none;font-size:12px;padding:5px 11px;border-radius:6px;cursor:pointer;font-family:inherit;${modoAtivo === "semana" ? "background:#0f2d52;color:#fff;" : "background:none;color:#64748b;"}">Semana</button>
       <button data-modo="mes" class="finPreset" style="border:none;font-size:12px;padding:5px 11px;border-radius:6px;cursor:pointer;font-family:inherit;${modoAtivo === "mes" ? "background:#0f2d52;color:#fff;" : "background:none;color:#64748b;"}">Mês</button>
       <button data-modo="intervalo" class="finPreset" style="border:none;font-size:12px;padding:5px 11px;border-radius:6px;cursor:pointer;font-family:inherit;${modoAtivo === "intervalo" ? "background:#0f2d52;color:#fff;" : "background:none;color:#64748b;"}">Intervalo</button>
       ${!ctx.conferencia && !ctx.reconciliacao ? `<button data-modo="ano" class="finPreset" style="border:none;font-size:12px;padding:5px 11px;border-radius:6px;cursor:pointer;font-family:inherit;${modoAtivo === "ano" ? "background:#0f2d52;color:#fff;" : "background:none;color:#64748b;"}">Ano</button>` : ""}
-    </div>
+    </div>` }
     ${modoAtivo === "intervalo" ? `<div style="display:flex;align-items:center;gap:4px;background:#fff;border:0.5px solid #e2e8f0;border-radius:8px;padding:4px 10px;">
       <span style="font-size:11px;color:#94a3b8;white-space:nowrap;">De</span>
       <input id="finPeriodoIni" type="date" value="${periodoIni}" style="border:none;outline:none;font-size:12px;color:#0f172a;font-family:inherit;width:120px;" />
@@ -1879,7 +1881,7 @@ export async function renderFinancas() {
       const allPages = Boolean(periodoIni && periodoFim && periodoIni.slice(5)==="01-01" && periodoFim.slice(5)==="12-31");
       [entidades, registos, presencas, controloFaturacao] = await Promise.all([
         loadEntidades(),
-        loadRegistos({...loadParams,allPages}),
+        loadRegistos({...loadParams,allPages:true}),
         loadPresencas({...loadParams,allPages}),
         loadControloFaturacao({...loadParams,allPages})
       ]);
@@ -2746,6 +2748,13 @@ ${pendVencidos.length > 0 ? `
       btn.addEventListener("click", async () => {
         const entidadeId = btn.dataset.rdEntidade || null;
         const pendencias = btn.hasAttribute("data-rd-pendencias");
+        if (btn.hasAttribute("data-rd-reconciliacao-dia")) {
+          vistaDashboard = "dashboard";
+          selecaoDashboard = {entidadeId,dia:btn.dataset.rdDia};
+          await render();
+          content.querySelector(".rd-header h1")?.scrollIntoView({block:"start"});
+          return;
+        }
         if (entidadeId && !selecaoDashboard.entidadeId && !pendencias) {
           abrirResumoClinica(entidadeId);
         } else {

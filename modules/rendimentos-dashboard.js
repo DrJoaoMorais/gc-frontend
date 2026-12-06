@@ -19,6 +19,10 @@ function tipoAtoAnual(tipo, categoria) {
   return 'outro';
 }
 
+function eConsulta(tipo, categoria) {
+  return ['primeira','reavaliacao','teleconsulta'].includes(tipoAtoAnual(tipo,categoria)) || /^consulta$/i.test(tipo?.trim());
+}
+
 function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtividade,contaParaTotal,classificarAto,recibosDoMes}) {
   const meses = Array.from({length:12},()=>({avencas:0,consultas:0,atividade:0,dias:new Map(),registos:[],consultasRealizadas:0,contagem:Object.fromEntries(TIPOS_ATO_ANUAL.map(([key])=>[key,0]))}));
   const mesDaData = data => data?.startsWith(`${ano}-`) ? meses[Number(data.slice(5,7))-1] : undefined;
@@ -33,7 +37,7 @@ function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtivid
       if (contaParaTotal(registo.appt_status,registo.financial_status)) {
         const tipo = tipoAtoAnual(registo.tipo_acto,classificarAto(registo.tipo_acto));
         mes.contagem[tipo]++;
-        if (['primeira','reavaliacao','teleconsulta'].includes(tipo) || /^consulta$/i.test(registo.tipo_acto?.trim())) {
+        if (eConsulta(registo.tipo_acto,classificarAto(registo.tipo_acto))) {
           mes.consultasRealizadas++;
         }
       }
@@ -184,27 +188,57 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
     const currentKey = new Intl.DateTimeFormat('sv-SE',{
       timeZone:'Europe/Lisbon',year:'numeric',month:'2-digit',
     }).format(new Date());
-    const eligible = tarefas.filter(task=>task.data?.startsWith(monthKey) && task.valor>0);
-    const groups = new Map();
-    for (const task of eligible) {
-      const key = task.entidade.nome;
-      if (!groups.has(key)) groups.set(key,[]);
-      groups.get(key).push(task);
+    const podeConfirmar = monthKey < currentKey;
+    const locais = new Map(rows.map(row=>[row.entidade.id,row]));
+    for (const entidade of entidadesAtividade) {
+      if (!locais.has(entidade.id)) locais.set(entidade.id,{entidade,regs:[],hon:0});
     }
-    const groupHTML = [...groups].map(([name,items])=>`<section class="rd-panel"><div class="rd-panel-head"><h2>${escape(name)}</h2></div>
-      ${items.map(task=>{
-        const item = task.granularidade==='mensal' ? 'Avença mensal' : dataFmt(task.data);
-        const subject = `Conferência de honorários · ${name} · ${periodoLabel}`;
-        const body = `Olá,\r\n\r\nPodes conferir este valor?\r\n\r\nEntidade: ${name}\r\nMovimento: ${item}\r\nValor registado: ${eur(task.valor)}\r\n\r\nObrigado,\r\nJoão Morais`;
-        const url = emailURL(ACCOUNTANT,subject,body);
-        return `<div class="rd-task"><div><strong>${escape(item)} · ${eur(task.valor)}</strong><br><span class="rd-muted">${task.estado==='pago'?'Recebido':'Pagamento por confirmar'}</span></div>
-          <div class="rd-actions">${task.estado==='pago'?'':`<button class="dash-fat-btn rd-primary" ${attrs(task)} data-estado="pago">Marcar como recebido</button>`}
-          <a class="rd-email" href="${escape(url)}">Abrir email à contabilista</a></div></div>`;
-      }).join('')}
-    </section>`).join('');
-    body = monthKey>=currentKey
-      ? '<p class="rd-note">Podes confirmar os recebimentos a partir do dia 1 do mês seguinte.</p>'
-      : groupHTML || '<p class="rd-note">Sem movimentos disponíveis para confirmar neste mês.</p>';
+    for (const entidade of entidades) {
+      if (locais.has(entidade.id)) continue;
+      if (entidade.tipo==='avenca' && entidade.clinic_id && rows.some(row=>row.entidade.clinic_id===entidade.clinic_id)) continue;
+      locais.set(entidade.id,{entidade,regs:[],hon:0});
+    }
+    const groupHTML = [...locais.values()].sort((a,b)=>a.entidade.nome.localeCompare(b.entidade.nome,'pt-PT')).map(row=>{
+      const registos = row.regs.filter(r=>r.data?.startsWith(monthKey) && contaParaTotal(r.appt_status,r.financial_status));
+      const atos = registos.filter(r=>r.tipo_acto!=='Avença mensal');
+      const avencas = registos.filter(r=>r.tipo_acto==='Avença mensal');
+      const atividade = (row.atividade || []).filter(r=>r.data_inicio?.startsWith(monthKey));
+      const movimentos = tsDaLinha(row).filter(t=>t.data?.startsWith(monthKey) && t.valor>0);
+      const consultas = atos.filter(r=>eConsulta(r.tipo_acto,classificarAto(r.tipo_acto))).length;
+      const outros = atos.length-consultas;
+      const totalAtos = atos.reduce((sum,r)=>sum+honorario(r),0);
+      const totalAvencas = avencas.reduce((sum,r)=>sum+honorario(r),0);
+      const totalAtividade = atividade.reduce((sum,r)=>sum+valorAtividade(r),0);
+      const porDia = new Map();
+      for (const r of atos) {
+        if (!porDia.has(r.data)) porDia.set(r.data,[]);
+        porDia.get(r.data).push(r);
+      }
+      const dias = [...porDia].sort(([a],[b])=>b.localeCompare(a)).map(([dia,linhas])=>`<li>
+        <button type="button" class="rd-clinic-link" data-rd-entidade="${escape(row.entidade.id)}" data-rd-dia="${escape(dia)}" data-rd-reconciliacao-dia>${dataFmt(dia)} →</button>
+        <span>${linhas.length} atos · ${eur(linhas.reduce((sum,r)=>sum+honorario(r),0))}</span></li>`).join('');
+      return `<section class="rd-panel"><div class="rd-panel-head"><div><h2>${escape(row.entidade.nome)}</h2>
+        <small>${atos.length ? `${consultas} ${consultas===1?'consulta':'consultas'} · ${outros} ${outros===1?'outro ato':'outros atos'} · ${eur(totalAtos)}` : atividade.length ? 'Registos de atividade' : 'Sem consultas ou atos registados'}
+        ${avencas.length ? ` · Avenças ${eur(totalAvencas)}` : ''}
+        ${atividade.length ? ` · Atividade externa ${eur(totalAtividade)}` : ''}</small></div>
+        <strong>${eur(totalAtos+totalAvencas+totalAtividade)}</strong></div>
+        ${dias ? `<details class="rd-reconciliation-days"><summary>Dias de consulta</summary><ul>${dias}</ul></details>` : ''}
+        ${atividade.map(item=>`<div class="rd-task"><div><strong>${dataFmt(item.data_inicio)} · ${escape(item.descricao || 'Atividade registada')} · ${eur(valorAtividade(item))}</strong>
+          <br><small>${item.financial_status==='pago'?'Recebido':item.financial_status==='honorarios_dispensados'?'Dispensa de honorários':'Pagamento por confirmar'}</small></div>
+          ${podeConfirmar && valorAtividade(item)>0 && item.financial_status!=='pago' ? `<button type="button" class="btnPresEstado2" data-pid="${escape(item.id)}" data-fs="${escape(item.financial_status || 'normal')}">Marcar como recebido</button>` : ''}</div>`).join('')}
+        ${movimentos.map(task=>{
+          const item = task.granularidade==='mensal' ? `${task.entidade.nome} · Avença mensal` : dataFmt(task.data);
+          const subject = `Conferência de honorários · ${row.entidade.nome} · ${periodoLabel}`;
+          const mensagem = `Olá,\r\n\r\nPodes conferir este valor?\r\n\r\nEntidade: ${row.entidade.nome}\r\nMovimento: ${item}\r\nValor registado: ${eur(task.valor)}\r\n\r\nObrigado,\r\nJoão Morais`;
+          const url = emailURL(ACCOUNTANT,subject,mensagem);
+          return `<div class="rd-task"><div><strong>${escape(item)} · ${eur(task.valor)}</strong><br><span class="rd-muted">${task.estado==='pago'?'Recebido':'Pagamento por confirmar'}</span></div>
+            <div class="rd-actions">${podeConfirmar && task.estado!=='pago'?`<button class="dash-fat-btn rd-primary" ${attrs(task)} data-estado="pago">Marcar como recebido</button>`:''}
+            <a class="rd-email" href="${escape(url)}">Abrir email à contabilista</a></div></div>`;
+        }).join('')}
+      </section>`;
+    }).join('');
+    body = (podeConfirmar ? '' : '<p class="rd-note">Podes confirmar os recebimentos a partir do dia 1 do mês seguinte.</p>')
+      + (groupHTML || '<p class="rd-note">Sem entidades disponíveis neste mês.</p>');
   } else if (!c) {
     const total=rows.reduce((s,c)=>s+c.hon,0),pago=rows.reduce((s,c)=>s+recebido(c),0);
     const fixas=rows.reduce((s,c)=>s+c.regs.filter(r=>r.tipo_acto==='Avença mensal').reduce((n,r)=>n+honorario(r),0),0);
@@ -314,6 +348,10 @@ function dashboardStyles(){ return `<style>
 .rd-year-types dd{margin:0;font-weight:700}
 .rd-year-receipts{margin-top:12px}
 .rd-year-receipts summary{color:#1768b1;cursor:pointer;font-weight:600}
+.rd-reconciliation-days{margin:10px 18px}
+.rd-reconciliation-days summary{cursor:pointer;color:#123858;font-weight:600}
+.rd-reconciliation-days ul{list-style:none;padding:0}
+.rd-reconciliation-days li{display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-top:1px solid #eef2f6}
 .rd-year-chart{display:flex;flex-direction:column}
 .rd-year-chart-scroll{overflow-x:auto;padding:8px 18px 14px}
 .rd-year-bars{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;min-width:450px}
