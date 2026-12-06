@@ -72,18 +72,26 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
         <button type="submit" class="gc-btn">Registar dia</button>
       </form>
       <section class="rd-external-card">
-        <h4>Valores por serviço</h4>
+        <div class="rd-services-heading">
+          <h4>Valores por serviço</h4>
+          <button type="button" class="gc-btn" data-new-rate>+ Novo serviço</button>
+        </div>
         <input type="search" placeholder="Pesquisar serviço ou convenção" aria-label="Pesquisar serviço ou convenção" data-search>
-        <div class="rd-external-scroll"><table><thead><tr><th>Serviço / convenção</th><th>Cobrado</th><th>Clínica</th><th>Honorários</th><th>Quantidade</th></tr></thead><tbody></tbody></table></div>
-        <button type="button" class="gc-btn" data-calculate>Usar honorários calculados</button>
-        <form data-rate-form class="rd-rate-form">
-          <h4>Adicionar ou atualizar serviço</h4>
-          <label>Serviço ou convenção<input name="name" maxlength="120" required></label>
-          <label>Cobrado (€)<input name="charged" type="number" min="0" step=".01"></label>
-          <label>Clínica (€)<input name="clinic" type="number" min="0" step=".01"></label>
-          <label>Honorários (€)<input name="doctor" type="number" min="0" step=".01" required></label>
-          <button type="submit" class="gc-btn">Guardar serviço</button>
-        </form>
+        <div data-rate-home>
+          <form data-rate-form class="rd-rate-form" hidden>
+            <h4 data-rate-title>Novo serviço</h4>
+            <div class="rd-rate-fields">
+              <label data-rate-name>Serviço ou convenção<input name="name" maxlength="120" required></label>
+              <label>Cobrado (€)<input name="charged" type="number" min="0" step=".01"></label>
+              <label>Clínica (€)<input name="clinic" type="number" min="0" step=".01"></label>
+              <label>Honorários (€)<input name="doctor" type="number" min="0" step=".01" required></label>
+            </div>
+            <div class="rd-rate-actions"><button type="submit" class="gc-btn">Guardar valores</button>
+              <button type="button" class="gc-btn" data-cancel-rate>Cancelar</button></div>
+          </form>
+        </div>
+        <div class="rd-external-scroll"><table><thead><tr><th>Serviço / convenção</th><th>Cobrado</th><th>Clínica</th><th>Honorários</th><th>Qtd.</th><th aria-label="Editar"></th></tr></thead><tbody></tbody></table></div>
+        <div class="rd-services-total"><button type="button" class="gc-btn" data-calculate>Usar honorários calculados</button></div>
       </section>
     </div><p role="status" data-status></p>`;
   const day = host.querySelector('[data-day-form]');
@@ -92,12 +100,30 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
   const body = host.querySelector('tbody');
   const fileInput = day.querySelector('[type=file]');
   const quantities = new Map();
+  const configHome = host.querySelector('[data-rate-home]');
+  let editingIndex = null;
+  let editorOpen = false;
+  function placeEditor() {
+    configHome.append(config);
+    config.hidden = !editorOpen;
+    if (!editorOpen || editingIndex==null) return;
+    const selected = body.querySelector(`tr[data-rate-row="${editingIndex}"]`);
+    if (!selected || selected.hidden) return;
+    const editorRow = body.insertRow(selected.rowIndex);
+    editorRow.className = 'rd-rate-editor-row';
+    const cell = editorRow.insertCell();
+    cell.colSpan = 6;
+    cell.append(config);
+  }
   function drawRates() {
+    configHome.append(config);
     const term = searchKey(search.value.trim());
-    body.innerHTML = rates.map(([name,charged,clinic,doctor],i)=>`<tr ${searchKey(name).includes(term)?'':'hidden'}>
-      <th scope="row"><button type="button" data-edit-rate="${i}">${escape(name)}</button></th>
-      <td>${amount(charged)}</td><td>${amount(clinic)}</td><td>${amount(doctor)}</td>
-      <td><input aria-label="Quantidade · ${escape(name)}" data-quantity="${i}" type="number" min="0" step="1" value="${Number(quantities.get(name) || 0)}"></td></tr>`).join('');
+    body.innerHTML = rates.map(([name,charged,clinic,doctor],i)=>`<tr data-rate-row="${i}" ${searchKey(name).includes(term)?'':'hidden'}>
+      <th scope="row">${escape(name)}</th>
+      <td>${amount(charged)}</td><td>${amount(clinic)}</td><td class="rd-doctor-value">${amount(doctor)}</td>
+      <td><input aria-label="Quantidade · ${escape(name)}" data-quantity="${i}" type="number" min="0" step="1" value="${Number(quantities.get(name) || 0)}"></td>
+      <td><button class="rd-edit-rate" type="button" data-edit-rate="${i}" aria-label="Editar valores · ${escape(name)}">Editar valores</button></td></tr>`).join('');
+    placeEditor();
   }
   const calculate = () => clinicDayTotals(rates,rates.map(([name])=>quantities.get(name)));
   const addFiles = incoming => {
@@ -116,13 +142,32 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
     quantities.set(rates[Number(event.target.dataset.quantity)][0],event.target.value);
   };
   search.oninput=drawRates;
+  function openEditor(index=null) {
+    if (config.querySelector('[type=submit]').disabled) return;
+    config.reset();
+    editingIndex=index;
+    editorOpen=true;
+    const existing = index==null ? null : rates[index];
+    config.querySelector('[data-rate-title]').textContent = existing ? `Editar valores · ${existing[0]}` : 'Novo serviço';
+    config.querySelector('[data-rate-name]').hidden = Boolean(existing);
+    config.elements.name.value=existing?.[0] || '';
+    config.elements.name.readOnly=Boolean(existing);
+    if (existing) {
+      for (const [i,field] of ['charged','clinic','doctor'].entries()) {
+        config.elements[field].value=existing[i+1]==null?'':existing[i+1]/100;
+      }
+    }
+    drawRates();
+    (existing ? config.elements.doctor : config.elements.name).focus();
+  }
+  host.querySelector('[data-new-rate]').onclick=()=>openEditor();
+  config.querySelector('[data-cancel-rate]').onclick=()=>{
+    editorOpen=false; drawRates();
+    (editingIndex==null ? host.querySelector('[data-new-rate]') : body.querySelector(`[data-edit-rate="${editingIndex}"]`))?.focus();
+  };
   body.onclick=event=>{
     const button=event.target.closest('[data-edit-rate]');
-    if (!button) return;
-    const [name,charged,clinic,doctor]=rates[Number(button.dataset.editRate)];
-    config.elements.name.value=name;
-    for (const [field,value] of [['charged',charged],['clinic',clinic],['doctor',doctor]]) config.elements[field].value=value==null?'':value/100;
-    config.elements.name.focus();
+    if (button) openEditor(Number(button.dataset.editRate));
   };
   host.querySelector('[data-calculate]').onclick=()=>{
     try {
@@ -140,15 +185,24 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
     button.disabled=true;
     const [charged,clinic,doctor]=['charged','clinic','doctor'].map(key=>cents(config.elements[key].value));
     try {
-      const key=rates.find(rate=>searchKey(rate[0])===searchKey(name))?.[0] || name;
+      if (editingIndex==null && rates.some(rate=>searchKey(rate[0])===searchKey(name))) {
+        status('Esse serviço já existe. Usa Editar valores na linha correspondente.');
+        return;
+      }
+      const key = editingIndex==null ? name : rates[editingIndex][0];
       const {error}=await sb.from('entidade_subsistemas').upsert({entidade_id:entity.id,subsistema:key,
         valor_cobrado:charged==null?null:charged/100,valor_clinica:clinic==null?null:clinic/100,preco:doctor/100,ativo:true},
         {onConflict:'entidade_id,subsistema'});
       if (error) throw error;
-      rates=[...rates.filter(rate=>rate[0]!==key),[key,charged,clinic,doctor]];
-      config.reset();
+      const updated = [key,charged,clinic,doctor];
+      if (editingIndex==null) rates.push(updated);
+      else rates[editingIndex]=updated;
+      const focusIndex = editingIndex ?? rates.length-1;
+      editorOpen=false;
+      if (!searchKey(key).includes(searchKey(search.value.trim()))) search.value = "";
       drawRates();
-      status('Serviço guardado.');
+      body.querySelector(`[data-edit-rate="${focusIndex}"]`)?.focus();
+      status('Valores guardados. Os dias já registados mantêm os valores anteriores.');
     } catch (error) {console.error(error);status('Não foi possível guardar o serviço.');}
     finally {button.disabled=false;}
   };
