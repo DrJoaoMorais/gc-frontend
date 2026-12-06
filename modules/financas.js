@@ -612,7 +612,7 @@ window.gcContabPdf = function (mode, key, wk) {
     const linhas = registos.filter(r=>ids.has(r.entidade_id) &&
       (r.tipo_acto==="Avença mensal" ? direcaoIds.has(r.entidade_id) : !direcaoIds.has(r.entidade_id)));
     w.document.write(buildReciboMensalHTML({entidade:{nome},registos:linhas,mes:periodoLabel,
-      eur:pgEur,escape:escapeHtml,contaParaTotal}));
+      eur:pgEur,escape:escapeHtml,contaParaTotal,nomeAvença:r=>ents.find(e=>e.id===r.entidade_id)?.nome}));
     w.document.close();
     return;
   }
@@ -2725,12 +2725,16 @@ ${pendVencidos.length > 0 ? `
         if (!w) { alert("Permite a abertura do documento neste navegador."); return; }
         w.document.body.textContent = "A preparar o resumo mensal...";
         try {
-          const todos = await loadRegistos({ mes: mesDoc, ano: anoDoc });
-          const direcaoIds = new Set(entidades.filter(e=>ent.clinic_id && e.clinic_id===ent.clinic_id && isDirecaoClinica(e)).map(e=>e.id));
-          const linhas = todos.filter(r=>r.tipo_acto==="Avença mensal" ? direcaoIds.has(r.entidade_id) : r.entidade_id===ent.id);
+          const periodo = {mes:mesDoc, ano:anoDoc};
+          const [todos,dias] = await Promise.all([loadRegistos(periodo),loadPresencas(periodo)]);
+          const nomes = new Map(entidades.map(e=>[e.id,e.nome]));
+          const {regs:linhas} = ent.tipo==="avenca"
+            ? {regs:todos.filter(r=>r.entidade_id===ent.id)}
+            : computeClinicMetrics(ent.id,entidades,todos);
           const html = buildReciboMensalHTML({
-            entidade: ent, registos: linhas,
-            mes: mesLabel(anoDoc, mesDoc), eur: pgEur, escape: escapeHtml, contaParaTotal,
+            entidade:ent, registos:linhas, presencas:dias.filter(r=>r.entidade_id===ent.id),
+            nomeAvença:r=>nomes.get(r.entidade_id),
+            mes:mesLabel(anoDoc, mesDoc), eur:pgEur, escape:escapeHtml, contaParaTotal,
           });
           w.document.open(); w.document.write(html); w.document.close();
         } catch (e) {

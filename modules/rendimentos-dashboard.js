@@ -125,9 +125,11 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
     if (pendencias && !dia) title += ' · Pendências em aberto';
     back=`<button data-rd-entidade="${dia?escape(c.entidade.id):''}" ${dia && pendencias?'data-rd-pendencias':''}>← ${dia?(pendencias?'Pendências em aberto':'Dias de consulta'):'Todas as clínicas'}</button>`;
     const acts=c.regs.filter(r=>r.tipo_acto!=='Avença mensal');
-    const months=[...new Set([`${ano}-${String(mes).padStart(2,'0')}`, ...c.regs.map(r=>String(r.data||'').slice(0,7)).filter(Boolean)])].sort().reverse();
-    const alfra=/alfra/i.test(c.entidade.nome);
-    const documentoMensal=alfra?`<section class="rd-panel"><div class="rd-panel-head"><div><h2>Resumo mensal · AlfraClinic</h2><small>Consultas e atos por dia · Direção Clínica</small></div><div class="rd-actions">${months.map(m=>`<button class="rd-recibo-mensal rd-primary" data-entidade="${escape(c.entidade.id)}" data-mes="${escape(m)}">PDF mensal · ${escape(m)}</button>`).join('')}</div></div></section>`:'';
+    const dates = [...c.regs.map(r=>r.data), ...(c.atividade || []).map(r=>r.data_inicio)];
+    const months = [...new Set([`${ano}-${String(mes).padStart(2,'0')}`, ...dates.filter(Boolean).map(date=>date.slice(0,7))])].sort().reverse();
+    const documentoMensal = `<section class="rd-panel"><div class="rd-panel-head"><h2>Resumo mensal · ${escape(c.entidade.nome)}</h2>
+      <div class="rd-actions">${months.map(m=>`<button class="rd-recibo-mensal rd-primary" data-entidade="${escape(c.entidade.id)}" data-mes="${escape(m)}">PDF mensal · ${escape(m)}</button>`).join('')}</div>
+    </div></section>`;
     const web = usaFaturacaoWeb(c);
     const atividade = pendencias ? atividadesPendentes(c) : c.atividade || [];
     const atividadeHTML = atividade.length ? `<section class="rd-panel"><div class="rd-panel-head"><h2>Atividade registada</h2></div>
@@ -164,7 +166,7 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
 
 /* Documento de apoio ao recibo, não emite um recibo fiscal. Os valores
    são honorários persistidos, sem recalcular preços históricos. */
-export function buildReciboMensalHTML({ entidade, registos, mes, eur, escape, contaParaTotal }) {
+export function buildReciboMensalHTML({ entidade, registos, mes, eur, escape, contaParaTotal, presencas = [], nomeAvença = r => r.entidades_financeiras?.nome }) {
   const clinicos = registos.filter(r=>r.tipo_acto!=='Avença mensal');
   const realizados = clinicos.filter(r=>contaParaTotal(r.appt_status,r.financial_status));
   const dispensas = clinicos.filter(r=>r.financial_status==='honorarios_dispensados'&&String(r.appt_status||'').toLowerCase()==='done');
@@ -179,15 +181,23 @@ export function buildReciboMensalHTML({ entidade, registos, mes, eur, escape, co
   const porDiaHTML = [...porDia].map(([dia,atos])=>`
     <tr class="dia"><th colspan="3" scope="rowgroup">${data(dia)}</th><td class="num">Subtotal do dia: ${eur(atos.reduce((sum,r)=>sum+valor(r),0))}</td></tr>
     ${atos.map(r=>`<tr><td>${escape(r.patients?.full_name||'Nome não disponível')}</td><td>${escape(r.tipo_acto||'Ato não identificado')}</td><td>${r.financial_status==='honorarios_dispensados'?'Dispensa de honorários':'Realizado'}</td><td class="num">${eur(valor(r))}</td></tr>`).join('')}`).join('');
-  const direcao = registos.filter(r=>r.tipo_acto==='Avença mensal' && contaParaTotal(r.appt_status,r.financial_status));
+  const avencas = registos.filter(r=>r.tipo_acto==='Avença mensal' && contaParaTotal(r.appt_status,r.financial_status));
+  const atividade = presencas.filter(r=>r.financial_status!=='honorarios_dispensados');
   const totalAtos = linhas.reduce((sum,r)=>sum+valor(r),0);
-  const totalDirecao = direcao.reduce((sum,r)=>sum+valor(r),0);
-  return `<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>Resumo mensal - ${escape(entidade.nome)} - ${escape(mes)}</title><style>body{font:12px/1.5 Arial,sans-serif;color:#132d4b;margin:30px}h1{font-size:21px;margin:0}h2{font-size:15px;margin-top:24px}.sub{color:#617185}table{width:100%;border-collapse:collapse}th,td{padding:9px 7px;border-bottom:1px solid #dce4ed;text-align:left;overflow-wrap:anywhere}th{background:#f3f5f8;font-size:11px}.num{text-align:right;white-space:nowrap}.total{font-size:20px;text-align:right;font-weight:bold;margin-top:20px}.printbar{margin-bottom:25px}button{padding:9px 15px}tr{break-inside:avoid}.dia{break-after:avoid}.dia td{font-weight:bold}thead{display:table-header-group}@media print{.printbar{display:none}body{margin:0}@page{size:A4;margin:16mm}}</style></head><body><div class="printbar"><button onclick="window.print()">Imprimir / Guardar como PDF</button></div><h1>${escape(entidade.nome)} · Resumo mensal</h1><p class="sub">${escape(mes)} · Dr. João Morais</p><h2>Consultas e atos</h2>
-  <table><thead><tr><th>Doente</th><th>Ato registado</th><th>Situação</th><th class="num">Honorários</th></tr></thead><tbody>${porDiaHTML || '<tr><td colspan="4">Sem atos realizados neste mês.</td></tr>'}</tbody></table>
-  <p class="num"><strong>Total de consultas e atos: ${eur(totalAtos)}</strong></p>
-  <h2>Direção Clínica</h2>
-  ${direcao.length ? `<table><thead><tr><th>Descrição</th><th class="num">Honorários</th></tr></thead><tbody><tr><td>Avença mensal</td><td class="num">${eur(totalDirecao)}</td></tr></tbody></table>` : '<p>Sem avença registada neste mês.</p>'}
-  <div class="total">Total do mês: ${eur(totalAtos+totalDirecao)}</div><p class="sub">Dispensas de honorários discriminadas a 0 €. Faltas e atos pendentes excluídos. Documento de apoio à emissão do recibo.</p></body></html>`;
+  const totalAvencas = avencas.reduce((sum,r)=>sum+valor(r),0);
+  const totalAtividade = atividade.reduce((sum,r)=>sum+Number(r.valor_calculado||0),0);
+  const tituloAvencas = avencas.every(r=>/dire[cç][cç]?[aã]o cl[ií]nica/i.test(nomeAvença(r) || '')) ? 'Direção Clínica' : 'Avenças';
+  return `<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>Resumo mensal - ${escape(entidade.nome)} - ${escape(mes)}</title><style>body{font:12px/1.5 Arial,sans-serif;color:#132d4b;margin:30px}h1{font-size:21px;margin:0}h2{font-size:15px;margin-top:24px}.sub{color:#617185}table{width:100%;border-collapse:collapse}th,td{padding:9px 7px;border-bottom:1px solid #dce4ed;text-align:left;overflow-wrap:anywhere}th{background:#f3f5f8;font-size:11px}.num{text-align:right;white-space:nowrap}.total{font-size:20px;text-align:right;font-weight:bold;margin-top:20px}.printbar{margin-bottom:25px}button{padding:9px 15px}tr{break-inside:avoid}.dia{break-after:avoid}.dia td{font-weight:bold}thead{display:table-header-group}@media print{.printbar{display:none}body{margin:0}@page{size:A4;margin:16mm}}</style></head><body><div class="printbar"><button onclick="window.print()">Imprimir / Guardar como PDF</button></div><h1>${escape(entidade.nome)} · Resumo mensal</h1><p class="sub">${escape(mes)} · Dr. João Morais</p>
+  ${linhas.length ? `<h2>Consultas e atos</h2><table><thead><tr><th>Doente</th><th>Ato registado</th><th>Situação</th><th class="num">Honorários</th></tr></thead><tbody>${porDiaHTML}</tbody></table>
+  <p class="num"><strong>Total de consultas e atos: ${eur(totalAtos)}</strong></p>` : ''}
+  ${avencas.length ? `<h2>${tituloAvencas}</h2><table><thead><tr><th>Descrição</th><th class="num">Honorários</th></tr></thead><tbody>
+  ${avencas.map(r=>`<tr><td>${escape(nomeAvença(r) || 'Avença mensal')}</td><td class="num">${eur(valor(r))}</td></tr>`).join('')}</tbody></table>
+  <p class="num"><strong>Total de avenças: ${eur(totalAvencas)}</strong></p>` : ''}
+  ${atividade.length ? `<h2>Atividade registada</h2><table><thead><tr><th>Data</th><th>Descrição</th><th class="num">Honorários</th></tr></thead><tbody>
+  ${atividade.map(r=>`<tr><td>${data(r.data_inicio)}${r.data_fim && r.data_fim!==r.data_inicio ? ' – '+data(r.data_fim) : ''}</td><td>${escape(r.descricao || 'Dia registado')}</td><td class="num">${eur(Number(r.valor_calculado||0))}</td></tr>`).join('')}</tbody></table>
+  <p class="num"><strong>Total da atividade: ${eur(totalAtividade)}</strong></p>` : ''}
+  ${linhas.length || avencas.length || atividade.length ? '' : '<p>Sem atividade registada neste mês.</p>'}
+  <div class="total">Total do mês: ${eur(totalAtos+totalAvencas+totalAtividade)}</div><p class="sub">Dispensas de honorários discriminadas a 0 €. Faltas e atos pendentes excluídos. Documento de apoio à emissão do recibo.</p></body></html>`;
 }
 
 function dashboardStyles(){ return `<style>
