@@ -1511,13 +1511,13 @@ function buildDashboardRendimentosHTML(ctx) {
   });
 }
 
-function renderClinicasExternas(entities,selected,presencas,periodoLabel,eur) {
+function renderClinicasExternas(entities,selected,presencas,periodoLabel,eur,atividadeManual) {
   const active = selected?.id;
   const items = presencas.filter(p=>p.entidade_id===active);
   const buttons = entities.map(entity=>`<button type="button" class="gc-btn" data-clinica-externa="${escapeHtml(entity.id)}" aria-pressed="${entity.id===active}" ${entity.id===active?'style="background:#123858;color:#fff"':''}>${escapeHtml(entity.nome)}</button>`).join("");
-  return `<section class="gc-conf" aria-label="Outras Clínicas">
+  return `<section class="gc-conf" aria-label="Outras Clínicas/Atividades">
     <link rel="stylesheet" href="/modules/faturacao-visual.css">
-    <div class="gc-conf-head"><h2>Outras Clínicas</h2><span>${escapeHtml(periodoLabel)}</span></div>
+    <div class="gc-conf-head"><h2>Outras Clínicas/Atividades</h2><span>${escapeHtml(periodoLabel)}</span></div>
     <div class="gc-conf-head" role="group" aria-label="Escolher clínica">${buttons}</div>
     ${selected ? `<article class="gc-nc">
       <div class="gc-nc-head"><h3>${escapeHtml(selected.nome)}</h3></div>
@@ -1526,6 +1526,11 @@ function renderClinicasExternas(entities,selected,presencas,periodoLabel,eur) {
       ${items.map(row=>`<div class="rd-external-day"><span>${escapeHtml(row.data_inicio.split("-").reverse().join("/"))}${row.descricao?` · ${escapeHtml(row.descricao)}`:''}</span><strong>${eur(Number(row.valor_calculado || 0))}</strong>
         ${row.imagens_agenda?.length ? `<button type="button" class="gc-btn" data-external-images="${escapeHtml(row.id)}">Imagens (${row.imagens_agenda.length})</button><span data-image-links></span>` : ''}</div>`).join("") || '<p>Sem dias registados no período.</p>'}
     </article>` : '<p>Sem clínicas externas disponíveis.</p>'}
+    ${atividadeManual.length ? `<article class="gc-nc">
+      <div class="gc-nc-head"><h3>Registar atividade</h3><div class="gc-conf-head">
+        ${atividadeManual.map(e=>`<button type="button" class="gc-btn" data-rd-presenca="${escapeHtml(e.id)}">${e.nome==="FPF"?"Estágio FPF":"Módulo · Universidade Católica"}</button>`).join("")}
+      </div></div>
+    </article>` : ""}
   </section>`;
 }
 
@@ -2197,12 +2202,8 @@ ${pendVencidos.length > 0 ? `
       ? `<div class="rd-note" style="border-radius:8px;margin-bottom:12px">
         <button type="button" class="gc-btn" id="btnFechoAnterior">Conferir recebimentos de ${escapeHtml(mesLabel(anoAnterior,mesAnterior))}</button>
       </div>` : "";
-    const registoManualHTML = vistaDashboard === "dashboard" && !selecaoDashboard.entidadeId
-      ? `<section class="rd-panel"><div class="rd-panel-head"><h2>Registar atividade</h2><div class="rd-actions">
-        ${atividadeManual.map(e=>`<button type="button" class="gc-btn" data-rd-presenca="${escapeHtml(e.id)}">${e.nome==="FPF"?"Estágio FPF":"Módulo · Universidade Católica"}</button>`).join("")}
-      </div></div></section>` : "";
     const externasHTML = vistaDashboard === "externas"
-      ? renderClinicasExternas(clinicasExternas,entidadeExterna,presencas,navLabel,pgEur)
+      ? renderClinicasExternas(clinicasExternas,entidadeExterna,presencas,navLabel,pgEur,atividadeManual)
       : "";
 
     const dashboardHTML = vistaGeral === "novo"
@@ -2221,7 +2222,7 @@ ${pendVencidos.length > 0 ? `
 <div style="display:flex;gap:6px;margin-bottom:14px;">
   <button id="btnVistaDashboard" style="font-family:inherit;font-size:12px;font-weight:600;padding:6px 14px;border-radius:8px;border:0.5px solid #e2e8f0;cursor:pointer;${vistaDashboard === "dashboard" ? "background:#0f2d52;color:#fff;border-color:#0f2d52;" : "background:#fff;color:#0f2d52;"}">Dashboard</button>
   <button id="btnVistaPanoramaGeral" style="font-family:inherit;font-size:12px;font-weight:600;padding:6px 14px;border-radius:8px;border:0.5px solid #e2e8f0;cursor:pointer;${vistaDashboard === "panorama" ? "background:#0f2d52;color:#fff;border-color:#0f2d52;" : "background:#fff;color:#0f2d52;"}">Panorama Geral</button>
-  <button id="btnVistaExternas" class="gc-btn" aria-pressed="${vistaDashboard === "externas"}" style="${vistaDashboard === "externas" ? "background:#0f2d52;color:#fff" : ""}">Outras Clínicas</button>
+  <button id="btnVistaExternas" class="gc-btn" aria-pressed="${vistaDashboard === "externas"}" style="${vistaDashboard === "externas" ? "background:#0f2d52;color:#fff" : ""}">Outras Clínicas/Atividades</button>
   <button id="btnVistaReconciliacao" class="gc-btn" aria-pressed="${vistaDashboard === "reconciliacao"}" style="${vistaDashboard === "reconciliacao" ? "background:#0f2d52;color:#fff" : ""}">Reconciliação mensal</button>
   ${canViewAgendaFinance(G.role) ? `<button id="btnVistaFaturacao" class="gc-btn" aria-pressed="${vistaDashboard === "faturacao"}" style="${vistaDashboard === "faturacao" ? "background:#0f2d52;color:#fff" : ""}">Faturação</button>` : ""}
 </div>`;
@@ -2242,7 +2243,7 @@ ${pendVencidos.length > 0 ? `
             entidades, registosFiltrados: registos, clinicPricesByClinicId, navLabel,
           })
         : (vistaGeral === "novo"
-            ? vistaPrincipalToggleHTML + (vistaDashboard === "panorama" ? panoramaGeralHTML : vistaDashboard === "externas" ? externasHTML : avisoFecho + dashboardHTML + registoManualHTML)
+            ? vistaPrincipalToggleHTML + (vistaDashboard === "panorama" ? panoramaGeralHTML : vistaDashboard === "externas" ? externasHTML : avisoFecho + dashboardHTML)
             : classicoHTML);
 
     const faturacao = content.querySelector("[data-rd-faturacao]");
