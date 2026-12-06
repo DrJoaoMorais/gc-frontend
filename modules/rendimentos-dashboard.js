@@ -1,8 +1,26 @@
 import { ACCOUNTANT } from './agenda-fecho-model.js';
 import { emailURL } from './agenda-contactos.js';
 
-function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtividade,contaParaTotal,classificarAto}) {
-  const meses = Array.from({length:12},()=>({avencas:0,consultas:0,atividade:0,dias:new Map(),registos:[],contagem:{consultas:0,PRP:0,Visco:0,outros:0}}));
+const TIPOS_ATO_ANUAL = [
+  ['primeira','Primeira Consulta'], ['reavaliacao','Consulta de Reavaliação'],
+  ['PRP','Plasma Rico em Plaquetas'], ['Visco','Viscossuplementação'],
+  ['teleconsulta','Teleconsulta'], ['revalidacao','Revalidação de tratamentos'],
+  ['relatorios','Relatórios'], ['outro','Outro'],
+];
+
+function tipoAtoAnual(tipo, categoria) {
+  const texto = String(tipo || '').normalize('NFD').replace(/\p{Diacritic}/gu,'').trim().toLowerCase();
+  if (texto === 'revalidacao de tratamentos') return 'revalidacao';
+  if (/^relatorios?$/.test(texto)) return 'relatorios';
+  if (categoria === 'Primeira Consulta') return 'primeira';
+  if (categoria === 'Reavaliação') return 'reavaliacao';
+  if (categoria === 'Teleconsulta') return 'teleconsulta';
+  if (categoria === 'PRP' || categoria === 'Visco') return categoria;
+  return 'outro';
+}
+
+function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtividade,contaParaTotal,classificarAto,recibosDoMes}) {
+  const meses = Array.from({length:12},()=>({avencas:0,consultas:0,atividade:0,dias:new Map(),registos:[],consultasRealizadas:0,contagem:Object.fromEntries(TIPOS_ATO_ANUAL.map(([key])=>[key,0]))}));
   const mesDaData = data => data?.startsWith(`${ano}-`) ? meses[Number(data.slice(5,7))-1] : undefined;
   for (const registo of row.regs) {
     const mes = mesDaData(registo.data);
@@ -13,10 +31,11 @@ function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtivid
     } else {
       mes.consultas += valor;
       if (contaParaTotal(registo.appt_status,registo.financial_status)) {
-        const tipo = classificarAto(registo.tipo_acto);
-        const chave = (['Primeira Consulta','Reavaliação','Teleconsulta'].includes(tipo) || /^consulta$/i.test(registo.tipo_acto?.trim())) ? 'consultas'
-          : ['PRP','Visco'].includes(tipo) ? tipo : 'outros';
-        mes.contagem[chave]++;
+        const tipo = tipoAtoAnual(registo.tipo_acto,classificarAto(registo.tipo_acto));
+        mes.contagem[tipo]++;
+        if (['primeira','reavaliacao','teleconsulta'].includes(tipo) || /^consulta$/i.test(registo.tipo_acto?.trim())) {
+          mes.consultasRealizadas++;
+        }
       }
       mes.dias.set(registo.data,(mes.dias.get(registo.data)||0)+valor);
     }
@@ -44,30 +63,41 @@ function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtivid
   }).join('');
   const cards = meses.map((mes,i)=>{
     const nome = nomeMes.format(new Date(Date.UTC(ano,i,1)));
-    return `<div class="rd-year-cards" data-rd-year-detail="${i}" ${i===ativo?'':'hidden'}>
-        <div><small>Total anual</small><strong>${eur(totais.reduce((a,b)=>a+b,0))}</strong></div>
-        <div><small>${escape(nome)} ${ano}${i===mesAtual?' · mês atual':''}</small><strong>${eur(totais[i])}</strong></div>
-        <div><small>Consultas</small><strong>${mes.contagem.consultas}</strong></div>
-        <div><small>Procedimentos</small><strong>PRP ${mes.contagem.PRP} · Visco ${mes.contagem.Visco}</strong>${mes.contagem.outros?`<small>Outros atos · ${mes.contagem.outros}</small>`:''}</div>
-      </div>`;
+    const chave = `${ano}-${String(i+1).padStart(2,'0')}`;
+    return `<div class="rd-year-summary" data-rd-year-detail="${i}" ${i===ativo?'':'hidden'}>
+      <div class="rd-panel-head"><h2>${escape(nome)} ${ano}${i===mesAtual?' · mês atual':''}</h2>
+        <button type="button" class="rd-recibo-mensal rd-primary" data-entidade="${escape(row.entidade.id)}" data-mes="${chave}">PDF mensal</button>
+      </div>
+      <div class="rd-year-cards">
+        <div><small>Honorários do mês</small><strong>${eur(totais[i])}</strong></div>
+        <div><small>Consultas</small><strong>${mes.consultasRealizadas}</strong></div>
+        <div><small>PRP</small><strong>${mes.contagem.PRP}</strong></div>
+        <div><small>Visco</small><strong>${mes.contagem.Visco}</strong></div>
+      </div>
+    </div>`;
   }).join('');
   const html = meses.map((mes,i)=>{
     const nome = nomeMes.format(new Date(Date.UTC(ano,i,1)));
+    const chave = `${ano}-${String(i+1).padStart(2,'0')}`;
+    const recibos = recibosDoMes(chave);
     return `<section class="rd-year-month" data-rd-year-detail="${i}" ${i===ativo?'':'hidden'}>
-      <header><h3>${escape(nome)}</h3>
+      <section class="rd-year-types"><h3>Tipos de ato · ${escape(nome)}</h3>
+        <dl>${TIPOS_ATO_ANUAL.map(([key,label])=>`<div><dt>${label}</dt><dd>${mes.contagem[key]}</dd></div>`).join('')}</dl>
+      </section>
+      <header><h3>Dias e honorários · ${escape(nome)}</h3>
       <div class="rd-year-month-values"><span>Avença <strong>${eur(mes.avencas)}</strong></span>
         <span>Consultas e atos <strong>${eur(mes.consultas)}</strong></span>
         ${mes.registos.length?`<span>Outra atividade <strong>${eur(mes.atividade)}</strong></span>`:''}</div>
-        ${mes.dias.size || mes.registos.length || mes.avencas ? `<button type="button" class="rd-recibo-mensal" data-entidade="${escape(row.entidade.id)}" data-mes="${ano}-${String(i+1).padStart(2,'0')}">PDF mensal</button>` : ''}
+        ${recibos ? '' : `<button type="button" class="rd-clinic-link" data-rd-open-month="${chave}">Faturas e recibos →</button>` }
       </header>
       ${mes.dias.size ? `<ul>${[...mes.dias].sort(([a],[b])=>a.localeCompare(b)).map(([dia,valor])=>`<li>
         <button type="button" class="rd-clinic-link" data-rd-entidade="${escape(row.entidade.id)}" data-rd-dia="${escape(dia)}">${dataFmt(dia)} →</button><span>${eur(valor)}</span></li>`).join('')}</ul>`:''}
       ${mes.registos.length ? `<ul>${mes.registos.map(item=>`<li><span>${dataFmt(item.data_inicio)} · ${escape(item.descricao || 'Atividade registada')}</span><span>${eur(valorAtividade(item))}</span></li>`).join('')}</ul>`:''}
       ${mes.dias.size || mes.registos.length || mes.avencas ? '' : '<p class="rd-empty">Sem atividade registada neste mês.</p>'}
+      ${recibos ? `<details class="rd-year-receipts"><summary>Faturas e recibos</summary>${recibos}</details>` : ''}
     </section>`;
   }).join('');
-  return `<section class="rd-panel rd-year-chart"><div class="rd-panel-head"><h2>Atividade por mês · ${ano}</h2></div>
-    ${cards}<div class="rd-year-chart-scroll"><div class="rd-year-bars" role="group" aria-label="Selecionar mês">${barras}</div></div>
+  return `<section class="rd-panel rd-year-chart">${cards}<div class="rd-panel-head"><h2>Honorários ao longo do ano</h2><strong>${eur(totais.reduce((a,b)=>a+b,0))}</strong></div><div class="rd-year-chart-scroll"><div class="rd-year-bars" role="group" aria-label="Selecionar mês">${barras}</div></div>
     ${html}</section>`;
 
 }
@@ -223,7 +253,8 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
         : '';
       body=`<div class="rd-metrics">${metric(web ? 'Honorários registados' : 'Honorários do dia' ,regs.reduce((s,r)=>s+honorario(r),0),`${regs.length} registo(s)`)}</div><section class="rd-panel"><div class="rd-panel-head"><h2>Doentes deste dia</h2><div class="rd-actions">${actions}</div></div>${regs.length?tabelaDoentes(regs, web):'<div class="rd-empty">Sem consultas neste dia.</div>'}${web ? '<div class="rd-detail" data-rd-faturacao-host hidden></div>' : ''}</section>${web?'':painelFaturacao(ts)}${documentoMensal}`;
     } else if (anoAnalise && !pendencias) {
-      body = renderAnoClinica({row:c,ano:anoAnalise,mesEscolhido:selecao.anoMes?.ano===anoAnalise ? selecao.anoMes?.mes : undefined,eur,escape,honorario,valorAtividade,contaParaTotal,classificarAto});
+      body = renderAnoClinica({row:c,ano:anoAnalise,mesEscolhido:selecao.anoMes?.ano===anoAnalise ? selecao.anoMes?.mes : undefined,eur,escape,honorario,valorAtividade,contaParaTotal,classificarAto,
+        recibosDoMes:chave=>web || c.atividade ? "" : painelFaturacao(tsDaLinha(c).filter(t=>t.data?.startsWith(chave)))});
     } else if (pendencias) {
       const tasks = tarefasPendentes(c);
       body = ((tasks.length ? painelFaturacao(tasks,web ? c.entidade : null) : '') + atividadeHTML
@@ -274,6 +305,15 @@ export function buildReciboMensalHTML({ entidade, registos, mes, eur, escape, co
 }
 
 function dashboardStyles(){ return `<style>
+.rd-dashboard:has(.rd-year-chart){font-family:Outfit,system-ui,sans-serif}
+.rd-year-chart button{font-family:inherit}
+.rd-year-summary h2{margin:0;text-transform:capitalize}
+.rd-year-types{margin:0 0 16px}
+.rd-year-types dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:5px 12px;margin:6px 0}
+.rd-year-types dl>div{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;background:#f1f5f9;border-radius:6px}
+.rd-year-types dd{margin:0;font-weight:700}
+.rd-year-receipts{margin-top:12px}
+.rd-year-receipts summary{color:#1768b1;cursor:pointer;font-weight:600}
 .rd-year-chart{display:flex;flex-direction:column}
 .rd-year-chart-scroll{overflow-x:auto;padding:8px 18px 14px}
 .rd-year-bars{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:4px;min-width:450px}

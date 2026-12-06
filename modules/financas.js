@@ -50,6 +50,16 @@ async function loadEntidades() {
   return data || [];
 }
 
+async function loadFinancasPages(query) {
+  const rows = [];
+  for (let offset=0;;offset+=500) {
+    const {data,error} = await query().range(offset,offset+499);
+    if (error) throw error;
+    rows.push(...(data||[]));
+    if ((data||[]).length<500) return rows;
+  }
+}
+
 /* ---- FA.2 — loadRegistos ---- */
 async function loadRegistos({ mes, ano, dataIni, dataFim, allPages = false } = {}) {
   let inicio, fim;
@@ -76,15 +86,7 @@ async function loadRegistos({ mes, ano, dataIni, dataFim, allPages = false } = {
     .gte("data", inicio)
     .lt("data", fim)
     .order("data", { ascending: false }).order("id");
-  if (allPages) {
-    const rows = [];
-    for (let offset=0;;offset+=500) {
-      const {data,error} = await query().range(offset,offset+499);
-      if (error) throw error;
-      rows.push(...(data||[]));
-      if ((data||[]).length<500) return rows;
-    }
-  }
+  if (allPages) return loadFinancasPages(query);
   const { data, error } = await query();
   if (error) throw error;
   return data || [];
@@ -135,7 +137,7 @@ async function deleteRegisto(id) {
 }
 
 /* ---- FA.7 — loadPresencas ---- */
-async function loadPresencas({ mes, ano, dataIni, dataFim } = {}) {
+async function loadPresencas({ mes, ano, dataIni, dataFim, allPages = false } = {}) {
   let inicio, fim;
   if (dataIni && dataFim) {
     inicio = dataIni;
@@ -148,12 +150,14 @@ async function loadPresencas({ mes, ano, dataIni, dataFim } = {}) {
     const anoFim = mes === 12 ? ano + 1 : ano;
     fim = `${anoFim}-${String(mesFim).padStart(2,"0")}-01`;
   }
-  const { data, error } = await window.sb
+  const query = () => window.sb
     .from("presencas")
     .select("*")
     .gte("data_inicio", inicio)
     .lt("data_inicio", fim)
-    .order("data_inicio", { ascending: false });
+    .order("data_inicio", { ascending: false }).order("id");
+  if (allPages) return loadFinancasPages(query);
+  const { data, error } = await query();
   if (error) throw error;
   return data || [];
 }
@@ -209,7 +213,7 @@ async function deletePresenca(id) {
 }
 
 /* ---- FA.11 — controlo administrativo de faturação (separado dos honorários) ---- */
-async function loadControloFaturacao({ mes, ano, dataIni, dataFim } = {}) {
+async function loadControloFaturacao({ mes, ano, dataIni, dataFim, allPages = false } = {}) {
   let inicio, fim;
   if (dataIni && dataFim) {
     inicio = dataIni;
@@ -222,11 +226,13 @@ async function loadControloFaturacao({ mes, ano, dataIni, dataFim } = {}) {
     const anoFim = mes === 12 ? ano + 1 : ano;
     fim = `${anoFim}-${String(mesFim).padStart(2, "0")}-01`;
   }
-  const { data, error } = await window.sb
+  const query = () => window.sb
     .from("controlo_faturacao")
     .select("*")
     .gte("data_referencia", inicio)
-    .lt("data_referencia", fim);
+    .lt("data_referencia", fim).order("data_referencia").order("entidade_id").order("granularidade").order("chave");
+  if (allPages) return loadFinancasPages(query);
+  const { data, error } = await query();
   if (error) throw error;
   return data || [];
 }
@@ -1870,11 +1876,12 @@ export async function renderFinancas() {
       const loadParams = periodoIni && periodoFim
         ? { dataIni: periodoIni, dataFim: periodoFim }
         : { mes, ano };
+      const allPages = Boolean(periodoIni && periodoFim && periodoIni.slice(5)==="01-01" && periodoFim.slice(5)==="12-31");
       [entidades, registos, presencas, controloFaturacao] = await Promise.all([
         loadEntidades(),
-        loadRegistos({...loadParams,allPages: Boolean(periodoIni && periodoFim && periodoIni.slice(5)==="01-01" && periodoFim.slice(5)==="12-31")}),
-        loadPresencas(loadParams),
-        loadControloFaturacao(loadParams)
+        loadRegistos({...loadParams,allPages}),
+        loadPresencas({...loadParams,allPages}),
+        loadControloFaturacao({...loadParams,allPages})
       ]);
     } catch (e) {
       console.error("renderFinancas load falhou:", e);
@@ -2696,15 +2703,37 @@ ${pendVencidos.length > 0 ? `
       periodoIni=""; periodoFim="";
       render();
     });
+    const abrirResumoClinica = entidadeId => {
+      const anoResumo = Number(periodoIni?.slice(0,4)) || ano;
+      selecaoDashboard = {
+        entidadeId, dia:null,
+        periodoOrigem:{inicio:periodoIni,fim:periodoFim,ano,mes},
+      };
+      periodoIni = `${anoResumo}-01-01`;
+      periodoFim = `${anoResumo}-12-31`;
+      vistaDashboard = "dashboard";
+    };
     content.querySelectorAll("[data-conf-entidade]").forEach(button => {
       button.onclick = () => {
-        selecaoDashboard = { entidadeId: button.dataset.confEntidade, dia: null };
-        vistaDashboard = "dashboard";
+        abrirResumoClinica(button.dataset.confEntidade);
         render();
       };
     });
     const yearChart = content.querySelector(".rd-year-chart");
+    if (yearChart && !document.querySelector('link[href*="family=Outfit"]')) {
+      const font = document.createElement("link");
+      font.rel = "stylesheet";
+      font.href = "https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap";
+      document.head.append(font);
+    }
     yearChart?.addEventListener("click",event=>{
+      const monthLink = event.target.closest("[data-rd-open-month]");
+      if (monthLink) {
+        [ano,mes] = monthLink.dataset.rdOpenMonth.split("-").map(Number);
+        periodoIni = ""; periodoFim = "";
+        render().then(()=>content.querySelector(".rd-header h1")?.scrollIntoView({block:"start"}));
+        return;
+      }
       const button = event.target.closest("[data-rd-year-month]");
       if (!button) return;
       const month = button.dataset.rdYearMonth;
@@ -2715,12 +2744,21 @@ ${pendVencidos.length > 0 ? `
     // A navegação reproduz clínica -> dias -> doentes.
     content.querySelectorAll("[data-rd-entidade]").forEach(btn => {
       btn.addEventListener("click", async () => {
-        selecaoDashboard = {
-          entidadeId:btn.dataset.rdEntidade || null,
-          dia:btn.dataset.rdDia || null,
-          anoMes:modoAtivo==="ano" && btn.dataset.rdEntidade===selecaoDashboard.entidadeId ? selecaoDashboard.anoMes : undefined,
-          pendencias:btn.hasAttribute("data-rd-pendencias"),
-        };
+        const entidadeId = btn.dataset.rdEntidade || null;
+        const pendencias = btn.hasAttribute("data-rd-pendencias");
+        if (entidadeId && !selecaoDashboard.entidadeId && !pendencias) {
+          abrirResumoClinica(entidadeId);
+        } else {
+          const origem = selecaoDashboard.periodoOrigem;
+          if (!entidadeId && origem) {
+            periodoIni = origem.inicio; periodoFim = origem.fim; ano = origem.ano; mes = origem.mes;
+          }
+          selecaoDashboard = {
+            entidadeId, dia:btn.dataset.rdDia || null, pendencias,
+            periodoOrigem:entidadeId ? origem : undefined,
+            anoMes:modoAtivo==="ano" && entidadeId===selecaoDashboard.entidadeId ? selecaoDashboard.anoMes : undefined,
+          };
+        }
         await render();
         if (btn.hasAttribute("data-rd-abrir-faturacao")) content.querySelector("[data-rd-faturacao]")?.click();
         content.querySelector(".rd-header h1")?.scrollIntoView({block:"start"});
