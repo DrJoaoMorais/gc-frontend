@@ -109,3 +109,17 @@
 .rd-agenda-pending input{min-width:0;padding:7px;border:1px solid #b8c8db;border-radius:8px}
 .rd-agenda-pending [data-review-matches]{grid-column:2}
 .rd-agenda-pending button{margin:0 5px 5px 0}
+
+.rd-image-drop{display:grid;gap:7px;background:#fff;margin:10px 0}
+.rd-image-drop:focus-within,.rd-image-drop.rd-image-hover{outline:2px solid #477f68;outline-offset:2px;background:#f0f7f3}
+.rd-image-actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap;font-size:12px}
+.rd-external-card .rd-image-select{position:relative;display:inline-flex;cursor:pointer;margin:0}
+.rd-image-select input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.rd-image-drop [data-file-count]{font-size:13px;font-weight:650}
+.rd-image-drop [data-file-error]{color:#8a3641}
+.rd-image-drop [data-file-error]:empty{display:none}
+.rd-image-drop ul{list-style:none;padding:0;margin:0}
+.rd-image-drop li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:4px 0}
+.rd-image-drop li span{overflow-wrap:anywhere;min-width:0;font-size:12px}
+.rd-image-drop li button{border:0;background:none;color:#8a3641;cursor:pointer}
+.rd-image-read{display:grid;justify-items:start;gap:4px;margin-bottom:8px}

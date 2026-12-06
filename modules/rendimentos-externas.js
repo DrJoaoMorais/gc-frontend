@@ -17,6 +17,7 @@ const cintramedicaRates = [
 
 const bucket = 'gc-agendas-externas';
 const allowedImages = new Set(['image/png','image/jpeg','image/webp','image/heic','image/heif']);
+const imageExtensions = {png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',webp:'image/webp',heic:'image/heic',heif:'image/heif'};
 const money = new Intl.NumberFormat('pt-PT',{style:'currency',currency:'EUR'});
 const cents = value => value == null || value === '' ? null : Math.round(Number(value)*100);
 const searchKey = value => value.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase();
@@ -71,9 +72,17 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
         <h4>Registo do dia</h4>
         <label>Data das consultas<input type="date" name="date" required></label>
         <label>Honorários do dia (€)<input type="number" step=".01" min=".01" name="amount" required></label>
-        <label class="rd-image-drop">Anexar ou arrastar imagens da agenda<input type="file" accept="image/png,image/jpeg,image/webp,image/heic,image/heif" multiple></label>
-        <span data-file-count></span>
-        ${entity.nome==='Cintramédica' ? '<button type="button" class="gc-btn" data-read-agenda disabled>Ler imagens do Clicloud</button><small>Usa capturas completas de «Consultas Efetuadas».</small>' : ''}
+        <div class="rd-image-drop" tabindex="0" aria-label="Imagens da agenda. Arrasta ou cola aqui.">
+          <strong>Imagens da agenda</strong>
+          <div class="rd-image-actions">
+            <label class="gc-btn rd-image-select">Escolher imagens<input type="file" accept="image/png,image/jpeg,image/webp,image/heic,image/heif,.heic,.heif" multiple></label>
+            <span>ou arrasta ou cola aqui com ⌘V</span>
+          </div>
+          <div data-file-count role="status">Ainda sem imagens.</div>
+          <ul data-file-list hidden></ul>
+          <small data-file-error role="alert"></small>
+        </div>
+        ${entity.nome==='Cintramédica' ? '<div class="rd-image-read"><button type="button" class="gc-btn" data-read-agenda disabled>Ler imagens do Clicloud</button><small>Usa capturas completas de «Consultas Efetuadas».</small></div>' : ''}
         <button type="submit" class="gc-btn">Registar dia</button>
       </form>
       <section class="rd-external-card">
@@ -140,22 +149,49 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
     placeEditor();
   }
   const calculate = () => clinicDayTotals(rates,rates.map(([name])=>quantities.get(name)));
-  const addFiles = incoming => {
+  const drop = fileInput.closest('.rd-image-drop');
+  const fileList = drop.querySelector('[data-file-list]');
+  let readingAgenda=false;
+  function refreshImages() {
+    drop.querySelector('[data-file-count]').textContent = files.length
+      ? `${files.length} ${files.length===1?'imagem pronta':'imagens prontas'}.`
+      : 'Ainda sem imagens.';
+    fileList.hidden = files.length===0;
+    fileList.innerHTML = files.map((file,index)=>`<li><span>${escape(file.name)}</span><button type="button" data-remove-file="${index}" aria-label="Remover ${escape(file.name)}">Remover</button></li>`).join('');
+    const button = host.querySelector('[data-read-agenda]');
+    if (button) button.disabled = !files.length || readingAgenda;
+    host.querySelector('[data-agenda-review]').hidden=true;
+  }
+  function addFiles(incoming) {
+    let rejected=0;
     for (const file of incoming) {
-      if (!allowedImages.has(file.type) || file.size>10485760) { status('Usa imagens PNG, JPEG, WebP ou HEIC até 10 MB.'); continue; }
-      if (!files.some(f=>f.name===file.name && f.size===file.size && f.lastModified===file.lastModified)) files.push(file);
+      const extension=file.name.split('.').at(-1).toLowerCase();
+      const type=allowedImages.has(file.type) ? file.type : imageExtensions[extension];
+      if (!type || !file.size || file.size>10485760) {rejected++; continue;}
+      if (files.some(f=>f.name===file.name && f.size===file.size && f.lastModified===file.lastModified)) continue;
+      files.push(type===file.type ? file : new File([file],file.name,{type,lastModified:file.lastModified}));
     }
-    host.querySelector('[data-file-count]').textContent = files.length ? `${files.length} imagem(ns)` : '';
-    const readButton = host.querySelector('[data-read-agenda]');
-    if (readButton) {
-      readButton.disabled = !files.length;
-      host.querySelector('[data-agenda-review]').hidden=true;
-    }
-  };
+    drop.querySelector('[data-file-error]').textContent = rejected
+      ? 'Alguns ficheiros não foram aceites. Usa PNG, JPEG, WebP ou HEIC até 10 MB por imagem.' : '';
+    refreshImages();
+  }
   fileInput.onchange=()=>{ addFiles(fileInput.files); fileInput.value=''; };
-  const drop = fileInput.closest('label');
-  drop.ondragover=event=>event.preventDefault();
-  drop.ondrop=event=>{event.preventDefault();addFiles(event.dataTransfer.files);};
+  drop.ondragover=event=>{event.preventDefault();drop.classList.add('rd-image-hover');};
+  drop.ondragleave=event=>{if (!drop.contains(event.relatedTarget)) drop.classList.remove('rd-image-hover');};
+  drop.ondrop=event=>{event.preventDefault();drop.classList.remove('rd-image-hover');addFiles(event.dataTransfer.files);};
+  host.addEventListener('paste',event=>{
+    const incoming=[...(event.clipboardData?.files ?? [])];
+    if (!incoming.length) return;
+    event.preventDefault();
+    addFiles(incoming);
+  });
+  fileList.onclick=event=>{
+    const button=event.target.closest('[data-remove-file]');
+    if (!button) return;
+    files.splice(Number(button.dataset.removeFile),1);
+    refreshImages();
+    drop.focus();
+  };
   body.oninput=event=>{
     if (event.target.dataset.quantity==null) return;
     invalidateCalculatedAmount();
@@ -270,6 +306,7 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
   const readButton = host.querySelector('[data-read-agenda]');
   const review = host.querySelector('[data-agenda-review]');
   if (readButton) readButton.onclick=async()=>{
+    readingAgenda=true;
     readButton.disabled=true;
     review.hidden=true;
     try {
@@ -278,7 +315,7 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
       const sourceFiles=[...files];
       const result=await readClicloudAgenda(sourceFiles,date,(index,total)=>status(`A ler imagem ${index} de ${total}…`));
       if (!host.isConnected) return;
-      if (files.length!==sourceFiles.length) {status('Foram acrescentadas imagens. Volta a ler a agenda.');return;}
+      if (files.length!==sourceFiles.length || files.some((file,i)=>file!==sourceFiles[i])) {status('A seleção de imagens mudou. Volta a ler a agenda.');return;}
       if (!result.records.length) {status('Não foram lidas linhas para este dia. Confirma a data e usa capturas completas do Clicloud.');return;}
       const dates=[...new Set(result.records.map(record=>record.date))];
       if (dates.length!==1) {status('As imagens incluem várias datas. Escolhe a data das consultas e volta a ler.');return;}
@@ -361,7 +398,7 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
     } catch (error) {
       console.error('Falha na leitura local da agenda.',error);
       status('Não foi possível ler estas imagens. Podes continuar a introduzir as quantidades manualmente.');
-    } finally {readButton.disabled=!files.length;}
+    } finally {readingAgenda=false;readButton.disabled=!files.length;}
   };
   day.onsubmit=async event=>{
     event.preventDefault();
