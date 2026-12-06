@@ -1537,7 +1537,7 @@ function buildDashboardRendimentosHTML(ctx) {
   return renderRendimentosDashboard({
     clinicas: porClinica, entidades, registos: registosFiltrados,
     tarefas: tarefasFaturacao, presencas, entidadesAtividade: ctx.externalBilling, reconciliacao: ctx.reconciliacao, periodoHTML: periodBarHTML, periodoLabel: navLabel,
-    eur: pgEur, escape: escapeHtml, contaParaTotal, selecao: selecaoDashboard, mes, ano, anoAnalise: modoAtivo==="ano" ? Number(periodoIni.slice(0,4)) : null, faturacaoWeb: canViewAgendaFinance(G.role),
+    eur: pgEur, escape: escapeHtml, contaParaTotal, selecao: selecaoDashboard, mes, ano, anoAnalise: modoAtivo==="ano" ? Number(periodoIni.slice(0,4)) : null, classificarAto, faturacaoWeb: canViewAgendaFinance(G.role),
   });
 }
 
@@ -2703,12 +2703,22 @@ ${pendVencidos.length > 0 ? `
         render();
       };
     });
+    const yearChart = content.querySelector(".rd-year-chart");
+    yearChart?.addEventListener("click",event=>{
+      const button = event.target.closest("[data-rd-year-month]");
+      if (!button) return;
+      const month = button.dataset.rdYearMonth;
+      selecaoDashboard.anoMes = {ano:Number(periodoIni.slice(0,4)),mes:Number(month)};
+      yearChart.querySelectorAll("[data-rd-year-month]").forEach(item=>item.setAttribute("aria-pressed",String(item===button)));
+      yearChart.querySelectorAll("[data-rd-year-detail]").forEach(item=>{item.hidden=item.dataset.rdYearDetail!==month;});
+    });
     // A navegação reproduz clínica -> dias -> doentes.
     content.querySelectorAll("[data-rd-entidade]").forEach(btn => {
       btn.addEventListener("click", async () => {
         selecaoDashboard = {
           entidadeId:btn.dataset.rdEntidade || null,
           dia:btn.dataset.rdDia || null,
+          anoMes:modoAtivo==="ano" && btn.dataset.rdEntidade===selecaoDashboard.entidadeId ? selecaoDashboard.anoMes : undefined,
           pendencias:btn.hasAttribute("data-rd-pendencias"),
         };
         await render();
