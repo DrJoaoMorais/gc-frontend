@@ -1,56 +1,6 @@
 import { ACCOUNTANT } from './agenda-fecho-model.js';
 import { emailURL } from './agenda-contactos.js';
 
-function painelAnaliseAnual() {
-  return `<details class="rd-panel rd-year" data-rd-annual>
-    <summary>Análise anual · honorários e recibos</summary>
-    <form class="rd-actions">
-      <label>De <input type="month" name="from" value="2026-02" required></label>
-      <label>Até <input type="month" name="to" value="2026-11" required></label>
-      <button type="submit">Ver meses</button>
-    </form>
-    <div data-rd-annual-result aria-live="polite"></div>
-  </details>`;
-}
-
-export function renderAnaliseAnual({from,to,registos,presencas,controlo,entidades,eur,escape,contaParaTotal}) {
-  const meses = new Map();
-  const [anoIni,mesIni] = from.split('-').map(Number);
-  for (const cursor = new Date(Date.UTC(anoIni,mesIni-1,1)); cursor.toISOString().slice(0,7)<=to; cursor.setUTCMonth(cursor.getUTCMonth()+1)) {
-    meses.set(cursor.toISOString().slice(0,7),{honorarios:0,recibos:0,recebido:0});
-  }
-  const gran = new Map(entidades.map(e=>[e.id,e.faturacao_granularidade]));
-  const estados = new Map(controlo.map(r=>[`${r.entidade_id}|${r.granularidade}|${r.chave}`,r]));
-  for (const r of registos) {
-    const mes = meses.get(r.data?.slice(0,7));
-    if (!mes || !contaParaTotal(r.appt_status,r.financial_status)) continue;
-    const valor = Number(r.valor || 0);
-    const tipo = gran.get(r.entidade_id);
-    const chave = tipo==='mensal' ? r.data.slice(0,7) : tipo==='dia' ? r.data : r.id;
-    const estado = (tipo!=='mensal' || r.tipo_acto==='Avença mensal') && estados.get(`${r.entidade_id}|${tipo}|${chave}`);
-    mes.honorarios += valor;
-    if (estado?.recibo_emitido_at || estado?.estado==='recibo_emitido') mes.recibos += valor;
-    if (estado?.pago_at || estado?.estado==='pago') mes.recebido += valor;
-  }
-  for (const r of presencas) {
-    const mes = meses.get(r.data_inicio?.slice(0,7));
-    if (!mes || r.financial_status==='honorarios_dispensados') continue;
-    const valor = Number(r.valor_calculado || 0);
-    mes.honorarios += valor;
-    if (r.financial_status==='recibo_enviado') mes.recibos += valor;
-    if (r.financial_status==='pago') mes.recebido += valor;
-  }
-  const valores = r => [r.honorarios,r.recibos,r.recebido,r.honorarios-r.recebido].map(v=>`<td class="rd-num">${eur(v)}</td>`).join('');
-  const total = [...meses.values()].reduce((s,r)=>({
-    honorarios:s.honorarios+r.honorarios,recibos:s.recibos+r.recibos,recebido:s.recebido+r.recebido,
-  }),{honorarios:0,recibos:0,recebido:0});
-  const label = new Intl.DateTimeFormat('pt-PT',{month:'long',year:'numeric',timeZone:'UTC'});
-  return `<div class="rd-table-wrap"><table><thead><tr><th>Mês</th><th class="rd-num">Honorários</th><th class="rd-num">Recibo confirmado</th><th class="rd-num">Recebido confirmado</th><th class="rd-num">Recebimento por confirmar</th></tr></thead>
-    <tbody>${[...meses].map(([key,r])=>`<tr><th scope="row"><button type="button" class="rd-clinic-link" data-rd-annual-month="${key}">${escape(label.format(new Date(key+'-01T00:00:00Z')))} →</button></th>${valores(r)}</tr>`).join('')}</tbody>
-    <tfoot><tr><th scope="row">Total do período</th>${valores(total)}</tr></tfoot></table></div>
-    <p class="rd-note">Valores atribuídos ao mês da atividade. As confirmações refletem os estados registados no GC.</p>`;
-}
-
 /* Interface clínica -> dias -> doentes. Só usa os dados já carregados. */
 export function renderRendimentosDashboard({ clinicas, entidades, registos, tarefas, presencas = [], entidadesAtividade = [], reconciliacao = false, periodoHTML, periodoLabel, eur, escape, contaParaTotal, selecao = {}, mes, ano, faturacaoWeb = false }) {
   const rows = clinicas.map(c => ({ entidade: c.entidade, regs: c.regs, hon: c.hon }));
@@ -211,7 +161,7 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
       body=`<div class="rd-metrics">${metric('Honorários do período',c.hon+(c.honAtividade||0),'Valores registados')}${metric('Recebido confirmado',recebido(c)+(c.atividade||[]).filter(item=>item.financial_status==='pago').reduce((total,item)=>total+valorAtividade(item),0),'Controlo de faturação')}</div>${web || (c.atividade && !c.regs.length) ? '' : painelFaturacao(tsDaLinha(c))}${atividadeHTML}${documentoMensal}${days.length?`<section class="rd-panel"><div class="rd-panel-head"><h2>Dias de consulta</h2><small>${web?'Escolhe um dia para consultar as faturas e os recibos':'Escolhe um dia para abrir a listagem dos doentes'}</small></div><div class="rd-table-wrap"><table><thead><tr><th>Dia</th><th>Realizadas</th><th>Faltas</th><th>Dispensas</th><th class="rd-num">Honorários</th></tr></thead><tbody>${days.map(d=>{const regs=acts.filter(r=>r.data===d);return `<tr><td><button class="rd-clinic-link" data-rd-entidade="${escape(c.entidade.id)}" data-rd-dia="${escape(d)}">${dataFmt(d)} →</button></td><td>${regs.filter(r=>contaParaTotal(r.appt_status,r.financial_status)).length}</td><td>${regs.filter(r=>estado(r)==='Falta').length}</td><td>${regs.filter(r=>estado(r)==='Dispensa de honorários').length}</td><td class="rd-num">${eur(regs.reduce((s,r)=>s+honorario(r),0))}</td></tr>`;}).join('')}</tbody></table></div></section>`:c.entidade.tipo!=='avenca'&&!c.atividade?'<section class="rd-panel"><div class="rd-empty">Sem consultas neste período.</div></section>':''}${avencas.length||c.entidade.tipo==='avenca'?`<section class="rd-panel"><div class="rd-panel-head"><h2>Avenças e componentes fixas</h2></div>${avencas.length?avencas.map(r=>`<div class="rd-task"><div><strong>${escape(String(r.data).slice(0,7))}</strong> · ${eur(honorario(r))}</div></div>`).join(''):'<div class="rd-empty">Sem registo de avença neste período.</div>'}</section>`:''}`;
     }
   }
-  return dashboardStyles()+`<div class="rd-dashboard"><div class="rd-actions">${back}</div><div class="rd-header"><div><h1>${escape(title)}</h1><div class="rd-muted">${escape(periodoLabel)}</div></div><div class="rd-period">${periodoHTML}</div></div>${!reconciliacao && !selecao.dia && !selecao.pendencias ? painelAnaliseAnual() : ""}${body}<p class="rd-footer">Valores dos registos carregados do GC. O PDF não confirma envio nem pagamento.</p></div>`;
+  return dashboardStyles()+`<div class="rd-dashboard"><div class="rd-actions">${back}</div><div class="rd-header"><div><h1>${escape(title)}</h1><div class="rd-muted">${escape(periodoLabel)}</div></div><div class="rd-period">${periodoHTML}</div></div>${body}<p class="rd-footer">Valores dos registos carregados do GC. O PDF não confirma envio nem pagamento.</p></div>`;
 }
 
 /* Documento de apoio ao recibo, não emite um recibo fiscal. Os valores
@@ -251,11 +201,6 @@ export function buildReciboMensalHTML({ entidade, registos, mes, eur, escape, co
 }
 
 function dashboardStyles(){ return `<style>
-.rd-year summary{padding:14px 18px;font-weight:700;cursor:pointer}
-.rd-year form,.rd-year .rd-note{margin:8px 18px 14px}
-.rd-year label{display:flex;align-items:center;gap:6px}
-.rd-year input{border:1px solid #d5dee9;border-radius:6px;padding:5px}
-.rd-year tfoot td,.rd-year tfoot th{font-weight:700}
 .rd-dashboard button.rd-pending-link{border:0;cursor:pointer;text-decoration:underline}
 .rd-dashboard .rd-task-people{margin:5px 0;padding-left:18px}
 
