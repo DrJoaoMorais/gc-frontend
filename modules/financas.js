@@ -1771,7 +1771,14 @@ function renderClinicasExternas(entities,selected,presencas,periodoLabel,eur,ati
   ].join("");
   return `<section class="gc-conf" aria-label="Outras Clínicas/Atividades">
     <link rel="stylesheet" href="/modules/faturacao-visual.css">
-    <div class="gc-conf-head"><h2>Outras Clínicas/Atividades</h2><span>${escapeHtml(periodoLabel)}</span></div>
+    <div class="gc-conf-head">
+      <h2>Outras Clínicas/Atividades</h2>
+      <div class="rd-external-month" role="group" aria-label="Navegação mensal">
+        <button type="button" class="gc-btn" id="finNavPrev" aria-label="Mês anterior">‹</button>
+        <span aria-live="polite">${escapeHtml(periodoLabel)}</span>
+        <button type="button" class="gc-btn" id="finNavNext" aria-label="Mês seguinte">›</button>
+      </div>
+    </div>
     <div class="rd-external-toolbar" role="group" aria-label="Clínicas externas e atividades">
       ${buttons}
       ${canCreate ? '<button type="button" class="gc-btn rd-add-external" data-add-external aria-controls="rd-new-external" aria-expanded="false" aria-label="Adicionar clínica externa ou atividade">+</button>' : ''}
@@ -2666,6 +2673,7 @@ ${pendVencidos.length > 0 ? `
     content.querySelector("[data-conf-registar]")?.addEventListener("click",event=>{
       clinicaExternaAtiva=event.currentTarget.dataset.confRegistar;
       vistaDashboard="externas";
+      periodoIni=""; periodoFim="";
       render();
     });
     content.querySelectorAll("[data-conf-entidade]").forEach(button => {
@@ -2885,12 +2893,15 @@ ${pendVencidos.length > 0 ? `
     }));
     /* Setas universais: saltam pela unidade activa */
     const _shiftIso = (iso, n) => { const x = new Date(iso + "T00:00:00"); x.setDate(x.getDate() + n); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}-${String(x.getDate()).padStart(2, "0")}`; };
-    const _nav = dir => {
+    const _nav = async dir => {
+      const externalMonth = content.querySelector(".rd-external-month");
+      if (externalMonth) externalMonth.querySelectorAll("button").forEach(button=>button.disabled=true);
       if (modoAtivo === "mes") { mes += dir; if (mes < 1) { mes = 12; ano--; } if (mes > 12) { mes = 1; ano++; } periodoIni = ""; periodoFim = ""; }
       else if (modoAtivo === "dia") { const x = _shiftIso(periodoIni, dir); periodoIni = x; periodoFim = x; }
       else if (modoAtivo === "semana") { const s = semanaInfo(_shiftIso(periodoIni, dir * 7)); periodoIni = s.inicio; periodoFim = s.fim; }
       else if (modoAtivo === "ano") { const y = Number(periodoIni.slice(0, 4)) + dir; periodoIni = `${y}-01-01`; periodoFim = `${y}-12-31`; }
-      render();
+      await render();
+      if (externalMonth) content.querySelector(dir < 0 ? ".rd-external-month #finNavPrev" : ".rd-external-month #finNavNext")?.focus({preventScroll:true});
     };
     document.getElementById("finNavPrev")?.addEventListener("click", () => _nav(-1));
     document.getElementById("finNavNext")?.addEventListener("click", () => _nav(1));
