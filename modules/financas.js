@@ -33,7 +33,7 @@
 
 import { G } from "./state.js";
 import { bindExternalClinic, openExternalAgendaImages } from "./rendimentos-externas.js";
-import { renderRendimentosDashboard, buildReciboMensalHTML } from "./rendimentos-dashboard.js";
+import { renderRendimentosDashboard, buildReciboMensalHTML, renderAnaliseAnual } from "./rendimentos-dashboard.js";
 import { escapeHtml } from "./helpers.js";
 import { canViewAgendaFinance } from "./agenda-permissoes.js";
 
@@ -48,6 +48,16 @@ async function loadEntidades() {
     .order("nome", { ascending: true });
   if (error) throw error;
   return data || [];
+}
+
+async function loadFinancasPages(query) {
+  const rows = [];
+  for (let offset=0;;offset+=500) {
+    const {data,error} = await query().range(offset,offset+499);
+    if (error) throw error;
+    rows.push(...(data||[]));
+    if ((data||[]).length<500) return rows;
+  }
 }
 
 /* ---- FA.2 — loadRegistos ---- */
@@ -76,15 +86,7 @@ async function loadRegistos({ mes, ano, dataIni, dataFim, allPages = false } = {
     .gte("data", inicio)
     .lt("data", fim)
     .order("data", { ascending: false }).order("id");
-  if (allPages) {
-    const rows = [];
-    for (let offset=0;;offset+=500) {
-      const {data,error} = await query().range(offset,offset+499);
-      if (error) throw error;
-      rows.push(...(data||[]));
-      if ((data||[]).length<500) return rows;
-    }
-  }
+  if (allPages) return loadFinancasPages(query);
   const { data, error } = await query();
   if (error) throw error;
   return data || [];
@@ -135,7 +137,7 @@ async function deleteRegisto(id) {
 }
 
 /* ---- FA.7 — loadPresencas ---- */
-async function loadPresencas({ mes, ano, dataIni, dataFim } = {}) {
+async function loadPresencas({ mes, ano, dataIni, dataFim, allPages = false } = {}) {
   let inicio, fim;
   if (dataIni && dataFim) {
     inicio = dataIni;
@@ -148,12 +150,14 @@ async function loadPresencas({ mes, ano, dataIni, dataFim } = {}) {
     const anoFim = mes === 12 ? ano + 1 : ano;
     fim = `${anoFim}-${String(mesFim).padStart(2,"0")}-01`;
   }
-  const { data, error } = await window.sb
+  const query = () => window.sb
     .from("presencas")
     .select("*")
     .gte("data_inicio", inicio)
     .lt("data_inicio", fim)
-    .order("data_inicio", { ascending: false });
+    .order("data_inicio", { ascending: false }).order("id");
+  if (allPages) return loadFinancasPages(query);
+  const { data, error } = await query();
   if (error) throw error;
   return data || [];
 }
@@ -209,7 +213,7 @@ async function deletePresenca(id) {
 }
 
 /* ---- FA.11 — controlo administrativo de faturação (separado dos honorários) ---- */
-async function loadControloFaturacao({ mes, ano, dataIni, dataFim } = {}) {
+async function loadControloFaturacao({ mes, ano, dataIni, dataFim, allPages = false } = {}) {
   let inicio, fim;
   if (dataIni && dataFim) {
     inicio = dataIni;
@@ -222,11 +226,13 @@ async function loadControloFaturacao({ mes, ano, dataIni, dataFim } = {}) {
     const anoFim = mes === 12 ? ano + 1 : ano;
     fim = `${anoFim}-${String(mesFim).padStart(2, "0")}-01`;
   }
-  const { data, error } = await window.sb
+  const query = () => window.sb
     .from("controlo_faturacao")
     .select("*")
     .gte("data_referencia", inicio)
-    .lt("data_referencia", fim);
+    .lt("data_referencia", fim).order("data_referencia").order("entidade_id").order("granularidade").order("chave");
+  if (allPages) return loadFinancasPages(query);
+  const { data, error } = await query();
   if (error) throw error;
   return data || [];
 }
@@ -2715,6 +2721,57 @@ ${pendVencidos.length > 0 ? `
         content.querySelector(".rd-header h1")?.scrollIntoView({block:"start"});
       });
     });
+    const annual = content.querySelector("[data-rd-annual]");
+    if (annual) {
+      const form = annual.querySelector("form");
+      const result = annual.querySelector("[data-rd-annual-result]");
+      const submit = form.querySelector("button");
+      const selectedEntity = entidades.find(e=>e.id===selecaoDashboard.entidadeId);
+      const ids = selectedEntity ? new Set([selectedEntity.id]) : null;
+      if (selectedEntity?.clinic_id && selectedEntity.tipo!=="avenca") {
+        entidades.filter(e=>e.tipo==="avenca" && e.clinic_id===selectedEntity.clinic_id).forEach(e=>ids.add(e.id));
+      }
+      const scoped = rows => ids ? rows.filter(r=>ids.has(r.entidade_id)) : rows;
+      let loaded = false;
+      const load = async () => {
+        if (submit.disabled || !form.reportValidity()) return;
+        const from = form.elements.from.value;
+        const to = form.elements.to.value;
+        if (to < from) {
+          result.textContent = "O último mês deve ser igual ou posterior ao primeiro.";
+          return;
+        }
+        const [year,month] = to.split("-").map(Number);
+        const lastDay = new Date(Date.UTC(year,month,0)).toISOString().slice(0,10);
+        submit.disabled = true;
+        result.textContent = "A carregar os meses…";
+        try {
+          const period = {dataIni:from+"-01", dataFim:lastDay, allPages:true};
+          const [registos,presencas,controlo] = await Promise.all([
+            loadRegistos(period),loadPresencas(period),loadControloFaturacao(period),
+          ]);
+          if (!annual.isConnected) return;
+          result.innerHTML = renderAnaliseAnual({from,to,registos:scoped(registos),presencas:scoped(presencas),
+            controlo:scoped(controlo),entidades,eur:pgEur,escape:escapeHtml,contaParaTotal});
+          loaded = true;
+        } catch (error) {
+          console.error(error);
+          result.textContent = "Não foi possível carregar a análise. Tenta novamente.";
+        } finally {
+          submit.disabled = false;
+        }
+      };
+      annual.ontoggle = () => { if (annual.open && !loaded) load(); };
+      form.onsubmit = event => { event.preventDefault(); load(); };
+      result.onclick = event => {
+        const button = event.target.closest("[data-rd-annual-month]");
+        if (!button) return;
+        [ano,mes] = button.dataset.rdAnnualMonth.split("-").map(Number);
+        periodoIni = ""; periodoFim = "";
+        render();
+      };
+    }
+
     content.querySelectorAll(".rd-recibo-mensal").forEach(btn => {
       btn.addEventListener("click", async () => {
         const ent = entidades.find(e => e.id === btn.dataset.entidade);
