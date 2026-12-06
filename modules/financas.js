@@ -1559,26 +1559,134 @@ function renderExternalBillingDetail(entity,rows,period) {
   </article>`;
 }
 
+const DEFAULT_FPF_TYPES = ["Estágio","Jogo","Treino"].map((name,index)=>({
+  id:String(index), name, rates:[{from:"", value:200}],
+}));
+
+function fpfRateAt(type,date) {
+  return type?.rates.findLast(rate=>rate.from <= date)?.value;
+}
+
+function renderFpfSettings(today) {
+  return `<details class="rd-external-card" data-fpf-settings>
+    <summary>Tipos de ação e valores</summary>
+    <form>
+      <label>Tipo a configurar <select name="existing"></select></label>
+      <label>Nome do tipo de ação <input name="name" maxlength="80" required></label>
+      <ul data-fpf-history></ul>
+      <div class="rd-external-activity-dates">
+        <label>Diária (€) <input name="value" type="number" min="0" max="9999999.99" step="0.01"></label>
+        <label>Em vigor a partir de <input name="from" type="date" value="${today}"></label>
+      </div>
+      <button class="gc-btn" type="submit">Guardar tipo e valor</button>
+    </form>
+    <p role="status"></p>
+  </details>`;
+}
+
+async function bindFpfSettings(panel,select,eur,onSelectionChange) {
+  const table = () => window.sb.from("fpf_activity_settings");
+  const editor = panel.querySelector("form");
+  const {existing,name,value,from} = editor.elements;
+  const status = panel.querySelector("[role=status]");
+  const history = panel.querySelector("[data-fpf-history]");
+  const submit = editor.querySelector("[type=submit]");
+  submit.disabled = true;
+  const {data,error} = await table().select("activity_types,revision").maybeSingle();
+  if (!panel.isConnected) return;
+  if (error) {
+    status.textContent = "Não foi possível carregar os tipos de ação. Continua disponível o registo com valor manual.";
+    return;
+  }
+  let revision = data?.revision;
+  let types = data?.activity_types ?? DEFAULT_FPF_TYPES;
+  const options = () => types.map(type=>`<option value="${escapeHtml(type.id)}">${escapeHtml(type.name)}</option>`).join("");
+  const refresh = (editId,selectedId) => {
+    existing.innerHTML = '<option value="">Novo tipo de ação</option>' + options();
+    select.innerHTML = options() + '<option value="">Outro (valor manual)</option>';
+    existing.value = editId;
+    select.value = selectedId;
+    existing.onchange();
+    onSelectionChange(types);
+  };
+  existing.onchange = () => {
+    const type = types.find(item=>item.id === existing.value);
+    name.value = type?.name ?? "";
+    value.value = "";
+    history.innerHTML = (type?.rates ?? []).map(rate=>`<li>${rate.from ? escapeHtml(rate.from.split("-").reverse().join("/")) : "Valor inicial"} · ${eur(rate.value)}</li>`).join("");
+  };
+  refresh("",types[0]?.id ?? "");
+  submit.disabled = false;
+  editor.onsubmit = async event => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    const type = types.find(item=>item.id === existing.value);
+    const label = name.value.trim();
+    const hasRate = value.value !== "";
+    if (!label || (!type && !hasRate) || (hasRate && !from.value)) {
+      status.textContent = "Indica o nome e, para uma nova diária, o valor e a data de entrada em vigor.";
+      return;
+    }
+    if (types.some(item=>item.id !== type?.id && item.name.toLocaleLowerCase("pt-PT") === label.toLocaleLowerCase("pt-PT"))) {
+      status.textContent = "Já existe um tipo de ação com esse nome.";
+      return;
+    }
+    const rates = type?.rates ?? [];
+    const updated = {
+      id:type?.id ?? crypto.randomUUID(), name:label,
+      rates:hasRate ? [...rates.filter(rate=>rate.from !== from.value), {from:from.value,value:value.valueAsNumber}]
+        .sort((a,b)=>a.from.localeCompare(b.from)) : rates,
+    };
+    const next = type ? types.map(item=>item.id === type.id ? updated : item) : [...types,updated];
+    const nextRevision = crypto.randomUUID();
+    const payload = {activity_types:next, revision:nextRevision};
+    submit.disabled = true;
+    try {
+      const request = revision ? table().update(payload).eq("revision",revision) : table().insert(payload);
+      const result = await request.select("revision").maybeSingle();
+      if (result.error || !result.data) {
+        status.textContent = result.error && result.error.code !== "23505"
+          ? "Não foi possível guardar a configuração." : "A configuração mudou noutra janela. Reabre a FPF e volta a tentar.";
+        return;
+      }
+      revision = nextRevision;
+      types = next;
+      refresh(updated.id,select.value);
+      status.textContent = "Configuração guardada.";
+    } catch (error) {
+      console.error(error);
+      status.textContent = "Não foi possível guardar a configuração.";
+    } finally {
+      submit.disabled = false;
+    }
+  };
+}
+
 function renderExternalActivityForm(entity) {
   const today = new Date().toLocaleDateString("sv-SE", {timeZone:"Europe/Lisbon"});
   const isFpf = entity.nome === "FPF";
-  return `<form class="rd-external-card rd-external-activity-form" data-day-form data-external-activity-form>
+  return `<div class="rd-activity-layout"><form class="rd-external-card rd-external-activity-form" data-day-form data-external-activity-form>
     <h4>Registar atividade</h4>
     <div class="rd-external-activity-dates">
       <label>Data de início <input type="date" name="start" value="${today}" required></label>
       <label>Data de fim <input type="date" name="end" min="${today}"></label>
     </div>
+    ${isFpf ? '<label>Tipo de ação <select name="activityType"><option value="">Outro (valor manual)</option></select></label><p data-fpf-rate-info></p>' : ''}
     <label>Descrição <input name="description" placeholder="${isFpf ? "Jogo, estágio ou treino" : "Descrição da atividade"}"></label>
     <label>Valor por dia (€) <input type="number" name="rate" min="0" step="0.01" value="${isFpf ? 200 : 0}" required></label>
     <label>Notas <input name="notes"></label>
     <p><output name="total"></output></p>
     <button class="gc-btn" type="submit">Guardar atividade</button>
     <p role="status" data-activity-status></p>
-  </form>`;
+  </form>${isFpf ? renderFpfSettings(today) : ""}</div>`;
 }
 
 function bindExternalActivityForm(form, entity, eur, onSaved) {
-  const {start, end, rate, description, notes, total} = form.elements;
+  const {start, end, rate, description, notes, total, activityType} = form.elements;
+  let fpfTypes = [];
+  let manualRate = false;
+  const selectedType = () => fpfTypes.find(type=>type.id === activityType?.value);
+  const rateInfo = form.querySelector("[data-fpf-rate-info]");
   const submit = form.querySelector("[type=submit]");
   const status = form.querySelector("[data-activity-status]");
   const days = () => (Date.parse(end.value || start.value) - Date.parse(start.value)) / 86400000 + 1;
@@ -1588,7 +1696,36 @@ function bindExternalActivityForm(form, entity, eur, onSaved) {
     const count = days();
     total.value = count >= 1 && rate.validity.valid ? `${count} ${count === 1 ? "dia" : "dias"} · ${eur(amount())}` : "—";
   };
-  form.addEventListener("input", update);
+  function suggestRate() {
+    const type = selectedType();
+    const suggested = fpfRateAt(type,start.value);
+    if (!manualRate) rate.value = suggested ?? (type ? "" : rate.value);
+    const changesDuringActivity = type?.rates.some(entry=>entry.from > start.value && entry.from <= end.value && entry.value !== suggested);
+    rate.setCustomValidity(!manualRate && changesDuringActivity ? "Divide a atividade na data da alteração ou indica uma diária manual." : "");
+    rateInfo.textContent = !manualRate && changesDuringActivity
+      ? "A diária muda neste intervalo. Divide a atividade na data da alteração ou indica uma diária manual."
+      : type && suggested === undefined && !manualRate ? "Sem diária em vigor nesta data. Indica o valor manualmente." : "";
+    update();
+  }
+  form.addEventListener("input", event=>{
+    if (!activityType) return update();
+    if (event.target === rate) manualRate = rate.value !== "";
+    if (event.target === activityType) {
+      manualRate = false;
+      rate.value = "";
+    }
+    suggestRate();
+  });
+  if (activityType) {
+    const settings = form.parentElement.querySelector("[data-fpf-settings]");
+    bindFpfSettings(settings,activityType,eur,types=>{
+      fpfTypes = types;
+      suggestRate();
+    }).catch(error=>{
+      console.error(error);
+      settings.querySelector("[role=status]").textContent = "Não foi possível carregar os tipos de ação.";
+    });
+  }
   update();
   form.onsubmit = async event => {
     event.preventDefault();
@@ -1601,7 +1738,7 @@ function bindExternalActivityForm(form, entity, eur, onSaved) {
       await insertPresenca({
         entidade_id:entity.id, data_inicio:date, data_fim:finish,
         tipo:date === finish ? "dia" : "intervalo",
-        descricao:description.value.trim() || null, valor_dia:rate.valueAsNumber,
+        descricao:[selectedType()?.name,description.value.trim()].filter(Boolean).join(" · ") || null, valor_dia:rate.valueAsNumber,
         valor_calculado:amount(), notas:notes.value.trim() || null,
       });
     } catch (error) {

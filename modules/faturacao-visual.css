@@ -133,3 +133,9 @@
 .gc-conf .gc-billing-external .gc-nc-head{padding-bottom:10px}
 .gc-billing-external .rd-external-day>*:first-child{flex:1}
 .gc-billing-external .rd-external-day details{flex-basis:100%}
+
+.rd-activity-layout{display:flex;align-items:flex-start;flex-wrap:wrap;gap:14px}
+.rd-activity-layout>form,.rd-activity-layout>details{flex:1 1 270px;max-width:520px;margin:12px 0}
+.rd-activity-layout summary{cursor:pointer;font-weight:600;color:#123858}
+.rd-activity-layout select{width:100%;padding:7px;border:1px solid #b8c8db;border-radius:8px;background:#fff}
+.rd-activity-layout [data-fpf-history]:empty,.rd-activity-layout [data-fpf-rate-info]:empty{display:none}
