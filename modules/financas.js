@@ -32,6 +32,7 @@
    ======================================================== */
 
 import { G } from "./state.js";
+import { bindExternalClinic, openExternalAgendaImages } from "./rendimentos-externas.js";
 import { renderRendimentosDashboard, buildReciboMensalHTML } from "./rendimentos-dashboard.js";
 import { escapeHtml } from "./helpers.js";
 import { canViewAgendaFinance } from "./agenda-permissoes.js";
@@ -1519,11 +1520,11 @@ function renderClinicasExternas(entities,selected,presencas,periodoLabel,eur) {
     <div class="gc-conf-head"><h2>Outras Clínicas</h2><span>${escapeHtml(periodoLabel)}</span></div>
     <div class="gc-conf-head" role="group" aria-label="Escolher clínica">${buttons}</div>
     ${selected ? `<article class="gc-nc">
-      <div class="gc-nc-head"><h3>${escapeHtml(selected.nome)}</h3><div class="gc-conf-head">
-        <button type="button" class="gc-btn" data-presenca-externa>Registar dia</button>
-        ${selected.usa_subsistemas?'<button type="button" class="gc-btn" data-servicos-externos>Valores por serviço</button>':''}
-      </div></div>
-      ${items.map(row=>`<div class="gc-conf-head"><span>${escapeHtml(row.data_inicio.split("-").reverse().join("/"))}${row.descricao?` · ${escapeHtml(row.descricao)}`:''}</span><strong>${eur(Number(row.valor_calculado || 0))}</strong></div>`).join("") || '<p>Sem dias registados no período.</p>'}
+      <div class="gc-nc-head"><h3>${escapeHtml(selected.nome)}</h3></div>
+      <div data-external-workspace>A carregar os serviços…</div>
+      <h4>Dias registados</h4>
+      ${items.map(row=>`<div class="rd-external-day"><span>${escapeHtml(row.data_inicio.split("-").reverse().join("/"))}${row.descricao?` · ${escapeHtml(row.descricao)}`:''}</span><strong>${eur(Number(row.valor_calculado || 0))}</strong>
+        ${row.imagens_agenda?.length ? `<button type="button" class="gc-btn" data-external-images="${escapeHtml(row.id)}">Imagens (${row.imagens_agenda.length})</button><span data-image-links></span>` : ''}</div>`).join("") || '<p>Sem dias registados no período.</p>'}
     </article>` : '<p>Sem clínicas externas disponíveis.</p>'}
   </section>`;
 }
@@ -2319,11 +2320,26 @@ ${pendVencidos.length > 0 ? `
         render();
       };
     });
-    content.querySelector("[data-presenca-externa]")?.addEventListener("click",()=>{
-      openModalPresenca({ ent: entidadeExterna, onSave: render });
-    });
-    content.querySelector("[data-servicos-externos]")?.addEventListener("click",()=>{
-      openModalSubsistemas(entidadeExterna);
+    const externalWorkspace = content.querySelector("[data-external-workspace]");
+    if (externalWorkspace && entidadeExterna) {
+      bindExternalClinic(externalWorkspace,{
+        sb:window.sb,entity:entidadeExterna,save:insertPresenca,escape:escapeHtml,
+        onSaved:async date=>{
+          if (!externalWorkspace.isConnected) return;
+          const [year,month] = date.split("-").map(Number);
+          ano=year; mes=month; periodoIni=""; periodoFim="";
+          await render();
+        },
+      }).catch(error=>{
+        console.error(error);
+        if (externalWorkspace.isConnected) externalWorkspace.textContent="Não foi possível abrir o registo da clínica.";
+      });
+    }
+    content.querySelectorAll("[data-external-images]").forEach(button=>{
+      button.onclick=()=>{
+        const row=presencas.find(item=>item.id===button.dataset.externalImages);
+        if (row?.imagens_agenda?.length) openExternalAgendaImages(button.nextElementSibling,window.sb,row.imagens_agenda);
+      };
     });
     document.getElementById("btnVistaReconciliacao")?.addEventListener("click", () => {
       vistaDashboard = "reconciliacao";
