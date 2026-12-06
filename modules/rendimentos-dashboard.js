@@ -49,12 +49,12 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
   const dataFmt = d => new Date(d + 'T00:00:00').toLocaleDateString('pt-PT');
   const attrs = t => `data-entidade="${escape(t.entidade.id)}" data-granularidade="${escape(t.granularidade)}" data-chave="${escape(t.chave)}" data-data="${escape(t.data)}" data-registo="${escape(t.registoId || '')}"`;
   const acoes = t => `<div class="rd-actions">
-    ${t.granularidade==='dia'?`<button class="dash-fat-pdf rd-primary" ${attrs(t)}>PDF conjunto para faturação</button>`:t.granularidade==='mensal'?`<button class="dash-fat-pdf" ${attrs(t)}>${/alfra/i.test(t.entidade.nome)?'PDF Direção Clínica':'PDF da avença'}</button>`:''}
+    ${t.granularidade==='dia'?`<button class="dash-fat-pdf rd-primary" ${attrs(t)}>PDF conjunto para faturação</button>`:t.granularidade==='mensal'&&!/alfra/i.test(t.entidade.nome)?`<button class="dash-fat-pdf" ${attrs(t)}>PDF da avença</button>`:''}
     ${t.estado==='por_enviar'?`<button class="dash-fat-btn" ${attrs(t)} data-estado="enviado_contabilista">Marcar pedido enviado</button>`:''}
     ${!t.reciboEmitido?`<button class="dash-fat-btn" ${attrs(t)} data-estado="${t.estado==='pago'?'pago':'recibo_emitido'}" data-confirmar-recibo>Confirmar emissão</button>`:''}
     ${t.estado!=='pago'?`<button class="dash-fat-btn" ${attrs(t)} data-estado="pago">Marcar como recebido</button>`:''}
   </div>`;
-  const acoesLegadas = t => `<div class="rd-actions">${t.granularidade==='dia'?`<button class="dash-fat-pdf rd-primary" ${attrs(t)}>PDF conjunto para faturação</button>`:t.granularidade==='mensal'?`<button class="dash-fat-pdf" ${attrs(t)}>${/alfra/i.test(t.entidade.nome)?'PDF Direção Clínica':'PDF da avença'}</button>`:''}${t.estado !== 'pago' ? `<button class="dash-fat-btn" ${attrs(t)} data-estado="pago">Marcar como recebido</button>` : `<span class="rd-badge pago">Recebido</span>`}${t.estado==='por_enviar'?`<button class="dash-fat-btn" ${attrs(t)} data-estado="enviado_contabilista">Marcar enviado</button>`:t.estado==='enviado_contabilista'?`<button class="dash-fat-btn" ${attrs(t)} data-estado="recibo_emitido">Marcar recibo emitido</button>`:''}</div>`;
+  const acoesLegadas = t => `<div class="rd-actions">${t.granularidade==='dia'?`<button class="dash-fat-pdf rd-primary" ${attrs(t)}>PDF conjunto para faturação</button>`:t.granularidade==='mensal'&&!/alfra/i.test(t.entidade.nome)?`<button class="dash-fat-pdf" ${attrs(t)}>PDF da avença</button>`:''}${t.estado !== 'pago' ? `<button class="dash-fat-btn" ${attrs(t)} data-estado="pago">Marcar como recebido</button>` : `<span class="rd-badge pago">Recebido</span>`}${t.estado==='por_enviar'?`<button class="dash-fat-btn" ${attrs(t)} data-estado="enviado_contabilista">Marcar enviado</button>`:t.estado==='enviado_contabilista'?`<button class="dash-fat-btn" ${attrs(t)} data-estado="recibo_emitido">Marcar recibo emitido</button>`:''}</div>`;
   const estadoRecibo = t => t.reciboEmitido ? 'Emissão confirmada'
     : t.estado==='enviado_contabilista' ? 'Pedido enviado · emissão por confirmar' : 'Emissão por confirmar';
   const painelFaturacao = (registos, webEntity) => `<section class="rd-panel">
@@ -127,7 +127,7 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
     const acts=c.regs.filter(r=>r.tipo_acto!=='Avença mensal');
     const months=[...new Set([`${ano}-${String(mes).padStart(2,'0')}`, ...c.regs.map(r=>String(r.data||'').slice(0,7)).filter(Boolean)])].sort().reverse();
     const alfra=/alfra/i.test(c.entidade.nome);
-    const documentoMensal=alfra?`<section class="rd-panel"><div class="rd-panel-head"><div><h2>Consultas e atos · AlfraClinic</h2><small>Nomes dos doentes, atos realizados e dispensas de honorários</small></div><div class="rd-actions">${months.map(m=>`<button class="rd-recibo-mensal rd-primary" data-entidade="${escape(c.entidade.id)}" data-mes="${escape(m)}">PDF consultas e atos · ${escape(m)}</button>`).join('')}</div></div></section>`:'';
+    const documentoMensal=alfra?`<section class="rd-panel"><div class="rd-panel-head"><div><h2>Resumo mensal · AlfraClinic</h2><small>Consultas e atos por dia · Direção Clínica</small></div><div class="rd-actions">${months.map(m=>`<button class="rd-recibo-mensal rd-primary" data-entidade="${escape(c.entidade.id)}" data-mes="${escape(m)}">PDF mensal · ${escape(m)}</button>`).join('')}</div></div></section>`:'';
     const web = usaFaturacaoWeb(c);
     const atividade = pendencias ? atividadesPendentes(c) : c.atividade || [];
     const atividadeHTML = atividade.length ? `<section class="rd-panel"><div class="rd-panel-head"><h2>Atividade registada</h2></div>
@@ -165,13 +165,29 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
 /* Documento de apoio ao recibo, não emite um recibo fiscal. Os valores
    são honorários persistidos, sem recalcular preços históricos. */
 export function buildReciboMensalHTML({ entidade, registos, mes, eur, escape, contaParaTotal }) {
-  const clinicos=registos.filter(r=>r.tipo_acto!=='Avença mensal');
-  const realizados=clinicos.filter(r=>contaParaTotal(r.appt_status,r.financial_status));
-  const dispensas=clinicos.filter(r=>r.financial_status==='honorarios_dispensados'&&String(r.appt_status||'').toLowerCase()==='done');
-  const linhas=[...new Map([...realizados,...dispensas].map(r=>[r.id,r])).values()].sort((a,b)=>String(a.data).localeCompare(String(b.data)));
-  const valor=r=>contaParaTotal(r.appt_status,r.financial_status)?Number(r.valor||0):0;
-  const total=linhas.reduce((s,r)=>s+valor(r),0);
-  return `<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>Consultas e atos - ${escape(entidade.nome)} - ${escape(mes)}</title><style>body{font:12px/1.5 Arial,sans-serif;color:#132d4b;margin:30px}h1{font-size:21px;margin:0}h2{font-size:15px;margin-top:24px}.sub{color:#617185}table{width:100%;border-collapse:collapse}th,td{padding:9px 7px;border-bottom:1px solid #dce4ed;text-align:left;overflow-wrap:anywhere}th{background:#f3f5f8;font-size:11px}.num{text-align:right;white-space:nowrap}.total{font-size:20px;text-align:right;font-weight:bold;margin-top:20px}.printbar{margin-bottom:25px}button{padding:9px 15px}tr{break-inside:avoid}thead{display:table-header-group}@media print{.printbar{display:none}body{margin:0}@page{size:A4;margin:16mm}}</style></head><body><div class="printbar"><button onclick="window.print()">Imprimir / Guardar como PDF</button></div><h1>${escape(entidade.nome)} · Consultas e atos</h1><p class="sub">${escape(mes)} · Dr. João Morais</p><table><thead><tr><th>Data</th><th>Doente</th><th>Ato registado</th><th>Situação</th><th class="num">Honorários</th></tr></thead><tbody>${linhas.map(r=>`<tr><td>${escape(new Date(r.data+'T00:00:00').toLocaleDateString('pt-PT'))}</td><td>${escape(r.patients?.full_name||'Nome não disponível')}</td><td>${escape(r.tipo_acto||'Ato não identificado')}</td><td>${r.financial_status==='honorarios_dispensados'?'Dispensa de honorários':'Realizado'}</td><td class="num">${eur(valor(r))}</td></tr>`).join('')||'<tr><td colspan="5">Sem atos realizados neste mês.</td></tr>'}</tbody></table><div class="total">Total de consultas e atos: ${eur(total)}</div><p class="sub">Dispensas de honorários discriminadas a 0 €. Faltas e atos pendentes excluídos. Documento de apoio à emissão do recibo.</p></body></html>`;
+  const clinicos = registos.filter(r=>r.tipo_acto!=='Avença mensal');
+  const realizados = clinicos.filter(r=>contaParaTotal(r.appt_status,r.financial_status));
+  const dispensas = clinicos.filter(r=>r.financial_status==='honorarios_dispensados'&&String(r.appt_status||'').toLowerCase()==='done');
+  const linhas = [...new Map([...realizados,...dispensas].map(r=>[r.id,r])).values()].sort((a,b)=>a.data.localeCompare(b.data));
+  const valor = r => r.financial_status === 'honorarios_dispensados' ? 0 : Number(r.valor || 0);
+  const porDia = new Map();
+  for (const linha of linhas) {
+    if (!porDia.has(linha.data)) porDia.set(linha.data,[]);
+    porDia.get(linha.data).push(linha);
+  }
+  const data = iso => escape(new Date(iso+'T00:00:00').toLocaleDateString('pt-PT'));
+  const porDiaHTML = [...porDia].map(([dia,atos])=>`
+    <tr class="dia"><th colspan="3" scope="rowgroup">${data(dia)}</th><td class="num">Subtotal do dia: ${eur(atos.reduce((sum,r)=>sum+valor(r),0))}</td></tr>
+    ${atos.map(r=>`<tr><td>${escape(r.patients?.full_name||'Nome não disponível')}</td><td>${escape(r.tipo_acto||'Ato não identificado')}</td><td>${r.financial_status==='honorarios_dispensados'?'Dispensa de honorários':'Realizado'}</td><td class="num">${eur(valor(r))}</td></tr>`).join('')}`).join('');
+  const direcao = registos.filter(r=>r.tipo_acto==='Avença mensal' && contaParaTotal(r.appt_status,r.financial_status));
+  const totalAtos = linhas.reduce((sum,r)=>sum+valor(r),0);
+  const totalDirecao = direcao.reduce((sum,r)=>sum+valor(r),0);
+  return `<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>Resumo mensal - ${escape(entidade.nome)} - ${escape(mes)}</title><style>body{font:12px/1.5 Arial,sans-serif;color:#132d4b;margin:30px}h1{font-size:21px;margin:0}h2{font-size:15px;margin-top:24px}.sub{color:#617185}table{width:100%;border-collapse:collapse}th,td{padding:9px 7px;border-bottom:1px solid #dce4ed;text-align:left;overflow-wrap:anywhere}th{background:#f3f5f8;font-size:11px}.num{text-align:right;white-space:nowrap}.total{font-size:20px;text-align:right;font-weight:bold;margin-top:20px}.printbar{margin-bottom:25px}button{padding:9px 15px}tr{break-inside:avoid}.dia{break-after:avoid}.dia td{font-weight:bold}thead{display:table-header-group}@media print{.printbar{display:none}body{margin:0}@page{size:A4;margin:16mm}}</style></head><body><div class="printbar"><button onclick="window.print()">Imprimir / Guardar como PDF</button></div><h1>${escape(entidade.nome)} · Resumo mensal</h1><p class="sub">${escape(mes)} · Dr. João Morais</p><h2>Consultas e atos</h2>
+  <table><thead><tr><th>Doente</th><th>Ato registado</th><th>Situação</th><th class="num">Honorários</th></tr></thead><tbody>${porDiaHTML || '<tr><td colspan="4">Sem atos realizados neste mês.</td></tr>'}</tbody></table>
+  <p class="num"><strong>Total de consultas e atos: ${eur(totalAtos)}</strong></p>
+  <h2>Direção Clínica</h2>
+  ${direcao.length ? `<table><thead><tr><th>Descrição</th><th class="num">Honorários</th></tr></thead><tbody><tr><td>Avença mensal</td><td class="num">${eur(totalDirecao)}</td></tr></tbody></table>` : '<p>Sem avença registada neste mês.</p>'}
+  <div class="total">Total do mês: ${eur(totalAtos+totalDirecao)}</div><p class="sub">Dispensas de honorários discriminadas a 0 €. Faltas e atos pendentes excluídos. Documento de apoio à emissão do recibo.</p></body></html>`;
 }
 
 function dashboardStyles(){ return `<style>
