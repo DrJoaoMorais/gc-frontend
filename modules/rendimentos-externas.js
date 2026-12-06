@@ -22,16 +22,19 @@ const cents = value => value == null || value === '' ? null : Math.round(Number(
 const searchKey = value => value.normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase();
 const amount = value => value == null ? '—' : money.format(value/100);
 
+const serviceOrder = new Intl.Collator('pt-PT',{sensitivity:'base',numeric:true});
+const sortServices = (left,right) => serviceOrder.compare(left[0],right[0]);
+
 export function mergeClinicRates(entity,rows) {
   const values = rows.map(row=>[row.subsistema,cents(row.valor_cobrado),cents(row.valor_clinica),cents(row.preco)]);
-  if (entity==='Cintramédica') {
-    const keys = new Set(values.map(row=>searchKey(row[0])));
-    values.push(...cintramedicaRates.filter(row=>!keys.has(searchKey(row[0]))));
+  const keys = new Set(values.map(row=>searchKey(row[0])));
+  for (const row of cintramedicaRates) {
+    if (!keys.has(searchKey(row[0]))) values.push(entity==='Cintramédica' ? row : [row[0],null,null,null]);
   }
-  if (entity==='Fisicontrol' && !values.some(row=>searchKey(row[0])===searchKey('Consulta de Reabilitação Metabólica'))) {
+  if (entity==='Fisicontrol' && !keys.has(searchKey('Consulta de Reabilitação Metabólica'))) {
     values.push(['Consulta de Reabilitação Metabólica',null,null,null]);
   }
-  return values;
+  return values.sort(sortServices);
 }
 
 export function clinicDayTotals(rates,counts) {
@@ -197,7 +200,8 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
       const updated = [key,charged,clinic,doctor];
       if (editingIndex==null) rates.push(updated);
       else rates[editingIndex]=updated;
-      const focusIndex = editingIndex ?? rates.length-1;
+      rates.sort(sortServices);
+      const focusIndex = rates.indexOf(updated);
       editorOpen=false;
       if (!searchKey(key).includes(searchKey(search.value.trim()))) search.value = "";
       drawRates();
