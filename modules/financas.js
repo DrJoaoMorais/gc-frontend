@@ -1487,14 +1487,22 @@ function buildDashboardRendimentosHTML(ctx) {
     </div>` : ""}`;
 
   if (ctx.conferencia) {
+    const external = ctx.externalBilling;
+    const externalCards = external.map(entidade=>{
+      const rows = presencas.filter(row=>row.entidade_id===entidade.id);
+      const total = rows.reduce((sum,row)=>sum+(row.financial_status==="honorarios_dispensados"?0:Number(row.valor_calculado||0)),0);
+      const count = entidade.tipo==="modulo" || entidade.nome==="FPF"
+        ? rows.length : new Set(rows.map(row=>row.data_inicio)).size;
+      const label = entidade.nome==="FPF" ? (count===1?"estágio":"estágios")
+        : entidade.tipo==="modulo" ? (count===1?"módulo":"módulos") : (count===1?"dia registado":"dias registados");
+      return renderBillingCard(entidade,total,`${count} ${label}`,true,ctx.externalBillingId===entidade.id);
+    }).join("");
+    const selectedExternal = external.find(entidade=>entidade.id===ctx.externalBillingId);
     const cards = porClinica.map(({entidade, hon, done, falta, disp}) => {
       const counts = [done + (done === 1 ? " realizada" : " realizadas")];
       if (falta) counts.push(falta + (falta === 1 ? " falta" : " faltas"));
       if (disp) counts.push(disp + (disp === 1 ? " dispensa" : " dispensas"));
-      return `<button type="button" class="gc-clinic" data-conf-entidade="${escapeHtml(entidade.id)}" aria-label="Ver atos de ${escapeHtml(entidade.nome)}">
-        <span class="gc-clinic-name">${escapeHtml(entidade.nome)} <span aria-hidden="true">→</span></span>
-        <span class="gc-clinic-fee"><b>${pgEur(hon)}</b> honorários</span>
-        <span class="gc-clinic-counts">${counts.join(" · ")}</span></button>`;
+      return renderBillingCard(entidade,hon,counts.join(" · "));
     }).join("");
     return `<section class="gc-conf" aria-label="Conferência de faturação">
       <link rel="stylesheet" href="/modules/faturacao-visual.css">
@@ -1502,13 +1510,53 @@ function buildDashboardRendimentosHTML(ctx) {
       <article class="gc-nc"><div class="gc-nc-head"><div><h3>Pedir faturas à Novo Cuidar</h3>
       <p>Um email por dia para as consultas João Morais Web e Athletix.</p></div>
       <button class="gc-btn" data-rd-faturacao="${modoAtivo === "dia" ? escapeHtml(periodoIni) : ""}" aria-expanded="false">Preparar pedido do dia</button></div>
-      <div data-rd-faturacao-host hidden></div></article><h3 style="margin-top:20px">Atividade por clínica</h3><div class="gc-conf-grid">${cards}</div>${ctx.entidadesExternasHTML}</section>`;
+      <div data-rd-faturacao-host hidden></div></article><h3 style="margin-top:20px">Atividade por clínica</h3><div class="gc-conf-grid">${cards}${externalCards}</div>
+      ${selectedExternal ? renderExternalBillingDetail(selectedExternal,presencas.filter(row=>row.entidade_id===selectedExternal.id),navLabel) : ""}
+      ${ctx.entidadesExternasHTML}</section>`;
   }
   return renderRendimentosDashboard({
     clinicas: porClinica, entidades, registos: registosFiltrados,
     tarefas: tarefasFaturacao, presencas, reconciliacao: ctx.reconciliacao, periodoHTML: periodBarHTML, periodoLabel: navLabel,
     eur: pgEur, escape: escapeHtml, contaParaTotal, selecao: selecaoDashboard, mes, ano, faturacaoWeb: canViewAgendaFinance(G.role),
   });
+}
+
+function renderBillingCard(entity,total,counts,external=false,expanded=false) {
+  const name = escapeHtml(entity.nome);
+  return `<button type="button" class="gc-clinic" ${external
+    ? `data-conf-externa="${escapeHtml(entity.id)}" aria-expanded="${expanded}"`
+    : `data-conf-entidade="${escapeHtml(entity.id)}"`} aria-label="Ver atividade de ${name}">
+    <span class="gc-clinic-name">${name} <span aria-hidden="true">→</span></span>
+    <span class="gc-clinic-fee"><b>${pgEur(total)}</b> honorários</span>
+    <span class="gc-clinic-counts">${counts}</span></button>`;
+}
+
+function renderExternalBillingDetail(entity,rows,period) {
+  const date = value=>value.split("-").reverse().join("/");
+  const isActivity = entity.nome==="FPF" || entity.tipo==="modulo";
+  const id = escapeHtml(entity.id);
+  return `<article class="gc-nc gc-billing-external" id="gc-billing-external-detail" tabindex="-1">
+    <div class="gc-nc-head"><div><h3>${escapeHtml(entity.nome)}</h3><p>${escapeHtml(period)}</p></div>
+      <button type="button" class="gc-btn ${isActivity?"btnFinNovaPresenca":""}" ${isActivity?`data-entid="${id}"`:`data-conf-registar="${id}"`}>${isActivity?"Registar atividade":"Abrir registo da clínica"}</button></div>
+    ${rows.length ? rows.map(row=>{
+      const pid=escapeHtml(row.id);
+      const state=row.financial_status || "normal";
+      const paid=state==="pago";
+      const sent=paid || state==="recibo_enviado";
+      const waived=state==="honorarios_dispensados";
+      return `<div class="rd-external-day">
+        <div><strong>${escapeHtml(date(row.data_inicio))}${row.data_fim && row.data_inicio!==row.data_fim?` a ${escapeHtml(date(row.data_fim))}`:""}</strong>
+          ${row.descricao?` · ${escapeHtml(row.descricao)}`:""}</div><strong>${waived?"Dispensa":pgEur(Number(row.valor_calculado||0))}</strong>
+        <div class="gc-hba-actions">
+          ${isActivity&&!waived?`<button type="button" class="gc-btn btnPresEstado" data-pid="${pid}" data-fs="${escapeHtml(state)}">${sent?"✓ Recibo enviado":"Recibo enviado"}</button>
+          <button type="button" class="gc-btn btnPresEstado2" data-pid="${pid}" data-fs="${escapeHtml(state)}">${paid?"✓ Pago":"Pagamento recebido"}</button>`:""}
+          <button type="button" class="gc-btn btnFinEditPresenca" data-pid="${pid}">Editar registo</button>
+          ${row.imagens_agenda?.length ? `<button type="button" class="gc-btn" data-external-images="${pid}">Imagens (${row.imagens_agenda.length})</button><span data-image-links></span>` : ""}</div>
+        ${Array.isArray(row.subsistemas)&&row.subsistemas.length ? `<details><summary>Serviços registados</summary><ul>${row.subsistemas.map(item=>
+          `<li>${escapeHtml(item.nome_servico || item.subsistema || "")} · ${escapeHtml(String(item.n ?? 0))} · ${pgEur(Number(item.subtotal||0))}</li>`).join("")}</ul></details>`:""}
+      </div>`;
+    }).join("") : "<p>Sem atividade registada neste período.</p>"}
+  </article>`;
 }
 
 function renderClinicasExternas(entities,selected,presencas,periodoLabel,eur,atividadeManual,canCreate) {
@@ -1595,6 +1643,7 @@ export async function renderFinancas() {
   let vistaDashboard = "dashboard"; // dashboard | panorama
   let selecaoDashboard = { entidadeId: null, dia: null };
   let clinicaExternaAtiva = "";
+  let externalBillingId = "";
 
   async function render() {
     let entidades = [], registos = [], presencas = [], controloFaturacao = [];
@@ -1671,8 +1720,16 @@ export async function renderFinancas() {
     /* ── Entidades externas (FPF, UC — sem clinic_id) ── */
     const entExternas  = entidades.filter(e => !e.clinic_id && e.tipo !== "avenca");
     /* Sub-grupos: "por dia de consultas" (sempre visíveis) vs "quando requisitado" (FPF/Católica) */
-    const entFixasDia = entExternas.filter(e => e.sempre_visivel);
-    const entManuais  = entExternas.filter(e => !e.sempre_visivel);
+    const clinicasExternas = entidades.filter(e=>e.tipo==="diaria" && e.nome!=="FPF" &&
+      (!e.clinic_id || ["Cintramédica","Fisicontrol","Dr. José Capitão","Hospital Luz Oeiras"].includes(e.nome)));
+    const entidadeExterna = clinicasExternas.find(e=>e.id===clinicaExternaAtiva) || clinicasExternas[0];
+    const atividadeManual = entidades.filter(e=>e.nome==="FPF" || (e.tipo==="modulo" && (!e.clinic_id || e.nome==="Universidade Católica")));
+    const externalBilling = [...clinicasExternas,...atividadeManual];
+    const externalBillingIds = new Set(externalBilling.map(entity=>entity.id));
+    const legacyExternal = vistaDashboard==="faturacao"
+      ? entExternas.filter(entity=>!externalBillingIds.has(entity.id)) : entExternas;
+    const entFixasDia = legacyExternal.filter(e => e.sempre_visivel);
+    const entManuais  = legacyExternal.filter(e => !e.sempre_visivel);
     // Clínicas reais: entidades-acto + avenças cujo clinic_id NÃO tenha já uma entidade-acto
     // (ex.: Liga só tem avença → ganha cartão; AlfraClinic-Direcção tem clinic_id com acto → fica agregada, sem cartão próprio)
     const clinicIdsComActo = new Set(
@@ -1719,7 +1776,7 @@ export async function renderFinancas() {
 
     /* FASE 2A — extraído para reutilizar tal-qual na vista clássica E no
        Panorama Geral (mesma expressão, computada uma vez por render()). */
-    const entidadesExternasHTML = (avencas.length > 0 || entExternas.length > 0) ? `
+    const entidadesExternasHTML = (avencas.length > 0 || legacyExternal.length > 0) ? `
   <div class="fin-ext-wrap">
     <div style="font-size:11px;color:#94a3b8;text-transform:uppercase;letter-spacing:.06em;font-weight:500;margin-bottom:10px;">Entidades externas</div>
 
@@ -2207,10 +2264,6 @@ ${pendVencidos.length > 0 ? `
     /* FASE 3.2 — Dashboard Rendimentos: mesmo padrão de despacho do
        Panorama Geral (FASE 2A) — só é construído quando a vista "novo"
        está activa. Mesmo ctx (mesmo período, mesmas entidades/registos). */
-    const clinicasExternas = entidades.filter(e=>e.tipo==="diaria" && e.nome!=="FPF" &&
-      (!e.clinic_id || ["Cintramédica","Fisicontrol","Dr. José Capitão","Hospital Luz Oeiras"].includes(e.nome)));
-    const entidadeExterna = clinicasExternas.find(e=>e.id===clinicaExternaAtiva) || clinicasExternas[0];
-    const atividadeManual = entidades.filter(e=>e.nome==="FPF" || (e.tipo==="modulo" && (!e.clinic_id || e.nome==="Universidade Católica")));
     const canCreateExternal = String(G.role || "").toLowerCase()==="super_admin";
     const monthParts = new Intl.DateTimeFormat("en-US",{
       timeZone:"Europe/Lisbon",year:"numeric",month:"2-digit",
@@ -2232,7 +2285,7 @@ ${pendVencidos.length > 0 ? `
       ? buildDashboardRendimentosHTML({
           entidades, registosFiltrados: registos, entClinicasTodas, clinicPricesByClinicId,
           controloFaturacao, presencas, mes, ano, modoAtivo, navLabel, periodoIni, periodoFim, selecaoDashboard,
-          conferencia: vistaDashboard === "faturacao", reconciliacao: vistaDashboard === "reconciliacao", entidadesExternasHTML,
+          conferencia: vistaDashboard === "faturacao", externalBilling, externalBillingId, reconciliacao: vistaDashboard === "reconciliacao", entidadesExternasHTML,
         })
       : "";
 
@@ -2408,6 +2461,20 @@ ${pendVencidos.length > 0 ? `
     });
     document.getElementById("btnVistaFaturacao")?.addEventListener("click", () => {
       vistaDashboard = "faturacao";
+      render();
+    });
+    content.querySelectorAll("[data-conf-externa]").forEach(button=>{
+      button.onclick = async () => {
+        const id=button.dataset.confExterna;
+        externalBillingId = externalBillingId===id ? "" : id;
+        await render();
+        if (externalBillingId===id) content.querySelector("#gc-billing-external-detail")?.focus();
+        else content.querySelector(`[data-conf-externa="${CSS.escape(id)}"]`)?.focus();
+      };
+    });
+    content.querySelector("[data-conf-registar]")?.addEventListener("click",event=>{
+      clinicaExternaAtiva=event.currentTarget.dataset.confRegistar;
+      vistaDashboard="externas";
       render();
     });
     content.querySelectorAll("[data-conf-entidade]").forEach(button => {

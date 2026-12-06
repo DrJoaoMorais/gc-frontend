@@ -123,3 +123,9 @@
 .rd-image-drop li span{overflow-wrap:anywhere;min-width:0;font-size:12px}
 .rd-image-drop li button{border:0;background:none;color:#8a3641;cursor:pointer}
 .rd-image-read{display:grid;justify-items:start;gap:4px;margin-bottom:8px}
+
+.gc-clinic[aria-expanded=true]{border-color:#5a87aa;background:#edf5fb}
+.gc-billing-external{margin:12px 0;padding:14px}
+.gc-conf .gc-billing-external .gc-nc-head{padding-bottom:10px}
+.gc-billing-external .rd-external-day>*:first-child{flex:1}
+.gc-billing-external .rd-external-day details{flex-basis:100%}
