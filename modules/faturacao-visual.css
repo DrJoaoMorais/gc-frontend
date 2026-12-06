@@ -93,3 +93,10 @@
 .rd-rate-editor-row .rd-rate-actions .gc-btn{margin:0;padding:7px 9px;white-space:nowrap}
 .rd-rate-actions .rd-remove-rate{color:#8a3641;border-color:#e3c9ce}
 .rd-rate-actions .rd-remove-rate[hidden]{display:none}
+
+.rd-rate-editor-row .rd-rate-fields{grid-template-columns:minmax(155px,220px) repeat(3,minmax(78px,96px))}
+.rd-rate-editor-row .rd-rate-fields [data-rate-name]{grid-column:auto}
+@media(max-width:620px){
+  .rd-rate-editor-row .rd-rate-fields{grid-template-columns:repeat(3,minmax(78px,96px))}
+  .rd-rate-editor-row .rd-rate-fields [data-rate-name]{grid-column:1/-1}
+}

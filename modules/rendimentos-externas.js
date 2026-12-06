@@ -26,7 +26,7 @@ const serviceOrder = new Intl.Collator('pt-PT',{sensitivity:'base',numeric:true}
 const sortServices = (left,right) => serviceOrder.compare(left[0],right[0]);
 
 export function mergeClinicRates(entity,rows) {
-  const values = rows.filter(row=>row.ativo!==false).map(row=>[row.subsistema,cents(row.valor_cobrado),cents(row.valor_clinica),cents(row.preco)]);
+  const values = rows.filter(row=>row.ativo!==false).map(row=>[row.nome_visivel || row.subsistema,cents(row.valor_cobrado),cents(row.valor_clinica),row.honorarios_por_definir?null:cents(row.preco),row.subsistema]);
   const keys = new Set(rows.map(row=>searchKey(row.subsistema)));
   for (const row of cintramedicaRates) {
     if (!keys.has(searchKey(row[0]))) values.push(entity==='Cintramédica' ? row : [row[0],null,null,null]);
@@ -40,14 +40,14 @@ export function mergeClinicRates(entity,rows) {
 export function clinicDayTotals(rates,counts) {
   const snapshot = [];
   let total = 0;
-  rates.forEach(([subsistema,cobrado,clinica,medico],i)=>{
+  rates.forEach(([nome,cobrado,clinica,medico,subsistema=nome],i)=>{
     const n = Number(counts[i] || 0);
     if (!Number.isSafeInteger(n) || n<0) throw new Error('Revê as quantidades.');
     if (!n) return;
-    if (medico==null) throw new Error(`Define os honorários de ${subsistema}.`);
+    if (medico==null) throw new Error(`Define os honorários de ${nome}.`);
     const subtotal = n*medico;
     total += subtotal;
-    snapshot.push({subsistema,n,preco:medico/100,subtotal:subtotal/100,
+    snapshot.push({subsistema,nome_servico:nome,n,preco:medico/100,subtotal:subtotal/100,
       valor_cobrado:cobrado==null?null:cobrado/100,valor_clinica:clinica==null?null:clinica/100});
   });
   return {total,snapshot};
@@ -55,7 +55,7 @@ export function clinicDayTotals(rates,counts) {
 
 export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
   const {data,error} = await sb.from('entidade_subsistemas')
-    .select('subsistema,preco,valor_cobrado,valor_clinica,ativo').eq('entidade_id',entity.id).order('subsistema');
+    .select('subsistema,preco,valor_cobrado,valor_clinica,ativo,nome_visivel,honorarios_por_definir').eq('entidade_id',entity.id).order('subsistema');
   if (!host.isConnected) return;
   if (error) {
     host.textContent = 'Não foi possível carregar os valores por serviço.';
@@ -88,9 +88,9 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
               <label data-rate-name>Serviço ou convenção<input name="name" maxlength="120" required></label>
               <label>Cobrado (€)<input name="charged" type="number" min="0" step=".01"></label>
               <label>Clínica (€)<input name="clinic" type="number" min="0" step=".01"></label>
-              <label>Honorários (€)<input name="doctor" type="number" min="0" step=".01" required></label>
+              <label>Honorários (€)<input name="doctor" type="number" min="0" step=".01"></label>
             </div>
-            <div class="rd-rate-actions"><button type="submit" class="gc-btn">Guardar valores</button>
+            <div class="rd-rate-actions"><button type="submit" class="gc-btn">Guardar alterações</button>
               <button type="button" class="gc-btn" data-cancel-rate>Cancelar</button>
               <button type="button" class="gc-btn rd-remove-rate" data-remove-rate hidden>Retirar da lista</button></div>
           </form>
@@ -135,7 +135,7 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
       <th scope="row">${escape(name)}</th>
       <td>${amount(charged)}</td><td>${amount(clinic)}</td><td class="rd-doctor-value">${amount(doctor)}</td>
       <td><input aria-label="Quantidade · ${escape(name)}" data-quantity="${i}" type="number" min="0" step="1" value="${Number(quantities.get(name) || 0)}"></td>
-      <td><button class="rd-edit-rate" type="button" data-edit-rate="${i}" aria-expanded="${editorOpen&&editingIndex===i}" aria-label="Editar valores · ${escape(name)}">Editar valores</button></td></tr>`).join('');
+      <td><button class="rd-edit-rate" type="button" data-edit-rate="${i}" aria-expanded="${editorOpen&&editingIndex===i}" aria-label="Editar serviço · ${escape(name)}">Editar serviço</button></td></tr>`).join('');
     placeEditor();
   }
   const calculate = () => clinicDayTotals(rates,rates.map(([name])=>quantities.get(name)));
@@ -162,10 +162,8 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
     editingIndex=index;
     editorOpen=true;
     const existing = index==null ? null : rates[index];
-    config.querySelector('[data-rate-title]').textContent = existing ? `Editar valores · ${existing[0]}` : 'Novo serviço';
-    config.querySelector('[data-rate-name]').hidden = Boolean(existing);
+    config.querySelector('[data-rate-title]').textContent = existing ? `Editar serviço · ${existing[0]}` : 'Novo serviço';
     config.elements.name.value=existing?.[0] || '';
-    config.elements.name.readOnly=Boolean(existing);
     config.querySelector('[data-remove-rate]').hidden=!existing;
     if (existing) {
       for (const [i,field] of ['charged','clinic','doctor'].entries()) {
@@ -173,7 +171,7 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
       }
     }
     drawRates();
-    (existing ? config.elements.doctor : config.elements.name).focus();
+    config.elements.name.focus();
   }
   host.querySelector('[data-new-rate]').onclick=()=>openEditor();
   config.querySelector('[data-cancel-rate]').onclick=()=>{
@@ -182,25 +180,25 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
   };
   config.querySelector('[data-remove-rate]').onclick=async()=>{
     if (editingIndex==null) return;
-    const [name,charged,clinic,doctor] = rates[editingIndex];
+    const [name,charged,clinic,doctor,original=name] = rates[editingIndex];
     if (!window.confirm(`Retirar «${name}» da lista desta clínica? Os dias já registados conservam os seus valores.`)) return;
     const buttons = [...config.querySelectorAll('button')];
     buttons.forEach(button=>{button.disabled=true;});
     try {
-      const knownName = storedNames.get(searchKey(name));
+      const knownName = storedNames.get(searchKey(original));
       let error;
       if (knownName) {
         const response = await sb.from('entidade_subsistemas').update({ativo:false})
           .eq('entidade_id',entity.id).eq('subsistema',knownName).select('subsistema').single();
         error = response.error;
       } else {
-        const response = await sb.from('entidade_subsistemas').upsert({entidade_id:entity.id,subsistema:name,
+        const response = await sb.from('entidade_subsistemas').upsert({entidade_id:entity.id,subsistema:original,
           preco:(doctor ?? 0)/100,valor_cobrado:charged==null?null:charged/100,valor_clinica:clinic==null?null:clinic/100,ativo:false},
           {onConflict:'entidade_id,subsistema'});
         error = response.error;
       }
       if (error) throw error;
-      storedNames.set(searchKey(name),knownName || name);
+      storedNames.set(searchKey(original),knownName || original);
       invalidateCalculatedAmount();
       quantities.delete(name);
       rates.splice(editingIndex,1);
@@ -233,24 +231,30 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
     button.disabled=true;
     const [charged,clinic,doctor]=['charged','clinic','doctor'].map(key=>cents(config.elements[key].value));
     try {
-      if (editingIndex==null && rates.some(rate=>searchKey(rate[0])===searchKey(name))) {
-        status('Esse serviço já existe. Usa Editar valores na linha correspondente.');
+      if (rates.some((rate,index)=>index!==editingIndex && (searchKey(rate[0])===searchKey(name) || searchKey(rate[4] ?? rate[0])===searchKey(name)))) {
+        status('Já existe um serviço com esse nome nesta clínica.');
         return;
       }
-      const key = editingIndex==null ? storedNames.get(searchKey(name)) || name : rates[editingIndex][0];
+      const previous = editingIndex==null ? null : rates[editingIndex];
+      const key = previous ? previous[4] ?? previous[0] : storedNames.get(searchKey(name)) || name;
       const {error}=await sb.from('entidade_subsistemas').upsert({entidade_id:entity.id,subsistema:key,
-        valor_cobrado:charged==null?null:charged/100,valor_clinica:clinic==null?null:clinic/100,preco:doctor/100,ativo:true},
+        valor_cobrado:charged==null?null:charged/100,valor_clinica:clinic==null?null:clinic/100,preco:(doctor ?? 0)/100,ativo:true,
+        nome_visivel:name===key?null:name,honorarios_por_definir:doctor==null},
         {onConflict:'entidade_id,subsistema'});
       if (error) throw error;
       storedNames.set(searchKey(key),key);
       invalidateCalculatedAmount();
-      const updated = [key,charged,clinic,doctor];
+      if (previous && previous[0]!==name && quantities.has(previous[0])) {
+        quantities.set(name,quantities.get(previous[0]));
+        quantities.delete(previous[0]);
+      }
+      const updated = [name,charged,clinic,doctor,key];
       if (editingIndex==null) rates.push(updated);
       else rates[editingIndex]=updated;
       rates.sort(sortServices);
       const focusIndex = rates.indexOf(updated);
       editorOpen=false;
-      if (!searchKey(key).includes(searchKey(search.value.trim()))) search.value = "";
+      if (!searchKey(name).includes(searchKey(search.value.trim()))) search.value = "";
       drawRates();
       body.querySelector(`[data-edit-rate="${focusIndex}"]`)?.focus();
       status('Valores guardados. Os dias já registados mantêm os valores anteriores.');
