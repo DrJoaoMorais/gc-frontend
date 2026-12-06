@@ -1511,14 +1511,41 @@ function buildDashboardRendimentosHTML(ctx) {
   });
 }
 
-function renderClinicasExternas(entities,selected,presencas,periodoLabel,eur,atividadeManual) {
+function renderClinicasExternas(entities,selected,presencas,periodoLabel,eur,atividadeManual,canCreate) {
   const active = selected?.id;
   const items = presencas.filter(p=>p.entidade_id===active);
-  const buttons = entities.map(entity=>`<button type="button" class="gc-btn" data-clinica-externa="${escapeHtml(entity.id)}" aria-pressed="${entity.id===active}" ${entity.id===active?'style="background:#123858;color:#fff"':''}>${escapeHtml(entity.nome)}</button>`).join("");
+  const standardClinicNames = ["Cintramédica","Dr. José Capitão","Fisicontrol","Hospital Luz Oeiras"];
+  const clinicButton = entity=>`<button type="button" class="gc-btn rd-external-choice" data-clinica-externa="${escapeHtml(entity.id)}" aria-pressed="${entity.id===active}">${escapeHtml(entity.nome)}</button>`;
+  const activityButton = entity=>{
+    const label = entity.nome==="FPF" ? "Estágio FPF" : entity.nome==="Universidade Católica"
+      ? "Módulo · Universidade Católica" : entity.nome;
+    return `<button type="button" class="gc-btn rd-external-activity" data-rd-presenca="${escapeHtml(entity.id)}">${escapeHtml(label)}</button>`;
+  };
+  const existing = standardClinicNames.map(name=>entities.find(entity=>entity.nome===name)).filter(Boolean);
+  const fixedActivities = ["FPF","Universidade Católica"].map(name=>atividadeManual.find(entity=>entity.nome===name)).filter(Boolean);
+  const buttons = [
+    ...existing.map(clinicButton),
+    ...fixedActivities.map(activityButton),
+    ...entities.filter(entity=>!existing.includes(entity)).map(clinicButton),
+    ...atividadeManual.filter(entity=>!fixedActivities.includes(entity)).map(activityButton),
+  ].join("");
   return `<section class="gc-conf" aria-label="Outras Clínicas/Atividades">
     <link rel="stylesheet" href="/modules/faturacao-visual.css">
     <div class="gc-conf-head"><h2>Outras Clínicas/Atividades</h2><span>${escapeHtml(periodoLabel)}</span></div>
-    <div class="gc-conf-head" role="group" aria-label="Escolher clínica">${buttons}</div>
+    <div class="rd-external-toolbar" role="group" aria-label="Clínicas externas e atividades">
+      ${buttons}
+      ${canCreate ? '<button type="button" class="gc-btn rd-add-external" data-add-external aria-controls="rd-new-external" aria-expanded="false" aria-label="Adicionar clínica externa ou atividade">+</button>' : ''}
+    </div>
+    ${canCreate ? `<form id="rd-new-external" class="rd-new-external" hidden>
+      <fieldset><legend>Adicionar à barra</legend>
+        <label><input type="radio" name="kind" value="diaria" checked> Clínica externa</label>
+        <label><input type="radio" name="kind" value="modulo"> Atividade</label>
+      </fieldset>
+      <label>Nome <input name="name" required maxlength="120"></label>
+      <button type="submit" class="gc-btn">Adicionar</button>
+      <button type="button" class="gc-btn" data-cancel-external>Cancelar</button>
+      <span role="status" data-new-external-status></span>
+    </form>` : ''}
     ${selected ? `<article class="gc-nc">
       <div class="gc-nc-head"><h3>${escapeHtml(selected.nome)}</h3></div>
       <div data-external-workspace>A carregar os serviços…</div>
@@ -1526,11 +1553,6 @@ function renderClinicasExternas(entities,selected,presencas,periodoLabel,eur,ati
       ${items.map(row=>`<div class="rd-external-day"><span>${escapeHtml(row.data_inicio.split("-").reverse().join("/"))}${row.descricao?` · ${escapeHtml(row.descricao)}`:''}</span><strong>${eur(Number(row.valor_calculado || 0))}</strong>
         ${row.imagens_agenda?.length ? `<button type="button" class="gc-btn" data-external-images="${escapeHtml(row.id)}">Imagens (${row.imagens_agenda.length})</button><span data-image-links></span>` : ''}</div>`).join("") || '<p>Sem dias registados no período.</p>'}
     </article>` : '<p>Sem clínicas externas disponíveis.</p>'}
-    ${atividadeManual.length ? `<article class="gc-nc">
-      <div class="gc-nc-head"><h3>Registar atividade</h3><div class="gc-conf-head">
-        ${atividadeManual.map(e=>`<button type="button" class="gc-btn" data-rd-presenca="${escapeHtml(e.id)}">${e.nome==="FPF"?"Estágio FPF":"Módulo · Universidade Católica"}</button>`).join("")}
-      </div></div>
-    </article>` : ""}
   </section>`;
 }
 
@@ -2185,11 +2207,11 @@ ${pendVencidos.length > 0 ? `
     /* FASE 3.2 — Dashboard Rendimentos: mesmo padrão de despacho do
        Panorama Geral (FASE 2A) — só é construído quando a vista "novo"
        está activa. Mesmo ctx (mesmo período, mesmas entidades/registos). */
-    const clinicasExternas = entidades.filter(e=>[
-      "Cintramédica","Fisicontrol","Dr. José Capitão","Hospital Luz Oeiras",
-    ].includes(e.nome) && e.tipo==="diaria");
+    const clinicasExternas = entidades.filter(e=>e.tipo==="diaria" && e.nome!=="FPF" &&
+      (!e.clinic_id || ["Cintramédica","Fisicontrol","Dr. José Capitão","Hospital Luz Oeiras"].includes(e.nome)));
     const entidadeExterna = clinicasExternas.find(e=>e.id===clinicaExternaAtiva) || clinicasExternas[0];
-    const atividadeManual = entidades.filter(e=>e.nome==="FPF" || e.nome==="Universidade Católica");
+    const atividadeManual = entidades.filter(e=>e.nome==="FPF" || (e.tipo==="modulo" && (!e.clinic_id || e.nome==="Universidade Católica")));
+    const canCreateExternal = String(G.role || "").toLowerCase()==="super_admin";
     const monthParts = new Intl.DateTimeFormat("en-US",{
       timeZone:"Europe/Lisbon",year:"numeric",month:"2-digit",
     }).formatToParts(new Date());
@@ -2203,7 +2225,7 @@ ${pendVencidos.length > 0 ? `
         <button type="button" class="gc-btn" id="btnFechoAnterior">Conferir recebimentos de ${escapeHtml(mesLabel(anoAnterior,mesAnterior))}</button>
       </div>` : "";
     const externasHTML = vistaDashboard === "externas"
-      ? renderClinicasExternas(clinicasExternas,entidadeExterna,presencas,navLabel,pgEur,atividadeManual)
+      ? renderClinicasExternas(clinicasExternas,entidadeExterna,presencas,navLabel,pgEur,atividadeManual,canCreateExternal)
       : "";
 
     const dashboardHTML = vistaGeral === "novo"
@@ -2321,6 +2343,43 @@ ${pendVencidos.length > 0 ? `
         render();
       };
     });
+    const addExternal = content.querySelector("[data-add-external]");
+    const externalForm = content.querySelector("#rd-new-external");
+    if (addExternal && externalForm && canCreateExternal) {
+      const setExpanded = expanded => {
+        externalForm.hidden = !expanded;
+        addExternal.setAttribute("aria-expanded",String(expanded));
+        (expanded ? externalForm.elements.name : addExternal).focus();
+      };
+      addExternal.onclick = () => setExpanded(externalForm.hidden);
+      externalForm.querySelector("[data-cancel-external]").onclick = () => setExpanded(false);
+      externalForm.onsubmit = async event => {
+        event.preventDefault();
+        const fields = new FormData(externalForm);
+        const nome = fields.get("name").trim();
+        const tipo = fields.get("kind");
+        const message = externalForm.querySelector("[data-new-external-status]");
+        if (!nome || !["diaria","modulo"].includes(tipo)) return;
+        const normalize = name=>name.normalize("NFD").replace(/\p{Diacritic}/gu,"").trim().toLowerCase();
+        if (entidades.some(entity=>normalize(entity.nome)===normalize(nome))) {
+          message.textContent = "Já existe uma entidade ativa com esse nome.";
+          return;
+        }
+        const submit = externalForm.querySelector("[type=submit]");
+        submit.disabled = true;
+        try {
+          const {data,error} = await window.sb.rpc("gc_create_personal_external_activity", {p_nome:nome,p_tipo:tipo});
+          if (error) throw error;
+          if (tipo==="diaria") clinicaExternaAtiva = data;
+        } catch (error) {
+          console.error(error);
+          message.textContent = error.code==="23505" ? "Já existe uma entidade externa com esse nome." : "Não foi possível adicionar a entidade.";
+          submit.disabled = false;
+          return;
+        }
+        await render();
+      };
+    }
     const externalWorkspace = content.querySelector("[data-external-workspace]");
     if (externalWorkspace && entidadeExterna) {
       bindExternalClinic(externalWorkspace,{

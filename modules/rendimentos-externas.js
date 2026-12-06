@@ -118,11 +118,11 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
   function drawRates() {
     configHome.append(config);
     const term = searchKey(search.value.trim());
-    body.innerHTML = rates.map(([name,charged,clinic,doctor],i)=>`<tr data-rate-row="${i}" ${searchKey(name).includes(term)?'':'hidden'}>
+    body.innerHTML = rates.map(([name,charged,clinic,doctor],i)=>`<tr data-rate-row="${i}" class="${editorOpen&&editingIndex===i?'rd-rate-selected':''}" ${searchKey(name).includes(term)?'':'hidden'}>
       <th scope="row">${escape(name)}</th>
       <td>${amount(charged)}</td><td>${amount(clinic)}</td><td class="rd-doctor-value">${amount(doctor)}</td>
       <td><input aria-label="Quantidade · ${escape(name)}" data-quantity="${i}" type="number" min="0" step="1" value="${Number(quantities.get(name) || 0)}"></td>
-      <td><button class="rd-edit-rate" type="button" data-edit-rate="${i}" aria-label="Editar valores · ${escape(name)}">Editar valores</button></td></tr>`).join('');
+      <td><button class="rd-edit-rate" type="button" data-edit-rate="${i}" aria-expanded="${editorOpen&&editingIndex===i}" aria-label="Editar valores · ${escape(name)}">Editar valores</button></td></tr>`).join('');
     placeEditor();
   }
   const calculate = () => clinicDayTotals(rates,rates.map(([name])=>quantities.get(name)));
