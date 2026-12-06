@@ -231,12 +231,12 @@ async function loadControloFaturacao({ mes, ano, dataIni, dataFim } = {}) {
   return data || [];
 }
 
-async function gravarEstadoFaturacao(payload) {
+async function gravarEstadoFaturacao(payload, confirmarRecibo = false) {
   const agora = new Date().toISOString();
   const linha = { ...payload };
   if (linha.estado === "enviado_contabilista") linha.enviado_contabilista_at = agora;
-  if (linha.estado === "recibo_emitido") linha.recibo_emitido_at = agora;
-  if (linha.estado === "pago") linha.pago_at = agora;
+  if (linha.estado === "recibo_emitido" || confirmarRecibo) linha.recibo_emitido_at = agora;
+  if (linha.estado === "pago" && !confirmarRecibo) linha.pago_at = agora;
   const { error } = await window.sb
     .from("controlo_faturacao")
     .upsert(linha, { onConflict: "entidade_id,granularidade,chave" });
@@ -1418,6 +1418,7 @@ function buildDashboardRendimentosHTML(ctx) {
       tarefasFaturacao.push({
         entidade: e, granularidade: e.faturacao_granularidade, chave, data,
         linhas, estado: guardado?.estado || "por_enviar",
+        reciboEmitido: Boolean(guardado?.recibo_emitido_at || guardado?.estado === "recibo_emitido"),
         registoId: e.faturacao_granularidade === "registo" ? linhas[0]?.id || null : null,
         valor: linhas.reduce((s, r) => s + Number(r.valor || 0), 0),
         valorFaturado: linhas.reduce((s, r) => {
@@ -2755,7 +2756,7 @@ ${pendVencidos.length > 0 ? `
             data_referencia: btn.dataset.data,
             registo_financeiro_id: btn.dataset.registo || null,
             estado: btn.dataset.estado,
-          });
+          }, btn.hasAttribute("data-confirmar-recibo"));
           await render();
         } catch (e) {
           console.error("Falha ao atualizar faturação:", e);
