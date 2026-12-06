@@ -26,8 +26,8 @@ const serviceOrder = new Intl.Collator('pt-PT',{sensitivity:'base',numeric:true}
 const sortServices = (left,right) => serviceOrder.compare(left[0],right[0]);
 
 export function mergeClinicRates(entity,rows) {
-  const values = rows.map(row=>[row.subsistema,cents(row.valor_cobrado),cents(row.valor_clinica),cents(row.preco)]);
-  const keys = new Set(values.map(row=>searchKey(row[0])));
+  const values = rows.filter(row=>row.ativo!==false).map(row=>[row.subsistema,cents(row.valor_cobrado),cents(row.valor_clinica),cents(row.preco)]);
+  const keys = new Set(rows.map(row=>searchKey(row.subsistema)));
   for (const row of cintramedicaRates) {
     if (!keys.has(searchKey(row[0]))) values.push(entity==='Cintramédica' ? row : [row[0],null,null,null]);
   }
@@ -55,13 +55,14 @@ export function clinicDayTotals(rates,counts) {
 
 export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
   const {data,error} = await sb.from('entidade_subsistemas')
-    .select('subsistema,preco,valor_cobrado,valor_clinica').eq('entidade_id',entity.id).eq('ativo',true).order('subsistema');
+    .select('subsistema,preco,valor_cobrado,valor_clinica,ativo').eq('entidade_id',entity.id).order('subsistema');
   if (!host.isConnected) return;
   if (error) {
     host.textContent = 'Não foi possível carregar os valores por serviço.';
     return;
   }
   let rates = mergeClinicRates(entity.nome,data || []);
+  const storedNames = new Map((data || []).map(row=>[searchKey(row.subsistema),row.subsistema]));
   let files = [];
   const status = text => {host.querySelector('[data-status]').textContent=text;};
   host.innerHTML = `
@@ -90,7 +91,8 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
               <label>Honorários (€)<input name="doctor" type="number" min="0" step=".01" required></label>
             </div>
             <div class="rd-rate-actions"><button type="submit" class="gc-btn">Guardar valores</button>
-              <button type="button" class="gc-btn" data-cancel-rate>Cancelar</button></div>
+              <button type="button" class="gc-btn" data-cancel-rate>Cancelar</button>
+              <button type="button" class="gc-btn rd-remove-rate" data-remove-rate hidden>Retirar da lista</button></div>
           </form>
         </div>
         <div class="rd-external-scroll"><table><thead><tr><th>Serviço / convenção</th><th>Cobrado</th><th>Clínica</th><th>Honorários</th><th>Qtd.</th><th aria-label="Editar"></th></tr></thead><tbody></tbody></table></div>
@@ -103,6 +105,14 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
   const body = host.querySelector('tbody');
   const fileInput = day.querySelector('[type=file]');
   const quantities = new Map();
+  let calculatedAmount = null;
+  function invalidateCalculatedAmount() {
+    if (calculatedAmount!=null && day.elements.amount.value===calculatedAmount) {
+      day.elements.amount.value='';
+    }
+    calculatedAmount=null;
+  }
+  day.elements.amount.oninput=()=>{calculatedAmount=null;};
   const configHome = host.querySelector('[data-rate-home]');
   let editingIndex = null;
   let editorOpen = false;
@@ -142,6 +152,7 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
   drop.ondrop=event=>{event.preventDefault();addFiles(event.dataTransfer.files);};
   body.oninput=event=>{
     if (event.target.dataset.quantity==null) return;
+    invalidateCalculatedAmount();
     quantities.set(rates[Number(event.target.dataset.quantity)][0],event.target.value);
   };
   search.oninput=drawRates;
@@ -155,6 +166,7 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
     config.querySelector('[data-rate-name]').hidden = Boolean(existing);
     config.elements.name.value=existing?.[0] || '';
     config.elements.name.readOnly=Boolean(existing);
+    config.querySelector('[data-remove-rate]').hidden=!existing;
     if (existing) {
       for (const [i,field] of ['charged','clinic','doctor'].entries()) {
         config.elements[field].value=existing[i+1]==null?'':existing[i+1]/100;
@@ -168,6 +180,38 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
     editorOpen=false; drawRates();
     (editingIndex==null ? host.querySelector('[data-new-rate]') : body.querySelector(`[data-edit-rate="${editingIndex}"]`))?.focus();
   };
+  config.querySelector('[data-remove-rate]').onclick=async()=>{
+    if (editingIndex==null) return;
+    const [name,charged,clinic,doctor] = rates[editingIndex];
+    if (!window.confirm(`Retirar «${name}» da lista desta clínica? Os dias já registados conservam os seus valores.`)) return;
+    const buttons = [...config.querySelectorAll('button')];
+    buttons.forEach(button=>{button.disabled=true;});
+    try {
+      const knownName = storedNames.get(searchKey(name));
+      let error;
+      if (knownName) {
+        const response = await sb.from('entidade_subsistemas').update({ativo:false})
+          .eq('entidade_id',entity.id).eq('subsistema',knownName).select('subsistema').single();
+        error = response.error;
+      } else {
+        const response = await sb.from('entidade_subsistemas').upsert({entidade_id:entity.id,subsistema:name,
+          preco:(doctor ?? 0)/100,valor_cobrado:charged==null?null:charged/100,valor_clinica:clinic==null?null:clinic/100,ativo:false},
+          {onConflict:'entidade_id,subsistema'});
+        error = response.error;
+      }
+      if (error) throw error;
+      storedNames.set(searchKey(name),knownName || name);
+      invalidateCalculatedAmount();
+      quantities.delete(name);
+      rates.splice(editingIndex,1);
+      editorOpen=false;
+      editingIndex=null;
+      drawRates();
+      search.focus();
+      status('Serviço retirado da lista desta clínica.');
+    } catch (error) {console.error(error);status('Não foi possível retirar o serviço.');}
+    finally {buttons.forEach(button=>{button.disabled=false;});}
+  };
   body.onclick=event=>{
     const button=event.target.closest('[data-edit-rate]');
     if (button) openEditor(Number(button.dataset.editRate));
@@ -176,7 +220,8 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
     try {
       const {total}=calculate();
       if (!total) {status('Indica a quantidade e os honorários dos serviços.');return;}
-      day.elements.amount.value=(total/100).toFixed(2);
+      calculatedAmount=(total/100).toFixed(2);
+      day.elements.amount.value=calculatedAmount;
       status(`Honorários calculados: ${amount(total)}.`);
     } catch (e) {status(e.message);}
   };
@@ -192,11 +237,13 @@ export async function bindExternalClinic(host,{sb,entity,save,onSaved,escape}) {
         status('Esse serviço já existe. Usa Editar valores na linha correspondente.');
         return;
       }
-      const key = editingIndex==null ? name : rates[editingIndex][0];
+      const key = editingIndex==null ? storedNames.get(searchKey(name)) || name : rates[editingIndex][0];
       const {error}=await sb.from('entidade_subsistemas').upsert({entidade_id:entity.id,subsistema:key,
         valor_cobrado:charged==null?null:charged/100,valor_clinica:clinic==null?null:clinic/100,preco:doctor/100,ativo:true},
         {onConflict:'entidade_id,subsistema'});
       if (error) throw error;
+      storedNames.set(searchKey(key),key);
+      invalidateCalculatedAmount();
       const updated = [key,charged,clinic,doctor];
       if (editingIndex==null) rates.push(updated);
       else rates[editingIndex]=updated;

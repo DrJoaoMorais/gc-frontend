@@ -37,7 +37,6 @@
 .rd-external-scroll{max-height:300px;overflow:auto}
 .rd-external-scroll table{width:100%;border-collapse:collapse;font-size:13px}
 .rd-external-scroll td,.rd-external-scroll th{padding:7px;border-bottom:1px solid #dce4ed;text-align:left}
-.rd-external-scroll td input{width:64px}
 .rd-external-scroll th button{border:0;background:none;color:#185fa5;text-align:left;cursor:pointer;font:inherit}
 .rd-external-day{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:7px 0;border-top:1px solid #dce4ed}
 .rd-external-day a{margin-right:8px}
@@ -52,7 +51,7 @@
 .rd-external-scroll table{min-width:500px}
 .rd-external-scroll thead th{position:sticky;top:0;background:#f3f7fb;z-index:1}
 .rd-external-scroll td,.rd-external-scroll th{padding:5px 8px}
-.rd-external-scroll td input{width:53px;padding:4px 5px}
+.rd-external-scroll input[data-quantity]{width:53px;padding:4px 5px}
 .rd-external-scroll tbody td:not(:first-child){white-space:nowrap;font-variant-numeric:tabular-nums}
 .rd-doctor-value{font-weight:680;color:#123858}
 .rd-external-scroll .rd-edit-rate{background:#edf4fb;color:#185fa5;border:0;border-radius:6px;padding:5px 7px;cursor:pointer;font:inherit;font-weight:650}
@@ -81,6 +80,13 @@
 .rd-external-grid [data-day-form]{background:#f4f8f6;border-color:#cfdfd7}
 .rd-external-grid [data-day-form] h4{color:#254f41}
 .rd-external-grid [data-day-form]>button{background:#285b49;border-color:#285b49}
-.rd-external-scroll .rd-rate-selected{background:#faf0de}
-.rd-rate-editor-row .rd-rate-form{background:#fdf8ee;border-color:#e4d1aa}
-.rd-external-scroll [aria-expanded=true].rd-edit-rate{background:#f1dfb8;color:#5d431b}
+.rd-external-scroll .rd-rate-selected{background:#e8edf2}
+.rd-rate-editor-row .rd-rate-form{background:#f4f6f8;border-color:#cdd7e0}
+.rd-external-scroll [aria-expanded=true].rd-edit-rate{background:#dce7f1;color:#123858}
+
+.rd-rate-editor-row .rd-rate-form{padding:10px 12px;margin:3px 0}
+.rd-rate-editor-row .rd-rate-form h4{margin-bottom:3px}
+.rd-rate-fields label{margin:4px 0}
+.rd-rate-fields input{width:100%;font-variant-numeric:tabular-nums}
+.rd-rate-actions .rd-remove-rate{margin-inline-start:auto;color:#8a3641;border-color:#e3c9ce}
+.rd-rate-actions .rd-remove-rate[hidden]{display:none}
