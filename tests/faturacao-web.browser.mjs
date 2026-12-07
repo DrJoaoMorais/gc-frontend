@@ -45,6 +45,17 @@ try {
       presencas:[],registos_financeiros:records,appointments,clinic_prices:[],controlo_faturacao:[]
     };
     window.testPrices = ['65','53,25','0','65.555',''].map(parseWebPrice);
+    window.addExcludedAppointments = () => {
+      records[1].valor_faturado = 53.25;
+      for (const [id,label,fields] of [
+        ['dispensa','Exemplo dispensado',{financial_status:'honorarios_dispensados',procedure_type:'Teleconsulta'}],
+        ['falta','Exemplo de falta',{status:'no_show',procedure_type:'Teleconsulta'}],
+      ]) {
+        const booking = {...appointment(id,id),...fields};
+        appointments.push(booking);
+        records.push({...record(id,booking,label),appt_status:'done',financial_status:'normal',valor_faturado:60});
+      }
+    };
     window.removeTestPrice = () => { records[1].valor_faturado = null; };
     window.configureTestEmail = () => { tables.clinics[1].billing_email = recipient; };
     window.calls = [];
@@ -169,6 +180,19 @@ try {
   const erro = await page.evaluate(()=>({html:window.testPdfHtml,closed:window.testPopup.closed}));
   assert.equal(erro.closed,false);
   assert.match(erro.html,/Doente B — preço por confirmar/);
+  await page.evaluate(async () => {
+    window.addExcludedAppointments();
+    const {renderFaturacao} = await import('/modules/faturacao-web.js');
+    const {lisbonDay} = await import('/modules/agenda-fecho-model.js');
+    renderFaturacao(document.querySelector('.gc-content'),null,{day:lisbonDay(new Date()),onlyWeb:true,pdfWindow:window.open()});
+  });
+  const dispensado = page.getByRole('row').filter({hasText:'Exemplo dispensado'});
+  await dispensado.getByText('Dispensa de honorários').waitFor();
+  await dispensado.getByText('Teleconsulta').waitFor();
+  await page.getByRole('row').filter({hasText:'Exemplo de falta'}).getByText('Falta',{exact:true}).waitFor();
+  const pdfComDispensa = await page.evaluate(()=>window.testPdfHtml);
+  assert.match(pdfComDispensa,/Doente A/);
+  assert.doesNotMatch(pdfComDispensa,/Exemplo dispensado|Exemplo de falta/);
   console.log('PASS: Faturação em Chrome, seleção, preços, destinatário em falta, pré-visualização, histórico e confirmação de movimentos.');
 } finally {
   await browser.close();
