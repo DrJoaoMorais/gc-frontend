@@ -2522,7 +2522,7 @@ ${pendVencidos.length > 0 ? `
        "← Voltar"). O período seleccionado (mes/ano/periodoIni/periodoFim)
        vive fora deste toggle, por isso mantém-se ao trocar de vista. */
     const vistaPrincipalToggleHTML = `
-<div style="display:flex;gap:6px;margin-bottom:14px;">
+<div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px;">
   <button id="btnVistaDashboard" style="font-family:inherit;font-size:12px;font-weight:600;padding:6px 14px;border-radius:8px;border:0.5px solid #e2e8f0;cursor:pointer;${vistaDashboard === "dashboard" ? "background:#0f2d52;color:#fff;border-color:#0f2d52;" : "background:#fff;color:#0f2d52;"}">Dashboard</button>
   <button id="btnVistaPanoramaGeral" style="font-family:inherit;font-size:12px;font-weight:600;padding:6px 14px;border-radius:8px;border:0.5px solid #e2e8f0;cursor:pointer;${vistaDashboard === "panorama" ? "background:#0f2d52;color:#fff;border-color:#0f2d52;" : "background:#fff;color:#0f2d52;"}">Panorama Geral</button>
   <button id="btnVistaExternas" class="gc-btn" aria-pressed="${vistaDashboard === "externas"}" style="${vistaDashboard === "externas" ? "background:#0f2d52;color:#fff" : ""}">Outras Clínicas/Atividades</button>
@@ -2552,28 +2552,48 @@ ${pendVencidos.length > 0 ? `
     const faturacao = content.querySelector("[data-rd-faturacao]");
     if (faturacao) {
       const openLabel = faturacao.textContent;
-      faturacao.onclick = async () => {
+      const direto = faturacao.hasAttribute("data-rd-pdf-direto");
+      const editar = content.querySelector("[data-rd-editar-precos]");
+      const open = async (pdfWindow = null) => {
         const host = content.querySelector("[data-rd-faturacao-host]");
-        if (!host.hidden) {
-          host.hidden = true;
-          faturacao.setAttribute("aria-expanded", "false");
-          faturacao.textContent = openLabel;
-          return;
+        try {
+          const {renderFaturacao} = await import("./faturacao-web.js");
+          if (!faturacao.isConnected) { pdfWindow?.close(); return; }
+          host.hidden = false;
+          faturacao.setAttribute("aria-expanded", "true");
+          if (!direto) faturacao.textContent = "Fechar painel";
+          if (pdfWindow || !host.firstElementChild) renderFaturacao(host,null,{
+            day:faturacao.dataset.rdFaturacao, onlyWeb:direto, pdfWindow,
+            onChange:async ()=>{
+              if (!faturacao.isConnected) return;
+              await render();
+              if (!faturacao.isConnected) (content.querySelector("[data-rd-editar-precos]") || content.querySelector("[data-rd-faturacao]"))?.click();
+            },
+          });
+          host.scrollIntoView({block:"nearest"});
+        } catch (error) {
+          pdfWindow?.close();
+          host.hidden = false;
+          host.textContent = "Não foi possível abrir a faturação do dia.";
+          console.error(error);
         }
-        const { renderFaturacao } = await import("./faturacao-web.js");
-        if (!faturacao.isConnected) return;
-        host.hidden = false;
-        faturacao.setAttribute("aria-expanded", "true");
-        faturacao.textContent = "Fechar painel";
-        if (!host.firstElementChild) renderFaturacao(host, null, {
-          day: faturacao.dataset.rdFaturacao,
-          onChange: async () => {
-            if (!faturacao.isConnected) return;
-            await render();
-            if (!faturacao.isConnected) content.querySelector("[data-rd-faturacao]")?.click();
-          },
-        });
       };
+      faturacao.onclick = () => {
+        const host = content.querySelector("[data-rd-faturacao-host]");
+        if (direto) {
+          const popup = window.open("","_blank");
+          if (popup) popup.document.body.textContent = "A preparar o PDF para a Novo Cuidar…";
+          else alert("Permite a abertura da janela do PDF no navegador.");
+          open(popup);
+        } else if (host.hidden) {
+          open();
+        } else {
+          host.hidden = true;
+          faturacao.setAttribute("aria-expanded","false");
+          faturacao.textContent = openLabel;
+        }
+      };
+      if (editar) editar.onclick = () => open();
     }
 
     /* ══════ WIRING ══════ */
@@ -2778,7 +2798,7 @@ ${pendVencidos.length > 0 ? `
           };
         }
         await render();
-        if (btn.hasAttribute("data-rd-abrir-faturacao")) content.querySelector("[data-rd-faturacao]")?.click();
+        if (btn.hasAttribute("data-rd-abrir-faturacao")) (content.querySelector("[data-rd-editar-precos]") || content.querySelector("[data-rd-faturacao]"))?.click();
         content.querySelector(".rd-header h1")?.scrollIntoView({block:"start"});
       });
     });

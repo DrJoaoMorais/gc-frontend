@@ -301,9 +301,9 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
       title += ' · ' + dataFmt(dia);
       const regs=acts.filter(r=>r.data===dia),ts=tsDaLinha(c).filter(t=>t.data===dia&&t.granularidade!=='mensal');
       const actions = web
-        ? `<button type="button" class="rd-primary" data-rd-faturacao="${escape(dia)}" aria-expanded="false">Faturação deste dia</button>${ts.length ? `<details><summary>Controlo anterior</summary>${ts.map(acoesLegadas).join('')}</details>` : ''}`
+        ? `<button type="button" class="rd-primary" data-rd-faturacao="${escape(dia)}" data-rd-pdf-direto aria-expanded="false">Faturação deste dia · PDF</button><button type="button" data-rd-editar-precos>Alterar preço</button>${ts.length ? `<details><summary>Controlo anterior</summary>${ts.map(acoesLegadas).join('')}</details>` : ''}`
         : '';
-      body=`<div class="rd-metrics">${metric(web ? 'Honorários registados' : 'Honorários do dia' ,regs.reduce((s,r)=>s+honorario(r),0),`${regs.length} registo(s)`)}</div><section class="rd-panel"><div class="rd-panel-head"><h2>Doentes deste dia</h2><div class="rd-actions">${actions}</div></div>${regs.length?tabelaDoentes(regs, web):'<div class="rd-empty">Sem consultas neste dia.</div>'}${web ? '<div class="rd-detail" data-rd-faturacao-host hidden></div>' : ''}</section>${web?'':painelFaturacao(ts)}${documentoMensal}`;
+      body=`<div class="rd-metrics">${metric(web ? 'Honorários registados' : 'Honorários do dia' ,regs.reduce((s,r)=>s+honorario(r),0),`${regs.length} registo(s)`)}</div><section class="rd-panel"><div class="rd-panel-head"><h2>Doentes deste dia</h2><div class="rd-actions">${actions}</div></div>${regs.length?tabelaDoentes(regs, web):'<div class="rd-empty">Sem consultas neste dia.</div>'}${web ? '<div class="rd-detail" data-rd-faturacao-host hidden></div>' : ''}</section>${web?'':painelFaturacao(ts)+documentoMensal}`;
     } else if (anoAnalise && !pendencias) {
       body = renderAnoClinica({row:c,ano:anoAnalise,mesEscolhido:selecao.anoMes?.ano===anoAnalise ? selecao.anoMes?.mes : undefined,eur,escape,honorario,valorAtividade,contaParaTotal,classificarAto,
         recibosDoMes:chave=>web || c.atividade ? "" : painelFaturacao(tsDaLinha(c).filter(t=>t.data?.startsWith(chave)))});

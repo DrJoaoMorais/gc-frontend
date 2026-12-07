@@ -87,7 +87,7 @@ try {
       },
     };
     const {G} = await import('/modules/state.js');
-    G.role = 'medico';
+    G.role = 'super_admin';
     const {renderFinancas} = await import('/modules/financas.js');
     await renderFinancas();
   });
@@ -135,6 +135,27 @@ try {
   assert.deepEqual(errors,[]);
   assert.deepEqual(await page.evaluate(()=>window.calls.map(c=>c.args.p_acao)),
     ['preco','preco','prever','pedido','envio','doente','transferencia','honorarios']);
+  await page.evaluate(async () => {
+    const {renderFaturacao} = await import('/modules/faturacao-web.js');
+    const {lisbonDay} = await import('/modules/agenda-fecho-model.js');
+    renderFaturacao(document.querySelector('.gc-content'),null,{day:lisbonDay(new Date()),onlyWeb:true});
+  });
+  const pdfReady = page.getByRole('button',{name:'PDF para a Novo Cuidar',exact:true});
+  await pdfReady.waitFor();
+  await page.evaluate(() => {
+    window.open = () => ({
+      closed:false, close() { this.closed=true; },
+      document:{open(){},close(){},write(html){ window.testPdfHtml=html; }},
+    });
+  });
+  await pdfReady.click();
+  const pdf = await page.evaluate(()=>window.testPdfHtml);
+  assert.match(pdf,/Pedido de faturação · João Morais Web/);
+  assert.match(pdf,/Doente A/);
+  assert.match(pdf,/Doente B/);
+  assert.match(pdf,/65,00/);
+  assert.match(pdf,/53,25/);
+  assert.equal(await page.evaluate(()=>window.calls.at(-1).args.p_acao),'honorarios');
   console.log('PASS: Faturação em Chrome, seleção, preços, destinatário em falta, pré-visualização, histórico e confirmação de movimentos.');
 } finally {
   await browser.close();

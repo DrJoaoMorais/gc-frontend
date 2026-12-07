@@ -33,14 +33,25 @@ const movements = [
   ['honorarios', 'web_honorarios_recebidos_at', 'Honorários recebidos'],
 ];
 
-export function renderFaturacao(content, back, {day, onChange} = {}) {
+function abrirPdfPedido(popup, {body,subject,recipient}) {
+  if (!popup || popup.closed) return;
+  popup.document.open();
+  popup.document.write(`<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>${e(subject)}</title>
+    <style>body{font:15px/1.5 system-ui,sans-serif;color:#142d4b;max-width:760px;margin:32px auto;padding:0 18px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}button{padding:9px 14px} @media print{button{display:none}body{margin:0;padding:0}} @page{size:A4;margin:16mm}</style></head>
+    <body><button type="button" onclick="window.print()">Imprimir / Guardar como PDF</button>
+    <h1>${e(subject)}</h1><p>Destinatário: Novo Cuidar${recipient ? ' · '+e(recipient) : ''}</p>
+    <pre>${e(body)}</pre></body></html>`);
+  popup.document.close();
+}
+
+export function renderFaturacao(content, back, {day, onChange, onlyWeb = false, pdfWindow = null} = {}) {
   const today = lisbonDay(new Date());
-  const initialDay = day && day <= today ? day : today;
+  const initialDay = onlyWeb && day ? day : day && day <= today ? day : today;
   content.innerHTML = `<section class="gc-faturacao" aria-label="Faturação">
     ${content.closest('.gc-conf') ? '' : '<link rel="stylesheet" href="/modules/faturacao-visual.css">'}
     ${back ? '<button type="button" class="gc-btn" data-back>Voltar a Finanças</button><h1>Faturação</h1>' : ''}
     ${back ? '<p>Consultas João Morais Web e Athletix · Faturação pela Novo Cuidar</p>' : ''}
-    <form data-period class="gc-fat-period">
+    <form data-period class="gc-fat-period" ${onlyWeb ? 'hidden style="display:none"' : ''}>
       <label>De <input type="date" name="inicio" value="${initialDay}" max="${today}" required></label>
       <label>Até <input type="date" name="fim" value="${initialDay}" max="${today}" required></label>
       <button class="gc-btn-primary">Consultar</button>
@@ -55,6 +66,7 @@ export function renderFaturacao(content, back, {day, onChange} = {}) {
   const status = page.querySelector('[data-status]');
   let revision = 0;
   let busy = false;
+  let openingPdf = pdfWindow;
 
   if (back) page.querySelector('[data-back]').onclick = back;
   form.onsubmit = event => { event.preventDefault(); if (!busy) load(); };
@@ -84,15 +96,20 @@ export function renderFaturacao(content, back, {day, onChange} = {}) {
       if (!web) throw new Error('A clínica João Morais Web está indisponível para esta sessão.');
       const activation = web.extra_fields?.faturacao_web_desde;
       const athletix = config.data.find(clinic => clinic.slug === 'athletix');
-      const sources = [web, athletix].filter(Boolean);
+      const sources = (onlyWeb ? [web] : [web, athletix]).filter(Boolean);
       const [finances, bookings] = await Promise.all([
         Promise.all(sources.map(clinic => loadFinanceForAgenda({day: today, start, end, clinicId: clinic.id}))),
         appointmentsFor(start, end, sources.map(clinic => clinic.id)),
       ]);
       const history = await historyFor(finances.flatMap(finance => finance.entities));
-      if (run !== revision || !page.isConnected) return;
+      if (run !== revision || !page.isConnected) {
+        if (!page.isConnected) openingPdf?.close();
+        return;
+      }
       show(finances.flatMap(finance => finance.records), bookings, history, {start, end, activation, email, webId:web.id});
     } catch (error) {
+      if (openingPdf && !openingPdf.closed) openingPdf.close();
+      openingPdf = null;
       if (run === revision && page.isConnected) status.textContent = error.message || 'Não foi possível carregar a faturação.';
     }
   }
@@ -116,7 +133,28 @@ export function renderFaturacao(content, back, {day, onChange} = {}) {
     status.textContent = !activation ? 'Circuito por ativar. O histórico está em consulta.' :
       !billingEmailURL(email) ? 'Configure o email de faturação da Novo Cuidar para preparar pedidos.' : '';
     const preparedCount = visible.filter(row => ownHistory.has(row.id) && !isSent(ownHistory.get(row.id))).length;
+    const linhasPdf = visible.filter(row=>row.appt_status==='done' && row.financial_status!=='honorarios_dispensados');
+    const pdfDia = popup => {
+      const consultaNova = row => !activation || row.data>=activation;
+      const records = linhasPdf.map(row=>({...row,agendaBilled:consultaNova(row) ? price(row) : row.valor_faturado}));
+      const request = buildRequest({name:'João Morais Web',start,end,policy:'individual',records});
+      const issues = [...request.issues];
+      if (!records.length) issues.push('Sem consultas realizadas neste dia.');
+      if (missing) issues.push('Há consultas realizadas sem registo financeiro.');
+      if (records.some(row=>row.agendaBilled!=null && Number(row.agendaBilled)<=0)) issues.push('Confirme os preços das consultas antes de gerar o PDF.');
+      if (issues.length) {
+        popup?.close();
+        status.textContent = [...new Set(issues)].join(' ');
+        return;
+      }
+      if (!popup) {
+        status.textContent = 'Permite a abertura da janela do PDF no navegador.';
+        return;
+      }
+      abrirPdfPedido(popup,{body:request.body,subject:`Pedido de faturação · João Morais Web · ${start.split('-').reverse().join('/')}`,recipient:email});
+    };
     result.innerHTML = `
+      ${onlyWeb && start===end ? '<div class="gc-fat-footer"><button type="button" class="gc-btn-primary" data-pdf-day>PDF para a Novo Cuidar</button></div>' : ''}
       <div class="gc-fat-counts" aria-label="Consultas neste período">
         <div><b>${visible.filter(available).length}</b><span>Sem pedido</span></div>
         ${preparedCount ? `<div><b>${preparedCount}</b><span>Por confirmar envio</span></div>` : ''}
@@ -145,7 +183,8 @@ export function renderFaturacao(content, back, {day, onChange} = {}) {
             data-pending="${Boolean(eligible(row) && (!sent?.recibo_emitido_at || (row.agendaClinicId === webId && pendingMovement !== -1)) && (available(row) || sent))}">
             <td>${available(row) && price(row) > 0 ? `<input type="checkbox" data-select aria-label="Selecionar ${e(label)}">` : '—'}</td>
             <td><strong>${e(label)}</strong><small>${e(row.agendaEntityName || '')} · ${e(row.data.split('-').reverse().join('/'))}</small><small>${e(row.tipo_acto || '')}</small></td>
-            <td>${!editable ? (beforeStart && price(row) == null ? '—' : e(euro(price(row)))) : `<form data-price style="display:flex;gap:6px;flex-wrap:wrap">
+            <td>${!editable ? `${beforeStart && row.valor_faturado!=null ? e(euro(row.valor_faturado)) : e(euro(price(row)))}
+              ${onlyWeb ? `<small>${beforeStart ? 'Registo anterior ao circuito atual' : historical(row) || sent ? 'Preço bloqueado pelo histórico de faturação' : row.web_recebido_doente_at ? 'Preço bloqueado após confirmação do pagamento' : 'Edição indisponível para este registo'}</small>` : ''}` : `<form data-price style="display:flex;gap:6px;flex-wrap:wrap">
               <span role="group" aria-label="Preço de ${e(label)}">${[45,50,60,65,'outro'].map(value =>
                 `<label><input type="radio" name="preset" value="${value}">${value === 'outro' ? 'Outro' : value+' €'}</label>`).join(' ')}</span>
               <input data-custom hidden inputmode="decimal" aria-label="Outro preço em euros" placeholder="€" size="7">
@@ -167,6 +206,13 @@ export function renderFaturacao(content, back, {day, onChange} = {}) {
       <button class="gc-btn-primary" data-preview disabled>Pré-visualizar pedido</button></div><details class="gc-fat-ledger"><summary>Ver totais financeiros do período</summary><p>Preço confirmado ${e(sum(confirmed))} · Recebido do doente ${e(sum(confirmed.filter(r => r.web_recebido_doente_at)))}
         · Transferido ${e(sum(confirmed.filter(r => r.web_transferido_at)))}
         · Honorários recebidos ${e(sum(confirmed.filter(r => r.web_honorarios_recebidos_at)))}</p></details><div data-draft></div>`;
+    const pdfButton = result.querySelector('[data-pdf-day]');
+    if (pdfButton) pdfButton.onclick = () => pdfDia(window.open('', '_blank'));
+    if (openingPdf) {
+      const popup = openingPdf;
+      openingPdf = null;
+      pdfDia(popup);
+    }
     const selection = new Set();
     const draft = result.querySelector('[data-draft]');
     const preview = result.querySelector('[data-preview]');
@@ -243,6 +289,11 @@ export function renderFaturacao(content, back, {day, onChange} = {}) {
         <div data-draft-actions></div></section>`;
       draft.querySelector('pre').textContent = body;
       const actions = draft.querySelector('[data-draft-actions]');
+      const pdf = document.createElement('button');
+      pdf.type = 'button';
+      pdf.textContent = 'PDF para a Novo Cuidar';
+      pdf.onclick = () => abrirPdfPedido(window.open('', '_blank'),{body,subject,recipient});
+      actions.append(pdf, ' ');
       if (onOpen) {
         const link = document.createElement('a');
         link.href = onOpen;
@@ -314,6 +365,7 @@ export function renderFaturacao(content, back, {day, onChange} = {}) {
     }
 
     preview.onclick = () => {
+      status.scrollIntoView({block:'nearest'});
       const rows = selectedRows();
       if (new Set(rows.map(row => row.data)).size !== 1) { status.textContent = 'Selecione consultas do mesmo dia.'; return; }
       const request = buildRequest({name:'João Morais Web',start,end,policy:'individual',
