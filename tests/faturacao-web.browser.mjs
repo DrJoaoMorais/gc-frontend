@@ -164,7 +164,7 @@ try {
   await page.evaluate(async () => {
     const {renderFaturacao} = await import('/modules/faturacao-web.js');
     const {lisbonDay} = await import('/modules/agenda-fecho-model.js');
-    renderFaturacao(document.querySelector('.gc-content'),null,{day:lisbonDay(new Date()),onlyWeb:true});
+    renderFaturacao(document.querySelector('.gc-content'),null,{day:lisbonDay(new Date()),dailyClinic:'joao-morais-web'});
   });
   const pdfButton = page.getByRole('button',{name:'Descarregar PDF',exact:true});
   const descarregarPdf = async () => {
@@ -194,7 +194,7 @@ try {
     window.removeTestPrice();
     const {renderFaturacao} = await import('/modules/faturacao-web.js');
     const {lisbonDay} = await import('/modules/agenda-fecho-model.js');
-    renderFaturacao(document.querySelector('.gc-content'),null,{day:lisbonDay(new Date()),onlyWeb:true});
+    renderFaturacao(document.querySelector('.gc-content'),null,{day:lisbonDay(new Date()),dailyClinic:'joao-morais-web'});
   });
   await pdfButton.click();
   await page.getByText(/Doente B — sem preço registado ou configurado/).waitFor();
@@ -202,7 +202,7 @@ try {
     window.addExcludedAppointments();
     const {renderFaturacao} = await import('/modules/faturacao-web.js');
     const {lisbonDay} = await import('/modules/agenda-fecho-model.js');
-    renderFaturacao(document.querySelector('.gc-content'),null,{day:lisbonDay(new Date()),onlyWeb:true});
+    renderFaturacao(document.querySelector('.gc-content'),null,{day:lisbonDay(new Date()),dailyClinic:'joao-morais-web'});
   });
   const dispensado = page.getByRole('row').filter({hasText:'Exemplo dispensado'});
   await dispensado.getByText('Dispensa de honorários').waitFor();
@@ -215,7 +215,7 @@ try {
     window.makeTestDayHistorical();
     const {renderFaturacao} = await import('/modules/faturacao-web.js');
     const {lisbonDay} = await import('/modules/agenda-fecho-model.js');
-    renderFaturacao(document.querySelector('.gc-content'),null,{day:lisbonDay(new Date()),onlyWeb:true});
+    renderFaturacao(document.querySelector('.gc-content'),null,{day:lisbonDay(new Date()),dailyClinic:'joao-morais-web'});
   });
   const historical = page.getByRole('row').filter({hasText:'Doente B'});
   await historical.getByText(/Honorários registados · 50/).waitFor();
@@ -228,6 +228,24 @@ try {
   const pdfHistorico = await descarregarPdf();
   assert.match(pdfHistorico,/Doente B[\s\S]*55,50/);
   assert.equal(await page.evaluate(()=>window.calls.at(-1).args.p_acao),'honorarios');
+  await page.evaluate(async () => {
+    const {renderFaturacao} = await import('/modules/faturacao-web.js');
+    const {lisbonDay} = await import('/modules/agenda-fecho-model.js');
+    renderFaturacao(document.querySelector('.gc-content'),null,{day:lisbonDay(new Date()),dailyClinic:'athletix'});
+  });
+  await page.getByRole('row').filter({hasText:'Doente C'}).waitFor();
+  const pdfAthletix = await descarregarPdf();
+  assert.match(pdfAthletix,/Pedido de faturação · Athletix/);
+  assert.match(pdfAthletix,/Doente C[\s\S]*65,00/);
+  assert.doesNotMatch(pdfAthletix,/Doente A|Doente B|João Morais Web/);
+  const emailAthletix = await page.getByRole('link',{name:'Abrir na aplicação de email'}).evaluate(link => {
+    link.addEventListener('click',event=>event.preventDefault(),{once:true});
+    link.click();
+    return new URL(link.href).href;
+  });
+  assert.match(decodeURIComponent(emailAthletix),/^mailto:beatriz@example.invalid,eduardo@example.invalid\?/);
+  assert.match(new URL(emailAthletix).searchParams.get('body'),/Athletix[\s\S]*Doente C/);
+  assert.doesNotMatch(new URL(emailAthletix).searchParams.get('body'),/Doente A|Doente B/);
   console.log('PASS: Faturação em Chrome, seleção, preços, destinatário em falta, pré-visualização, histórico e confirmação de movimentos.');
 } finally {
   await browser.close();

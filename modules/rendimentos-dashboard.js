@@ -283,6 +283,7 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
       <div class="rd-actions">${months.map(m=>`<button class="rd-recibo-mensal rd-primary" data-entidade="${escape(c.entidade.id)}" data-mes="${escape(m)}">PDF mensal · ${escape(m)}</button>`).join('')}</div>
     </div></section>`;
     const web = usaFaturacaoWeb(c);
+    const clinicaFaturacaoDia = web ? "joao-morais-web" : faturacaoWeb && c.entidade.nome === "Athletix" ? "athletix" : "";
     const atividade = pendencias ? atividadesPendentes(c) : c.atividade || [];
     const atividadeHTML = atividade.length ? `<section class="rd-panel"><div class="rd-panel-head"><h2>Atividade registada</h2></div>
       <div class="rd-table-wrap"><table><thead><tr><th>Data</th><th>Descrição</th><th class="rd-num">Honorários</th><th>Recibo e pagamento</th></tr></thead>
@@ -299,9 +300,9 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
     if (dia) {
       title += ' · ' + dataFmt(dia);
       const regs=acts.filter(r=>r.data===dia),ts=tsDaLinha(c).filter(t=>t.data===dia&&t.granularidade!=='mensal');
-      body = `<div class="rd-metrics">${metric(web ? 'Honorários registados' : 'Honorários do dia',regs.reduce((sum,r)=>sum+honorario(r),0),`${regs.length} registo(s)`)}</div>
-        ${web ? `<section class="rd-panel"><div class="rd-panel-head"><h2>Faturação deste dia</h2></div>
-          <div class="rd-detail" data-rd-web-dia="${escape(dia)}">A carregar as consultas…</div></section>`
+      body = `<div class="rd-metrics">${metric(clinicaFaturacaoDia ? 'Honorários registados' : 'Honorários do dia',regs.reduce((sum,r)=>sum+honorario(r),0),`${regs.length} registo(s)`)}</div>
+        ${clinicaFaturacaoDia ? `<section class="rd-panel"><div class="rd-panel-head"><h2>Faturação deste dia</h2></div>
+          <div class="rd-detail" data-rd-faturacao-dia="${escape(dia)}" data-clinica-faturacao="${escape(clinicaFaturacaoDia)}">A carregar as consultas…</div></section>`
         : `<section class="rd-panel"><div class="rd-panel-head"><h2>Doentes deste dia</h2></div>
           ${regs.length?tabelaDoentes(regs):'<div class="rd-empty">Sem consultas neste dia.</div>'}</section>${painelFaturacao(ts)}${documentoMensal}`}`;
 

@@ -2549,15 +2549,15 @@ ${pendVencidos.length > 0 ? `
             ? vistaPrincipalToggleHTML + (vistaDashboard === "panorama" ? panoramaGeralHTML : vistaDashboard === "externas" ? externasHTML : avisoFecho + dashboardHTML)
             : classicoHTML);
 
-    const webDia = content.querySelector("[data-rd-web-dia]");
-    if (webDia) {
+    const faturacaoDia = content.querySelector("[data-rd-faturacao-dia]");
+    if (faturacaoDia) {
       import("./faturacao-web.js").then(({renderFaturacao})=>{
-        if (webDia.isConnected) renderFaturacao(webDia,null,{
-          day:webDia.dataset.rdWebDia, onlyWeb:true,
+        if (faturacaoDia.isConnected) renderFaturacao(faturacaoDia,null,{
+          day:faturacaoDia.dataset.rdFaturacaoDia, dailyClinic:faturacaoDia.dataset.clinicaFaturacao,
         });
       }).catch(error=>{
         console.error(error);
-        if (webDia.isConnected) webDia.textContent = "Não foi possível abrir a faturação do dia.";
+        if (faturacaoDia.isConnected) faturacaoDia.textContent = "Não foi possível abrir a faturação do dia.";
       });
     }
     const faturacao = content.querySelector("[data-rd-faturacao]");
