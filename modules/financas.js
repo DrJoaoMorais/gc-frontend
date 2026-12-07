@@ -2572,7 +2572,9 @@ ${pendVencidos.length > 0 ? `
           });
           host.scrollIntoView({block:"nearest"});
         } catch (error) {
-          pdfWindow?.close();
+          if (pdfWindow && !pdfWindow.closed) {
+            pdfWindow.document.body.textContent = "Não foi possível abrir a faturação do dia. Volta ao Gestão Clínica e tenta novamente.";
+          }
           host.hidden = false;
           host.textContent = "Não foi possível abrir a faturação do dia.";
           console.error(error);

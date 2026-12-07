@@ -33,6 +33,17 @@ const movements = [
   ['honorarios', 'web_honorarios_recebidos_at', 'Honorários recebidos'],
 ];
 
+function mostrarErroPdf(popup, mensagens) {
+  if (!popup || popup.closed) return;
+  popup.document.open();
+  popup.document.write(`<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>Faturação deste dia</title>
+    <style>body{font:16px/1.5 system-ui,sans-serif;color:#142d4b;max-width:680px;margin:48px auto;padding:0 20px}li{margin:8px 0}button{padding:9px 14px}</style></head>
+    <body><h1>PDF por preparar</h1><ul>${mensagens.map(m => `<li>${e(m)}</li>`).join('')}</ul>
+    <p>Volta ao registo do dia para verificar os dados e tenta abrir o PDF novamente.</p>
+    <button type="button" onclick="window.close()">Voltar à faturação</button></body></html>`);
+  popup.document.close();
+}
+
 function abrirPdfPedido(popup, {body,subject,recipient}) {
   if (!popup || popup.closed) return;
   popup.document.open();
@@ -108,7 +119,7 @@ export function renderFaturacao(content, back, {day, onChange, onlyWeb = false, 
       }
       show(finances.flatMap(finance => finance.records), bookings, history, {start, end, activation, email, webId:web.id});
     } catch (error) {
-      if (openingPdf && !openingPdf.closed) openingPdf.close();
+      mostrarErroPdf(openingPdf,[error.message || 'Não foi possível carregar a faturação.']);
       openingPdf = null;
       if (run === revision && page.isConnected) status.textContent = error.message || 'Não foi possível carregar a faturação.';
     }
@@ -139,12 +150,23 @@ export function renderFaturacao(content, back, {day, onChange, onlyWeb = false, 
       const records = linhasPdf.map(row=>({...row,agendaBilled:consultaNova(row) ? price(row) : row.valor_faturado}));
       const request = buildRequest({name:'João Morais Web',start,end,policy:'individual',records});
       const issues = [...request.issues];
+      for (const row of records) {
+        const name = row.patients?.full_name || 'Doente sem nome registado';
+        if (row.agendaBilled == null || Number(row.agendaBilled)<=0) {
+          issues.push(`${name} — preço por confirmar. ${consultaNova(row) ? 'Verifica em Alterar preço.' : 'O registo é anterior ao circuito atual.'}`);
+        }
+        const dados = [['NIF',row.patients?.nif],['morada',row.patients?.address_line1],
+          ['código postal',row.patients?.postal_code],['localidade',row.patients?.city]];
+        const emFalta = dados.filter(([,valor])=>!String(valor ?? '').trim()).map(([label])=>label);
+        if (emFalta.length) issues.push(`${name} — falta preencher ${emFalta.join(', ')}.`);
+      }
       if (!records.length) issues.push('Sem consultas realizadas neste dia.');
       if (missing) issues.push('Há consultas realizadas sem registo financeiro.');
       if (records.some(row=>row.agendaBilled!=null && Number(row.agendaBilled)<=0)) issues.push('Confirme os preços das consultas antes de gerar o PDF.');
       if (issues.length) {
-        popup?.close();
-        status.textContent = [...new Set(issues)].join(' ');
+        const mensagens = [...new Set(issues)];
+        mostrarErroPdf(popup,mensagens);
+        status.textContent = mensagens.join(' ');
         return;
       }
       if (!popup) {

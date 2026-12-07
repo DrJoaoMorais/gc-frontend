@@ -45,6 +45,7 @@ try {
       presencas:[],registos_financeiros:records,appointments,clinic_prices:[],controlo_faturacao:[]
     };
     window.testPrices = ['65','53,25','0','65.555',''].map(parseWebPrice);
+    window.removeTestPrice = () => { records[1].valor_faturado = null; };
     window.configureTestEmail = () => { tables.clinics[1].billing_email = recipient; };
     window.calls = [];
     window.sb = {
@@ -156,6 +157,18 @@ try {
   assert.match(pdf,/65,00/);
   assert.match(pdf,/53,25/);
   assert.equal(await page.evaluate(()=>window.calls.at(-1).args.p_acao),'honorarios');
+  await page.evaluate(async () => {
+    window.removeTestPrice();
+    const {renderFaturacao} = await import('/modules/faturacao-web.js');
+    const {lisbonDay} = await import('/modules/agenda-fecho-model.js');
+    const popup = window.open();
+    window.testPopup = popup;
+    renderFaturacao(document.querySelector('.gc-content'),null,{day:lisbonDay(new Date()),onlyWeb:true,pdfWindow:popup});
+  });
+  await page.waitForFunction(()=>window.testPdfHtml?.includes('PDF por preparar'));
+  const erro = await page.evaluate(()=>({html:window.testPdfHtml,closed:window.testPopup.closed}));
+  assert.equal(erro.closed,false);
+  assert.match(erro.html,/Doente B — preço por confirmar/);
   console.log('PASS: Faturação em Chrome, seleção, preços, destinatário em falta, pré-visualização, histórico e confirmação de movimentos.');
 } finally {
   await browser.close();
