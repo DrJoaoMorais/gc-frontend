@@ -101,7 +101,7 @@ async function abrirPdfPedido(popup, pedido) {
   }
 }
 
-export function renderFaturacao(content, back, {day, onlyWeb = false, pdfWindow = null} = {}) {
+export function renderFaturacao(content, back, {day, onlyWeb = false} = {}) {
   const today = lisbonDay(new Date());
   const initialDay = onlyWeb && day ? day : day && day <= today ? day : today;
   content.innerHTML = `<section class="gc-faturacao" aria-label="Faturação">
@@ -123,7 +123,6 @@ export function renderFaturacao(content, back, {day, onlyWeb = false, pdfWindow 
   const status = page.querySelector('[data-status]');
   let revision = 0;
   let busy = false;
-  let openingPdf = pdfWindow;
   const precosDocumento = new Map();
 
   if (back) page.querySelector('[data-back]').onclick = back;
@@ -161,14 +160,9 @@ export function renderFaturacao(content, back, {day, onlyWeb = false, pdfWindow 
         appointmentsFor(start, end, sources.map(clinic => clinic.id)),
       ]);
       const history = await historyFor(finances.flatMap(finance => finance.entities));
-      if (run !== revision || !page.isConnected) {
-        if (!page.isConnected) openingPdf?.close();
-        return;
-      }
+      if (run !== revision || !page.isConnected) return;
       show(finances.flatMap(finance => finance.records), bookings, history, {start, end, activation, email, webId:web.id});
     } catch (error) {
-      mostrarErroPdf(openingPdf,[error.message || 'Não foi possível carregar a faturação.']);
-      openingPdf = null;
       if (run === revision && page.isConnected) status.textContent = error.message || 'Não foi possível carregar a faturação.';
     }
   }
@@ -205,7 +199,7 @@ export function renderFaturacao(content, back, {day, onlyWeb = false, pdfWindow 
       const porDefeito = consultaNova(row) ? row.agendaExpectedBilled ?? registado : registado ?? row.agendaExpectedBilled;
       return precosDocumento.get(row.id) ?? row.valor_faturado ?? porDefeito;
     };
-    const pedidoDia = (popup = null) => {
+    const pedidoDia = () => {
       const records = linhasPdf.map(row=>({...row,
         tipo_acto:appts.get(row.appointment_id)?.procedure_type || row.tipo_acto,
         agendaBilled:precoDocumento(row)}));
@@ -229,7 +223,6 @@ export function renderFaturacao(content, back, {day, onlyWeb = false, pdfWindow 
       if (records.some(row=>row.agendaBilled!=null && Number(row.agendaBilled)<=0)) issues.push('Confirme os preços das consultas antes de gerar o PDF.');
       if (issues.length) {
         const mensagens = [...new Set(issues)];
-        mostrarErroPdf(popup,mensagens);
         status.textContent = mensagens.join(' ');
         return;
       }
@@ -239,24 +232,10 @@ export function renderFaturacao(content, back, {day, onlyWeb = false, pdfWindow 
         recipient:email,day:start,
       };
     };
-    const pdfDia = popup => {
-      const pedido = pedidoDia(popup);
-      if (!pedido) return;
-      if (!popup) {
-        status.textContent = 'Permite a abertura da janela do PDF no navegador.';
-        return;
-      }
-      popup.document.open();
-      popup.document.write('<!doctype html><meta charset="utf-8"><title>Faturação deste dia</title><p>A gerar PDF…</p>');
-      popup.document.close();
-      abrirPdfPedido(popup,pedido);
-    };
     result.innerHTML = `
-      ${onlyWeb && start===end ? `<div class="gc-fat-footer">
-        <button type="button" class="gc-btn-primary" data-download-day="pdf">Descarregar PDF</button>
+      ${onlyWeb && start===end ? `<div class="gc-fat-footer gc-fat-day-actions">
+        <button type="button" class="gc-btn-primary" data-download-day>Descarregar PDF</button>
         <a href="#" class="gc-btn-primary" data-open-day-email>Abrir na aplicação de email</a>
-        <button type="button" class="gc-btn" data-download-day="eml">Rascunho de email com PDF</button>
-        <button type="button" class="gc-btn" data-pdf-day>Pré-visualizar PDF</button>
       </div>` : ''}
 ${onlyWeb ? '' : `      <div class="gc-fat-counts" aria-label="Consultas neste período">
         <div><b>${visible.filter(available).length}</b><span>Sem pedido</span></div>
@@ -319,8 +298,6 @@ ${onlyWeb ? '' : `      ${start === end && visible.some(row => available(row) &&
       <button class="gc-btn-primary" data-preview disabled>Pré-visualizar pedido</button></div><details class="gc-fat-ledger"><summary>Ver totais financeiros do período</summary><p>Preço confirmado ${e(sum(confirmed))} · Recebido do doente ${e(sum(confirmed.filter(r => r.web_recebido_doente_at)))}
         · Transferido ${e(sum(confirmed.filter(r => r.web_transferido_at)))}
         · Honorários recebidos ${e(sum(confirmed.filter(r => r.web_honorarios_recebidos_at)))}</p></details>`}<div data-draft></div>`;
-    const pdfButton = result.querySelector('[data-pdf-day]');
-    if (pdfButton) pdfButton.onclick = () => pdfDia(window.open('', '_blank'));
     const mailLink = result.querySelector('[data-open-day-email]');
     if (mailLink) mailLink.onclick = event => {
       const pedido = pedidoDia();
@@ -333,37 +310,23 @@ ${onlyWeb ? '' : `      ${start === end && visible.some(row => available(row) &&
         if (pedido) status.textContent = 'Configura os destinatários da Novo Cuidar para abrir o email.';
       }
     };
-    result.querySelectorAll('[data-download-day]').forEach(button => button.onclick = async () => {
+    const pdfButton = result.querySelector('[data-download-day]');
+    if (pdfButton) pdfButton.onclick = async () => {
       const pedido = pedidoDia();
       if (!pedido) return;
-      const isDraft = button.dataset.downloadDay === 'eml';
-      if (isDraft && !billingEmailURL(pedido.recipient)) {
-        status.textContent = 'Configura os destinatários da Novo Cuidar para preparar o rascunho.';
-        return;
-      }
-      button.disabled = true;
+      pdfButton.disabled = true;
       status.textContent = 'A gerar PDF…';
       try {
         const ficheiro = await gerarPdfPedido(pedido);
-        if (isDraft) {
-          const draft = attachmentEmail(pedido.recipient,pedido.body,[ficheiro],{subject:pedido.subject});
-          downloadFile(draft,ficheiro.name.replace(/\.pdf$/,'.eml'));
-        } else {
-          downloadFile(new Blob([ficheiro.bytes],{type:'application/pdf'}),ficheiro.name);
-        }
-        status.textContent = isDraft ? 'Rascunho preparado com o PDF em anexo.' : 'PDF pronto. Podes anexá-lo ao email.';
+        downloadFile(new Blob([ficheiro.bytes],{type:'application/pdf'}),ficheiro.name);
+        status.textContent = 'PDF pronto. Podes anexá-lo ao email.';
       } catch (error) {
         console.error(error);
         status.textContent = 'Não foi possível gerar o PDF. Tenta novamente.';
       } finally {
-        button.disabled = false;
+        pdfButton.disabled = false;
       }
-    });
-    if (openingPdf) {
-      const popup = openingPdf;
-      openingPdf = null;
-      pdfDia(popup);
-    }
+    };
     const selection = new Set();
     const draft = result.querySelector('[data-draft]');
     const preview = result.querySelector('[data-preview]');

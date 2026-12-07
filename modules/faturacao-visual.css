@@ -24,7 +24,7 @@
 .gc-fat-scroll{overflow-x:auto;margin-top:12px}.gc-faturacao table{width:100%;border-collapse:collapse}.gc-faturacao th,.gc-faturacao td{text-align:left;padding:10px;border-bottom:1px solid var(--line);vertical-align:top}
 .gc-faturacao th{background:#f3f7fa;font-size:12px;color:var(--muted)}.gc-faturacao td small{display:block;color:var(--muted);margin-top:3px}
 .gc-fat-tag{display:inline-block;background:#edf2f6;color:#3a5061;border-radius:5px;padding:4px 7px;font-size:12px;font-weight:650}
-.gc-fat-footer{border-top:1px solid var(--line);padding-top:10px;margin-top:12px}.gc-fat-ledger{margin-top:14px;color:var(--muted);font-size:13px}.gc-fat-ledger summary,.gc-fat-moves summary{cursor:pointer}
+.gc-fat-footer{border-top:1px solid var(--line);padding-top:10px;margin-top:12px}.gc-fat-day-actions{justify-content:flex-start}.gc-fat-ledger{margin-top:14px;color:var(--muted);font-size:13px}.gc-fat-ledger summary,.gc-fat-moves summary{cursor:pointer}
 .gc-fat-moves{font-size:13px}.gc-fat-moves div,.gc-fat-moves button{margin:4px 0}
 @media(max-width:680px){.gc-nc [data-rd-faturacao-host]:not([hidden]){padding:10px}.gc-nc-head{padding:12px}.gc-fat-counts{grid-template-columns:repeat(3,1fr)}.gc-fat-counts div{padding:8px}.gc-conf-grid{grid-template-columns:1fr}}
 

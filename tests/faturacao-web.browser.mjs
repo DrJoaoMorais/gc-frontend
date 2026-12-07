@@ -166,16 +166,16 @@ try {
     const {lisbonDay} = await import('/modules/agenda-fecho-model.js');
     renderFaturacao(document.querySelector('.gc-content'),null,{day:lisbonDay(new Date()),onlyWeb:true});
   });
-  const pdfReady = page.getByRole('button',{name:'Pré-visualizar PDF',exact:true});
-  await pdfReady.waitFor();
-  for (const [label,extension] of [['Descarregar PDF','pdf'],['Rascunho de email com PDF','eml']]) {
-    const [download] = await Promise.all([
-      page.waitForEvent('download'),
-      page.getByRole('button',{name:label,exact:true}).click(),
-    ]);
-    assert.ok(download.suggestedFilename().endsWith('.'+extension));
+  const pdfButton = page.getByRole('button',{name:'Descarregar PDF',exact:true});
+  const descarregarPdf = async () => {
+    const [download] = await Promise.all([page.waitForEvent('download'),pdfButton.click()]);
+    assert.ok(download.suggestedFilename().endsWith('.pdf'));
     assert.equal(await download.failure(),null);
-  }
+    return page.evaluate(()=>window.pdfServiceInput.html);
+  };
+  await pdfButton.waitFor();
+  assert.equal(await page.locator('.gc-fat-day-actions').locator('button, a').count(),2);
+  const pdf = await descarregarPdf();
   const mailto = await page.getByRole('link',{name:'Abrir na aplicação de email'}).evaluate(link => {
     link.addEventListener('click',event=>event.preventDefault(),{once:true});
     link.click();
@@ -184,24 +184,6 @@ try {
   assert.match(decodeURIComponent(mailto),/^mailto:beatriz@example.invalid,eduardo@example.invalid\?/);
   assert.match(new URL(mailto).searchParams.get('body'),/^Olá Beatriz e Eduardo,/);
 
-  await page.evaluate(() => {
-    window.open = () => ({
-      closed:false, close() { this.closed=true; },
-      document:{open(){},close(){},write(html){ window.testPdfHtml=html; }},
-    });
-  });
-  await pdfReady.click();
-  await page.waitForFunction(()=>window.testPdfHtml?.includes('Descarregar PDF'));
-  const pdf = await page.evaluate(()=>window.testPdfHtml);
-  assert.match(pdf,/Rascunho de email com PDF/);
-  assert.match(pdf,/beatriz@example.invalid, eduardo@example.invalid/);
-  assert.match(pdf,/Olá Beatriz e Eduardo/);
-  assert.doesNotMatch(pdf,/window.print|Olá Maria/);
-  const links = [...pdf.matchAll(/href="(blob:[^"]+)"/g)].map(match=>match[1]);
-  const [eml,pdfBytes] = await page.evaluate(async urls=>Promise.all(urls.map(url=>fetch(url).then(r=>r.text()))),links);
-  assert.match(eml,/To: beatriz@example.invalid, eduardo@example.invalid/);
-  assert.match(eml,/Content-Type: application\/pdf/);
-  assert.match(pdfBytes,/^%PDF-/);
   assert.match(pdf,/Pedido de faturação · João Morais Web/);
   assert.match(pdf,/Doente A/);
   assert.match(pdf,/Doente B/);
@@ -212,26 +194,21 @@ try {
     window.removeTestPrice();
     const {renderFaturacao} = await import('/modules/faturacao-web.js');
     const {lisbonDay} = await import('/modules/agenda-fecho-model.js');
-    const popup = window.open();
-    window.testPopup = popup;
-    renderFaturacao(document.querySelector('.gc-content'),null,{day:lisbonDay(new Date()),onlyWeb:true,pdfWindow:popup});
+    renderFaturacao(document.querySelector('.gc-content'),null,{day:lisbonDay(new Date()),onlyWeb:true});
   });
-  await page.waitForFunction(()=>window.testPdfHtml?.includes('PDF por preparar'));
-  const erro = await page.evaluate(()=>({html:window.testPdfHtml,closed:window.testPopup.closed}));
-  assert.equal(erro.closed,false);
-  assert.match(erro.html,/Doente B — sem preço registado ou configurado/);
+  await pdfButton.click();
+  await page.getByText(/Doente B — sem preço registado ou configurado/).waitFor();
   await page.evaluate(async () => {
     window.addExcludedAppointments();
     const {renderFaturacao} = await import('/modules/faturacao-web.js');
     const {lisbonDay} = await import('/modules/agenda-fecho-model.js');
-    renderFaturacao(document.querySelector('.gc-content'),null,{day:lisbonDay(new Date()),onlyWeb:true,pdfWindow:window.open()});
+    renderFaturacao(document.querySelector('.gc-content'),null,{day:lisbonDay(new Date()),onlyWeb:true});
   });
   const dispensado = page.getByRole('row').filter({hasText:'Exemplo dispensado'});
   await dispensado.getByText('Dispensa de honorários').waitFor();
   await dispensado.getByText('Teleconsulta').waitFor();
   await page.getByRole('row').filter({hasText:'Exemplo de falta'}).getByText('Falta',{exact:true}).waitFor();
-  await page.waitForFunction(()=>window.testPdfHtml?.includes('Descarregar PDF'));
-  const pdfComDispensa = await page.evaluate(()=>window.testPdfHtml);
+  const pdfComDispensa = await descarregarPdf();
   assert.match(pdfComDispensa,/Doente A/);
   assert.doesNotMatch(pdfComDispensa,/Exemplo dispensado|Exemplo de falta/);
   await page.evaluate(async () => {
@@ -242,16 +219,13 @@ try {
   });
   const historical = page.getByRole('row').filter({hasText:'Doente B'});
   await historical.getByText(/Honorários registados · 50/).waitFor();
-  await page.getByRole('button',{name:'Pré-visualizar PDF',exact:true}).click();
-  await page.waitForFunction(()=>/Doente B[\s\S]*50,00/.test(window.testPdfHtml));
+  assert.match(await descarregarPdf(),/Doente B[\s\S]*50,00/);
   await historical.getByText('50,00 € · Alterar preço').click();
   await historical.getByLabel('Valor para este PDF').fill('55,50');
   await historical.getByRole('button',{name:'Aplicar alteração'}).click();
-  assert.equal(await page.getByRole('button',{name:'Pré-visualizar PDF',exact:true}).count(),1);
+  assert.equal(await pdfButton.count(),1);
   assert.equal(await page.getByText('Ver totais financeiros do período').count(),0);
-  await page.getByRole('button',{name:'Pré-visualizar PDF',exact:true}).click();
-  await page.waitForFunction(()=>/Doente B[\s\S]*55,50/.test(window.testPdfHtml));
-  const pdfHistorico = await page.evaluate(()=>window.testPdfHtml);
+  const pdfHistorico = await descarregarPdf();
   assert.match(pdfHistorico,/Doente B[\s\S]*55,50/);
   assert.equal(await page.evaluate(()=>window.calls.at(-1).args.p_acao),'honorarios');
   console.log('PASS: Faturação em Chrome, seleção, preços, destinatário em falta, pré-visualização, histórico e confirmação de movimentos.');
