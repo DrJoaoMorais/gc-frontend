@@ -183,8 +183,8 @@ export function renderFaturacao(content, back, {day, dailyClinic = ''} = {}) {
     const available = row => eligible(row) && !row.web_pedido_id && !historical(row);
     const estado = row => estadoAto(row,appts.get(row.appointment_id));
     const visible = records.filter(row => row.appointment_id && estado(row)!=='pendente');
-    const dispensasAgenda = dailyBilling ? bookings.filter(booking =>
-      booking.financial_status === 'honorarios_dispensados' && !byAppointment.has(booking.id)) : [];
+    const consultasSemRegisto = dailyBilling ? bookings.filter(booking =>
+      (booking.status === 'done' || booking.financial_status === 'honorarios_dispensados') && !byAppointment.has(booking.id)) : [];
     const missing = bookings.filter(booking => booking.status === 'done'
       && booking.financial_status !== 'honorarios_dispensados' && !byAppointment.has(booking.id)).length;
     const price = row => {
@@ -296,15 +296,17 @@ ${dailyBilling ? '' : `            <td>${row.agendaClinicId !== webId || (!eligi
               : row.agendaClinicId === webId && eligible(row) && (available(row) || sent) && price(row) > 0 && index === pendingMovement
                 ? `<button class="gc-btn" data-action="${action}">Confirmar: ${e(label.toLowerCase())}</button>`
                 : `<div>${e(label)} · Por confirmar</div>`).join('')}</details>`}</td>`}</tr>`;
-        }).join('')}${dispensasAgenda.map(booking => `<tr>
+        }).join('')}${consultasSemRegisto.map(booking => {
+          const dispensa = booking.financial_status === 'honorarios_dispensados';
+          return `<tr>
           <td><strong>${e(booking.patients?.full_name || 'Doente por confirmar')}</strong>
             <small>${e(clinicName)} · ${e(lisbonDay(booking.start_at).split('-').reverse().join('/'))}</small>
             <small>${e(booking.procedure_type || '')}</small></td>
-          <td><span class="gc-fat-tag">Dispensa de honorários</span></td>
-          <td>${e(euro(0))}</td><td><span class="gc-fat-tag">Fora do pedido</span></td>
-        </tr>`).join('')}</tbody>
+          <td><span class="gc-fat-tag">${dispensa ? "Dispensa de honorários" : "Realizada"}</span></td>
+          <td>${dispensa ? e(euro(0)) : "—"}</td><td><span class="gc-fat-tag">${dispensa ? "Fora do pedido" : "Sem registo financeiro"}</span></td>
+        </tr>`; }).join('')}</tbody>
       </table></div>
-      ${visible.length || dispensasAgenda.length ? '' : '<p>Sem consultas neste período.</p>'}
+      ${visible.length || consultasSemRegisto.length ? '' : '<p>Sem consultas neste período.</p>'}
 ${dailyBilling ? '' : `      ${start === end && visible.some(row => available(row) && price(row) > 0) ? '<button type="button" class="gc-btn" data-select-day>Selecionar consultas do dia</button>' : ''}
       <div class="gc-fat-footer"><span data-selection>0 consultas selecionadas</span>
       <button class="gc-btn-primary" data-preview disabled>Pré-visualizar pedido</button></div><details class="gc-fat-ledger"><summary>Ver totais financeiros do período</summary><p>Preço confirmado ${e(sum(confirmed))} · Recebido do doente ${e(sum(confirmed.filter(r => r.web_recebido_doente_at)))}

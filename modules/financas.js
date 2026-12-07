@@ -33,6 +33,7 @@
 
 import { G } from "./state.js";
 import { bindExternalClinic, openExternalAgendaImages } from "./rendimentos-externas.js";
+import { lisbonDay, monthBounds } from "./agenda-fecho-model.js";
 import { renderRendimentosDashboard, buildReciboMensalHTML } from "./rendimentos-dashboard.js";
 import { escapeHtml } from "./helpers.js";
 import { canViewAgendaFinance } from "./agenda-permissoes.js";
@@ -1545,7 +1546,7 @@ function buildDashboardRendimentosHTML(ctx) {
   }
   return renderRendimentosDashboard({
     clinicas: porClinica, entidades, registos: registosFiltrados,
-    tarefas: tarefasFaturacao, presencas, entidadesAtividade: ctx.externalBilling, reconciliacao: ctx.reconciliacao, periodoHTML: periodBarHTML, periodoLabel: navLabel,
+    tarefas: tarefasFaturacao, consultasAgenda: ctx.consultasAgenda, presencas, entidadesAtividade: ctx.externalBilling, reconciliacao: ctx.reconciliacao, periodoHTML: periodBarHTML, periodoLabel: navLabel,
     eur: pgEur, escape: escapeHtml, contaParaTotal, selecao: selecaoDashboard, mes, ano, anoAnalise: modoAtivo==="ano" ? Number(periodoIni.slice(0,4)) : null, classificarAto, faturacaoWeb: canViewAgendaFinance(G.role),
   });
 }
@@ -2510,11 +2511,28 @@ ${pendVencidos.length > 0 ? `
       ? renderClinicasExternas(clinicasExternas,entidadeExterna,presencas,navLabel,pgEur,atividadeManual,canCreateExternal)
       : "";
 
+    let consultasAgenda = [];
+    const entidadeDia = entidades.find(entidade => entidade.id === selecaoDashboard.entidadeId);
+    if (vistaGeral === "novo" && vistaDashboard === "dashboard" && !selecaoDashboard.dia
+        && !selecaoDashboard.pendencias && canViewAgendaFinance(G.role) && entidadeDia?.clinic_id
+        && ["João Morais Web", "Athletix"].includes(entidadeDia.nome)) {
+      try {
+        const { appointmentsFor } = await import("./agenda-financeiro.js");
+        const bounds = monthBounds(`${ano}-${String(mes).padStart(2, "0")}-01`);
+        const marcacoes = await appointmentsFor(periodoIni || bounds.start, periodoFim || bounds.end, [entidadeDia.clinic_id]);
+        consultasAgenda = marcacoes
+          .filter(consulta => consulta.status === "done" || consulta.financial_status === "honorarios_dispensados")
+          .map(consulta => ({id:consulta.id, data:lisbonDay(consulta.start_at), dispensada:consulta.financial_status === "honorarios_dispensados"}));
+      } catch (error) {
+        console.error("Falha ao carregar os dias de consulta da Agenda:", error);
+      }
+    }
+
     const dashboardHTML = vistaGeral === "novo"
       ? buildDashboardRendimentosHTML({
           entidades, registosFiltrados: registos, entClinicasTodas, clinicPricesByClinicId,
           controloFaturacao, presencas, mes, ano, modoAtivo, navLabel, periodoIni, periodoFim, selecaoDashboard,
-          conferencia: vistaDashboard === "faturacao", externalBilling, externalBillingId, reconciliacao: vistaDashboard === "reconciliacao", entidadesExternasHTML,
+          consultasAgenda, conferencia: vistaDashboard === "faturacao", externalBilling, externalBillingId, reconciliacao: vistaDashboard === "reconciliacao", entidadesExternasHTML,
         })
       : "";
 
