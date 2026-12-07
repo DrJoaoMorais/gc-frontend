@@ -24,7 +24,7 @@ function eConsulta(tipo, categoria) {
 }
 
 function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtividade,contaParaTotal,classificarAto,recibosDoMes}) {
-  const meses = Array.from({length:12},()=>({avencas:0,consultas:0,atividade:0,dias:new Map(),registos:[],consultasRealizadas:0,contagem:Object.fromEntries(TIPOS_ATO_ANUAL.map(([key])=>[key,0]))}));
+  const meses = Array.from({length:12},()=>({avencas:0,consultas:0,atividade:0,dias:new Map(),registos:[],consultasRealizadas:[],porTipo:Object.fromEntries(TIPOS_ATO_ANUAL.map(([key])=>[key,[]]))}));
   const mesDaData = data => data?.startsWith(`${ano}-`) ? meses[Number(data.slice(5,7))-1] : undefined;
   for (const registo of row.regs) {
     const mes = mesDaData(registo.data);
@@ -36,9 +36,9 @@ function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtivid
       mes.consultas += valor;
       if (contaParaTotal(registo.appt_status,registo.financial_status)) {
         const tipo = tipoAtoAnual(registo.tipo_acto,classificarAto(registo.tipo_acto));
-        mes.contagem[tipo]++;
+        mes.porTipo[tipo].push(registo);
         if (eConsulta(registo.tipo_acto,classificarAto(registo.tipo_acto))) {
-          mes.consultasRealizadas++;
+          mes.consultasRealizadas.push(registo);
         }
       }
       mes.dias.set(registo.data,(mes.dias.get(registo.data)||0)+valor);
@@ -65,6 +65,20 @@ function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtivid
       <span class="rd-year-bar-track"><span style="--height:${Math.max(0,totais[i])/escala*100}%"></span></span>
       <span>${escape(nome.slice(0,3))}</span></button>`;
   }).join('');
+  const botaoTipo = (i,key,label,linhas) => `<button type="button" class="rd-year-type-link" data-rd-ato="${i}-${key}" aria-haspopup="dialog">
+    <span>${label}</span><strong>${linhas.length}</strong></button>`;
+  const listas = meses.map((mes,i)=>{
+    const nome = nomeMes.format(new Date(Date.UTC(ano,i,1)));
+    const categorias = [['consultas','Consultas',mes.consultasRealizadas],
+      ...TIPOS_ATO_ANUAL.map(([key,label])=>[key,label,mes.porTipo[key]])];
+    return categorias.map(([key,label,linhas])=>`<template data-rd-ato-lista="${i}-${key}">
+      <h2 id="rd-ato-titulo">${label} · ${escape(nome)} ${ano}</h2>
+      ${linhas.length ? `<div class="rd-table-wrap"><table><thead><tr><th>Data</th><th>Doente</th><th>Ato</th><th class="rd-num">Honorários</th></tr></thead>
+      <tbody>${[...linhas].sort((a,b)=>a.data.localeCompare(b.data)).map(r=>`<tr><td>${dataFmt(r.data)}</td><td>${escape(r.patients?.full_name || 'Nome não disponível')}</td>
+        <td>${escape(r.tipo_acto || 'Ato não identificado')}</td><td class="rd-num">${eur(honorario(r))}</td></tr>`).join('')}</tbody></table></div>`
+      : '<p>Sem registos realizados deste tipo no mês selecionado.</p>'}
+    </template>`).join('');
+  }).join('');
   const cards = meses.map((mes,i)=>{
     const nome = nomeMes.format(new Date(Date.UTC(ano,i,1)));
     const chave = `${ano}-${String(i+1).padStart(2,'0')}`;
@@ -74,9 +88,9 @@ function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtivid
       </div>
       <div class="rd-year-cards">
         <div><small>Honorários do mês</small><strong>${eur(totais[i])}</strong></div>
-        <div><small>Consultas</small><strong>${mes.consultasRealizadas}</strong></div>
-        <div><small>PRP</small><strong>${mes.contagem.PRP}</strong></div>
-        <div><small>Visco</small><strong>${mes.contagem.Visco}</strong></div>
+        ${botaoTipo(i,'consultas','Consultas',mes.consultasRealizadas)}
+        ${botaoTipo(i,'PRP','PRP',mes.porTipo.PRP)}
+        ${botaoTipo(i,'Visco','Visco',mes.porTipo.Visco)}
       </div>
     </div>`;
   }).join('');
@@ -86,7 +100,7 @@ function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtivid
     const recibos = recibosDoMes(chave);
     return `<section class="rd-year-month" data-rd-year-detail="${i}" ${i===ativo?'':'hidden'}>
       <section class="rd-year-types"><h3>Tipos de ato · ${escape(nome)}</h3>
-        <dl>${TIPOS_ATO_ANUAL.map(([key,label])=>`<div><dt>${label}</dt><dd>${mes.contagem[key]}</dd></div>`).join('')}</dl>
+        <div class="rd-year-type-grid">${TIPOS_ATO_ANUAL.map(([key,label])=>botaoTipo(i,key,label,mes.porTipo[key])).join('')}</div>
       </section>
       <header><h3>Dias e honorários · ${escape(nome)}</h3>
       <div class="rd-year-month-values"><span>Avença <strong>${eur(mes.avencas)}</strong></span>
@@ -102,7 +116,11 @@ function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtivid
     </section>`;
   }).join('');
   return `<section class="rd-panel rd-year-chart">${cards}<div class="rd-panel-head"><h2>Honorários ao longo do ano</h2><strong>${eur(totais.reduce((a,b)=>a+b,0))}</strong></div><div class="rd-year-chart-scroll"><div class="rd-year-bars" role="group" aria-label="Selecionar mês">${barras}</div></div>
-    ${html}</section>`;
+    ${html}${listas}
+    <dialog class="rd-year-ato-dialog" aria-labelledby="rd-ato-titulo">
+      <form method="dialog"><button type="submit" autofocus>Fechar</button></form>
+      <div data-rd-ato-conteudo></div>
+    </dialog></section>`;
 
 }
 
@@ -343,9 +361,15 @@ function dashboardStyles(){ return `<style>
 .rd-year-chart button{font-family:inherit}
 .rd-year-summary h2{margin:0;text-transform:capitalize}
 .rd-year-types{margin:0 0 16px}
-.rd-year-types dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:5px 12px;margin:6px 0}
-.rd-year-types dl>div{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;background:#f1f5f9;border-radius:6px}
-.rd-year-types dd{margin:0;font-weight:700}
+.rd-year-type-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:5px 12px;margin:6px 0}
+.rd-year-type-grid .rd-year-type-link{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;background:#f1f5f9;border-radius:6px}
+.rd-dashboard .rd-year-type-link{border:1px solid transparent;text-align:left;background:#f1f5f9}
+.rd-dashboard .rd-year-type-link:hover{border-color:#83a8ce;background:#e8f2fb}
+.rd-year-ato-dialog{color:#132d4b;background:white;border:1px solid #d5dee9;border-radius:12px;padding:18px;width:min(760px,calc(100% - 32px));max-height:85vh}
+.rd-year-ato-dialog::backdrop{background:#0f2d5266}
+.rd-year-ato-dialog form{display:flex;justify-content:flex-end}
+.rd-year-ato-dialog h2{margin:0 0 12px}
+
 .rd-year-receipts{margin-top:12px}
 .rd-year-receipts summary{color:#1768b1;cursor:pointer;font-weight:600}
 .rd-reconciliation-days{margin:10px 18px}
@@ -363,7 +387,7 @@ function dashboardStyles(){ return `<style>
 .rd-year-bar[aria-current=date]>span:last-child{text-decoration:underline;text-underline-offset:3px}
 .rd-year-chart [hidden]{display:none}
 .rd-year-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px;margin:12px 18px 4px}
-.rd-year-cards>div{display:grid;align-content:start;gap:3px;background:#f1f5f9;border-radius:8px;padding:10px 12px}
+.rd-year-cards>div,.rd-year-cards>.rd-year-type-link{display:grid;align-content:start;gap:3px;background:#f1f5f9;border-radius:8px;padding:10px 12px}
 .rd-year-cards small{display:block;color:#526780;text-transform:capitalize}
 .rd-year-cards strong{font-size:clamp(15px,2vw,20px)}
 .rd-year-month{padding:14px 18px;border-top:1px solid #dce4ed}

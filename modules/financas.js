@@ -2729,6 +2729,15 @@ ${pendVencidos.length > 0 ? `
       document.head.append(font);
     }
     yearChart?.addEventListener("click",event=>{
+      const ato = event.target.closest("[data-rd-ato]");
+      if (ato) {
+        const dialog = yearChart.querySelector(".rd-year-ato-dialog");
+        const template = yearChart.querySelector(`[data-rd-ato-lista="${CSS.escape(ato.dataset.rdAto)}"]`);
+        if (!dialog || !template) return;
+        dialog.querySelector("[data-rd-ato-conteudo]").replaceChildren(template.content.cloneNode(true));
+        dialog.showModal();
+        return;
+      }
       const monthLink = event.target.closest("[data-rd-open-month]");
       if (monthLink) {
         [ano,mes] = monthLink.dataset.rdOpenMonth.split("-").map(Number);
