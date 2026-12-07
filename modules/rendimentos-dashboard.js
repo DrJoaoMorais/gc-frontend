@@ -300,8 +300,16 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
     if (dia) {
       title += ' · ' + dataFmt(dia);
       const regs=acts.filter(r=>r.data===dia),ts=tsDaLinha(c).filter(t=>t.data===dia&&t.granularidade!=='mensal');
+      const tarefaEnvio = clinicaFaturacaoDia === 'athletix'
+        ? ts.find(t => t.entidade.id === c.entidade.id && t.granularidade === 'dia')
+        : null;
+      const envioDia = tarefaEnvio?.enviadoEm || tarefaEnvio?.estado === 'enviado_contabilista'
+        ? '<span class="rd-badge pago">✓ Pedido de faturação enviado</span>'
+        : tarefaEnvio?.estado === 'por_enviar'
+          ? `<button type="button" class="dash-fat-btn" ${attrs(tarefaEnvio)} data-estado="enviado_contabilista">Marcar email como enviado</button>`
+          : '';
       body = `<div class="rd-metrics">${metric(clinicaFaturacaoDia ? 'Honorários registados' : 'Honorários do dia',regs.reduce((sum,r)=>sum+honorario(r),0),`${regs.length} registo(s)`)}</div>
-        ${clinicaFaturacaoDia ? `<section class="rd-panel"><div class="rd-panel-head"><h2>Faturação deste dia</h2></div>
+        ${clinicaFaturacaoDia ? `<section class="rd-panel"><div class="rd-panel-head"><h2>Faturação deste dia</h2>${envioDia}</div>
           <div class="rd-detail" data-rd-faturacao-dia="${escape(dia)}" data-clinica-faturacao="${escape(clinicaFaturacaoDia)}">A carregar as consultas…</div></section>`
         : `<section class="rd-panel"><div class="rd-panel-head"><h2>Doentes deste dia</h2></div>
           ${regs.length?tabelaDoentes(regs):'<div class="rd-empty">Sem consultas neste dia.</div>'}</section>${painelFaturacao(ts)}${documentoMensal}`}`;

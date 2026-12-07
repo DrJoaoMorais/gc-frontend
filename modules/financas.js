@@ -1444,6 +1444,7 @@ function buildDashboardRendimentosHTML(ctx) {
       tarefasFaturacao.push({
         entidade: e, granularidade: granularidade, chave, data,
         linhas, estado: guardado?.estado || "por_enviar",
+        enviadoEm: guardado?.enviado_contabilista_at || null,
         reciboEmitido: Boolean(guardado?.recibo_emitido_at || guardado?.estado === "recibo_emitido"),
         registoId: granularidade === "registo" ? linhas[0]?.id || null : null,
         valor: linhas.reduce((s, r) => s + Number(r.valor || 0), 0),
