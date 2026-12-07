@@ -4,7 +4,7 @@ import { loadFinanceForAgenda } from './financas.js';
 import { appointmentsFor, historyFor } from './agenda-financeiro.js';
 import { buildRequest, euro, isSent, lisbonDay, monthBounds, sentForRecord } from './agenda-fecho-model.js';
 
-import {attachmentEmail} from './agenda-documentos-envio.js';
+import {attachmentEmail, downloadFile} from './agenda-documentos-envio.js';
 import {fetchPrivatePdf} from './relatorios/_shared/doctor-signature.js';
 
 const PDF_PROXY_URL = 'https://gc-pdf-proxy.dr-joao-morais.workers.dev/pdf';
@@ -57,29 +57,35 @@ function mostrarErroPdf(popup, mensagens) {
   popup.document.close();
 }
 
-async function abrirPdfPedido(popup, {body,subject,recipient,day}) {
+const estiloPedido = 'body{font:15px/1.5 system-ui,sans-serif;color:#142d4b;max-width:760px;margin:32px auto;padding:0 18px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}a{display:inline-block;margin:0 12px 8px 0;color:#145ea8}@page{size:A4;margin:16mm}';
+
+async function gerarPdfPedido({body,subject,day}) {
+  const name = `faturacao-joao-morais-web-${day || 'pedido'}.pdf`;
+  const documento = `<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>${e(subject)}</title><style>${estiloPedido}</style></head>
+  <body><h1>${e(subject)}</h1><pre>${e(body)}</pre></body></html>`;
+  const response = await fetchPrivatePdf(PDF_PROXY_URL,{
+    method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({html:documento,media:'print'}),
+  });
+  if (!response.ok) throw new Error('Falha ao gerar o PDF.');
+  const bytes = new Uint8Array(await response.arrayBuffer());
+  if (new TextDecoder().decode(bytes.subarray(0,5)) !== '%PDF-') throw new Error('O documento recebido é inválido.');
+  return {name,bytes};
+}
+
+async function abrirPdfPedido(popup, pedido) {
   if (!popup || popup.closed) return;
-  const nome = `faturacao-joao-morais-web-${day || 'pedido'}`;
-  const estilo = 'body{font:15px/1.5 system-ui,sans-serif;color:#142d4b;max-width:760px;margin:32px auto;padding:0 18px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}a{display:inline-block;margin:0 12px 8px 0;color:#145ea8}@page{size:A4;margin:16mm}';
-  const documento = `<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>${e(subject)}</title><style>${estilo}</style></head>
-    <body><h1>${e(subject)}</h1><pre>${e(body)}</pre></body></html>`;
+  const {body,subject,recipient} = pedido;
   try {
-    const response = await fetchPrivatePdf(PDF_PROXY_URL,{
-      method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({html:documento,media:'print'}),
-    });
-    if (!response.ok) throw new Error('Falha ao gerar o PDF.');
-    const bytes = new Uint8Array(await response.arrayBuffer());
-    if (new TextDecoder().decode(bytes.subarray(0,5)) !== '%PDF-') throw new Error('O documento recebido é inválido.');
+    const ficheiro = await gerarPdfPedido(pedido);
     if (popup.closed) return;
-    const ficheiro = {name:nome+'.pdf',bytes};
-    const pdf = URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+    const pdf = URL.createObjectURL(new Blob([ficheiro.bytes],{type:'application/pdf'}));
     const email = billingEmailURL(recipient,subject,body);
     const eml = email ? URL.createObjectURL(attachmentEmail(recipient,body,[ficheiro],{subject})) : '';
     popup.document.open();
-    popup.document.write(`<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>${e(subject)}</title><style>${estilo}</style></head>
+    popup.document.write(`<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>${e(subject)}</title><style>${estiloPedido}</style></head>
       <body><h1>${e(subject)}</h1><p>Destinatários: ${e(recipient || 'Por configurar')}</p>
-      ${eml ? `<a href="${eml}" download="${e(nome)}.eml">Rascunho de email com PDF</a>` : ''}
+      ${eml ? `<a href="${eml}" download="${e(ficheiro.name.replace(/\.pdf$/,'.eml'))}">Rascunho de email com PDF</a>` : ''}
       <a href="${pdf}" download="${e(ficheiro.name)}">Descarregar PDF</a>
       ${email ? `<a href="${e(email)}">Abrir na aplicação de email</a>
         <p>O rascunho descarregado inclui o PDF. Se usares «Abrir na aplicação de email», anexa o PDF descarregado.</p>` : ''}
@@ -199,7 +205,7 @@ export function renderFaturacao(content, back, {day, onlyWeb = false, pdfWindow 
       const porDefeito = consultaNova(row) ? row.agendaExpectedBilled ?? registado : registado ?? row.agendaExpectedBilled;
       return precosDocumento.get(row.id) ?? row.valor_faturado ?? porDefeito;
     };
-    const pdfDia = popup => {
+    const pedidoDia = (popup = null) => {
       const records = linhasPdf.map(row=>({...row,
         tipo_acto:appts.get(row.appointment_id)?.procedure_type || row.tipo_acto,
         agendaBilled:precoDocumento(row)}));
@@ -227,6 +233,15 @@ export function renderFaturacao(content, back, {day, onlyWeb = false, pdfWindow 
         status.textContent = mensagens.join(' ');
         return;
       }
+      return {
+        body:request.body.replace(/^Olá Maria,/, 'Olá Beatriz e Eduardo,'),
+        subject:`Pedido de faturação · João Morais Web · ${start.split('-').reverse().join('/')}`,
+        recipient:email,day:start,
+      };
+    };
+    const pdfDia = popup => {
+      const pedido = pedidoDia(popup);
+      if (!pedido) return;
       if (!popup) {
         status.textContent = 'Permite a abertura da janela do PDF no navegador.';
         return;
@@ -234,14 +249,15 @@ export function renderFaturacao(content, back, {day, onlyWeb = false, pdfWindow 
       popup.document.open();
       popup.document.write('<!doctype html><meta charset="utf-8"><title>Faturação deste dia</title><p>A gerar PDF…</p>');
       popup.document.close();
-      abrirPdfPedido(popup,{
-        body:request.body.replace(/^Olá Maria,/, 'Olá Beatriz e Eduardo,'),
-        subject:`Pedido de faturação · João Morais Web · ${start.split('-').reverse().join('/')}`,
-        recipient:email,day:start,
-      });
+      abrirPdfPedido(popup,pedido);
     };
     result.innerHTML = `
-      ${onlyWeb && start===end ? '<div class="gc-fat-footer"><button type="button" class="gc-btn-primary" data-pdf-day>PDF para a Novo Cuidar</button></div>' : ''}
+      ${onlyWeb && start===end ? `<div class="gc-fat-footer">
+        <button type="button" class="gc-btn-primary" data-download-day="pdf">Descarregar PDF</button>
+        <a href="#" class="gc-btn-primary" data-open-day-email>Abrir na aplicação de email</a>
+        <button type="button" class="gc-btn" data-download-day="eml">Rascunho de email com PDF</button>
+        <button type="button" class="gc-btn" data-pdf-day>Pré-visualizar PDF</button>
+      </div>` : ''}
 ${onlyWeb ? '' : `      <div class="gc-fat-counts" aria-label="Consultas neste período">
         <div><b>${visible.filter(available).length}</b><span>Sem pedido</span></div>
         ${preparedCount ? `<div><b>${preparedCount}</b><span>Por confirmar envio</span></div>` : ''}
@@ -305,6 +321,44 @@ ${onlyWeb ? '' : `      ${start === end && visible.some(row => available(row) &&
         · Honorários recebidos ${e(sum(confirmed.filter(r => r.web_honorarios_recebidos_at)))}</p></details>`}<div data-draft></div>`;
     const pdfButton = result.querySelector('[data-pdf-day]');
     if (pdfButton) pdfButton.onclick = () => pdfDia(window.open('', '_blank'));
+    const mailLink = result.querySelector('[data-open-day-email]');
+    if (mailLink) mailLink.onclick = event => {
+      const pedido = pedidoDia();
+      const href = pedido && billingEmailURL(pedido.recipient,pedido.subject,pedido.body);
+      if (href) {
+        mailLink.href = href;
+        status.textContent = 'Anexa ao email o ficheiro obtido em «Descarregar PDF».';
+      } else {
+        event.preventDefault();
+        if (pedido) status.textContent = 'Configura os destinatários da Novo Cuidar para abrir o email.';
+      }
+    };
+    result.querySelectorAll('[data-download-day]').forEach(button => button.onclick = async () => {
+      const pedido = pedidoDia();
+      if (!pedido) return;
+      const isDraft = button.dataset.downloadDay === 'eml';
+      if (isDraft && !billingEmailURL(pedido.recipient)) {
+        status.textContent = 'Configura os destinatários da Novo Cuidar para preparar o rascunho.';
+        return;
+      }
+      button.disabled = true;
+      status.textContent = 'A gerar PDF…';
+      try {
+        const ficheiro = await gerarPdfPedido(pedido);
+        if (isDraft) {
+          const draft = attachmentEmail(pedido.recipient,pedido.body,[ficheiro],{subject:pedido.subject});
+          downloadFile(draft,ficheiro.name.replace(/\.pdf$/,'.eml'));
+        } else {
+          downloadFile(new Blob([ficheiro.bytes],{type:'application/pdf'}),ficheiro.name);
+        }
+        status.textContent = isDraft ? 'Rascunho preparado com o PDF em anexo.' : 'PDF pronto. Podes anexá-lo ao email.';
+      } catch (error) {
+        console.error(error);
+        status.textContent = 'Não foi possível gerar o PDF. Tenta novamente.';
+      } finally {
+        button.disabled = false;
+      }
+    });
     if (openingPdf) {
       const popup = openingPdf;
       openingPdf = null;

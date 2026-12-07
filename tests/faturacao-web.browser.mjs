@@ -166,8 +166,24 @@ try {
     const {lisbonDay} = await import('/modules/agenda-fecho-model.js');
     renderFaturacao(document.querySelector('.gc-content'),null,{day:lisbonDay(new Date()),onlyWeb:true});
   });
-  const pdfReady = page.getByRole('button',{name:'PDF para a Novo Cuidar',exact:true});
+  const pdfReady = page.getByRole('button',{name:'Pré-visualizar PDF',exact:true});
   await pdfReady.waitFor();
+  for (const [label,extension] of [['Descarregar PDF','pdf'],['Rascunho de email com PDF','eml']]) {
+    const [download] = await Promise.all([
+      page.waitForEvent('download'),
+      page.getByRole('button',{name:label,exact:true}).click(),
+    ]);
+    assert.ok(download.suggestedFilename().endsWith('.'+extension));
+    assert.equal(await download.failure(),null);
+  }
+  const mailto = await page.getByRole('link',{name:'Abrir na aplicação de email'}).evaluate(link => {
+    link.addEventListener('click',event=>event.preventDefault(),{once:true});
+    link.click();
+    return new URL(link.href).href;
+  });
+  assert.match(decodeURIComponent(mailto),/^mailto:beatriz@example.invalid,eduardo@example.invalid\?/);
+  assert.match(new URL(mailto).searchParams.get('body'),/^Olá Beatriz e Eduardo,/);
+
   await page.evaluate(() => {
     window.open = () => ({
       closed:false, close() { this.closed=true; },
@@ -226,14 +242,14 @@ try {
   });
   const historical = page.getByRole('row').filter({hasText:'Doente B'});
   await historical.getByText(/Honorários registados · 50/).waitFor();
-  await page.getByRole('button',{name:'PDF para a Novo Cuidar',exact:true}).click();
+  await page.getByRole('button',{name:'Pré-visualizar PDF',exact:true}).click();
   await page.waitForFunction(()=>/Doente B[\s\S]*50,00/.test(window.testPdfHtml));
   await historical.getByText('50,00 € · Alterar preço').click();
   await historical.getByLabel('Valor para este PDF').fill('55,50');
   await historical.getByRole('button',{name:'Aplicar alteração'}).click();
-  assert.equal(await page.getByRole('button',{name:'PDF para a Novo Cuidar',exact:true}).count(),1);
+  assert.equal(await page.getByRole('button',{name:'Pré-visualizar PDF',exact:true}).count(),1);
   assert.equal(await page.getByText('Ver totais financeiros do período').count(),0);
-  await page.getByRole('button',{name:'PDF para a Novo Cuidar',exact:true}).click();
+  await page.getByRole('button',{name:'Pré-visualizar PDF',exact:true}).click();
   await page.waitForFunction(()=>/Doente B[\s\S]*55,50/.test(window.testPdfHtml));
   const pdfHistorico = await page.evaluate(()=>window.testPdfHtml);
   assert.match(pdfHistorico,/Doente B[\s\S]*55,50/);
