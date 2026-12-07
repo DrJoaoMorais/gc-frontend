@@ -184,7 +184,7 @@ try {
   await page.waitForFunction(()=>window.testPdfHtml?.includes('PDF por preparar'));
   const erro = await page.evaluate(()=>({html:window.testPdfHtml,closed:window.testPopup.closed}));
   assert.equal(erro.closed,false);
-  assert.match(erro.html,/Doente B — preço por confirmar/);
+  assert.match(erro.html,/Doente B — sem preço registado ou configurado/);
   await page.evaluate(async () => {
     window.addExcludedAppointments();
     const {renderFaturacao} = await import('/modules/faturacao-web.js');
@@ -206,8 +206,11 @@ try {
   });
   const historical = page.getByRole('row').filter({hasText:'Doente B'});
   await historical.getByText(/Honorários registados · 50/).waitFor();
+  await page.getByRole('button',{name:'PDF para a Novo Cuidar',exact:true}).click();
+  assert.match(await page.evaluate(()=>window.testPdfHtml),/Doente B[\s\S]*50,00/);
+  await historical.getByText('50,00 € · Alterar preço').click();
   await historical.getByLabel('Valor para este PDF').fill('55,50');
-  await historical.getByRole('button',{name:'Confirmar valor'}).click();
+  await historical.getByRole('button',{name:'Aplicar alteração'}).click();
   assert.equal(await page.getByRole('button',{name:'PDF para a Novo Cuidar',exact:true}).count(),1);
   assert.equal(await page.getByText('Ver totais financeiros do período').count(),0);
   await page.getByRole('button',{name:'PDF para a Novo Cuidar',exact:true}).click();

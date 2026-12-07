@@ -4714,7 +4714,9 @@ export async function loadFinanceForAgenda({ day, clinicId, monthly = false, sta
   const allowed=new Map(selected.map(x=>[x.id,x]));
   return {entities:selected,records:records.filter(r=>allowed.has(r.entidade_id)).map(r=>{
     const ent=allowed.get(r.entidade_id),counts=contaParaTotal(r.appt_status,r.financial_status),value=resolveFaturado(r,ent,prices[ent.clinic_id]);
-    return {...r,agendaClinicId:ent.clinic_id,agendaEntityName:ent.nome,agendaCounts:counts,agendaBilled:counts?value.valor:0,agendaFee:counts?(r.valor==null?null:Number(r.valor)):0,agendaSource:value.origem};
+    const expected = r.web_preco_pendente
+      ? resolveFaturado({...r,web_preco_pendente:false},ent,prices[ent.clinic_id]).valor : value.valor;
+    return {...r,agendaClinicId:ent.clinic_id,agendaEntityName:ent.nome,agendaCounts:counts,agendaBilled:counts?value.valor:0,agendaExpectedBilled:counts?expected:0,agendaFee:counts?(r.valor==null?null:Number(r.valor)):0,agendaSource:value.origem};
   })};
 }
 export function printFinanceForAgenda(records,clinicName,period) {

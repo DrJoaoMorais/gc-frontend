@@ -160,7 +160,12 @@ export function renderFaturacao(content, back, {day, onlyWeb = false, pdfWindow 
     const preparedCount = visible.filter(row => ownHistory.has(row.id) && !isSent(ownHistory.get(row.id))).length;
     const linhasPdf = visible.filter(row=>estado(row)==='realizada');
     const consultaNova = row => activation && row.data>=activation;
-    const precoDocumento = row => precosDocumento.get(row.id) ?? (consultaNova(row) ? price(row) : row.valor_faturado);
+    const precoDocumento = row => {
+      if (estado(row)!=='realizada') return price(row);
+      const registado = row.valor_manual ?? (Number(row.valor)>0 ? Number(row.valor) : null);
+      const porDefeito = consultaNova(row) ? row.agendaExpectedBilled ?? registado : registado ?? row.agendaExpectedBilled;
+      return precosDocumento.get(row.id) ?? row.valor_faturado ?? porDefeito;
+    };
     const pdfDia = popup => {
       const records = linhasPdf.map(row=>({...row,
         tipo_acto:appts.get(row.appointment_id)?.procedure_type || row.tipo_acto,
@@ -170,7 +175,7 @@ export function renderFaturacao(content, back, {day, onlyWeb = false, pdfWindow 
       for (const row of records) {
         const name = row.patients?.full_name || 'Doente sem nome registado';
         if (row.agendaBilled == null || Number(row.agendaBilled)<=0) {
-          issues.push(`${name} — preço por confirmar. ${consultaNova(row) ? 'Verifica em Alterar preço.' : 'Indica o valor a incluir no PDF na linha da consulta.'}`);
+          issues.push(`${name} — sem preço registado ou configurado. Indica o valor na linha da consulta.`);
         }
         const dados = [['NIF',row.patients?.nif],['morada',row.patients?.address_line1],
           ['código postal',row.patients?.postal_code],['localidade',row.patients?.city]];
@@ -220,24 +225,27 @@ ${onlyWeb ? '' : `      <div class="gc-fat-counts" aria-label="Consultas neste p
           const beforeStart = activation && row.data < activation;
           const ato = estado(row);
           const estadoLabel = {realizada:'Realizada',falta:'Falta',dispensa:'Dispensa de honorários',rever:'Por verificar'};
-          const pdfManual = onlyWeb && ato==='realizada' && !consultaNova(row) && !(Number(row.valor_faturado)>0);
+          const pdfManual = onlyWeb && ato==='realizada' && !consultaNova(row) && row.valor_faturado==null;
           const foraPedido = ['dispensa','falta'].includes(ato);
           const rowStatus = foraPedido ? 'Fora do pedido' :
             sent ? (sent.recibo_emitido_at ? '✓ EMITIDA' : isSent(sent) ? 'Envio confirmado' : 'Pedido preparado') :
               historical(row) ? 'Pedido anterior' : beforeStart ? 'Anterior ao início do circuito' : !eligible(row) ? 'Rever registo' :
-                price(row) == null ? 'Preço por confirmar' : 'Por preparar';
+                (onlyWeb ? precoDocumento(row) : price(row)) == null ? 'Preço por indicar' : 'Por preparar';
           return `<tr data-row="${e(row.id)}" data-history="${Boolean(sent || historical(row) || beforeStart)}"
             data-pending="${Boolean(eligible(row) && (!sent?.recibo_emitido_at || (row.agendaClinicId === webId && pendingMovement !== -1)) && (available(row) || sent))}">
             ${onlyWeb ? '' : `<td>${available(row) && price(row) > 0 ? `<input type="checkbox" data-select aria-label="Selecionar ${e(label)}">` : '—'}</td>`}
             <td><strong>${e(label)}</strong><small>${e(row.agendaEntityName || '')} · ${e(row.data.split('-').reverse().join('/'))}</small><small>${e(appts.get(row.appointment_id)?.procedure_type || row.tipo_acto || '')}</small></td>
             <td><span class="gc-fat-tag">${estadoLabel[ato]}</span></td>
             <td>${onlyWeb ? `<small>Honorários registados · ${e(euro(foraPedido ? 0 : row.valor))}</small>` : ''}
-              ${pdfManual ? `<form data-pdf-price><label>Valor para este PDF <input name="amount" inputmode="decimal" size="8" value="${e(precosDocumento.get(row.id) ?? '')}"></label> <button class="gc-btn">Confirmar valor</button><small>Valor aplicado a este PDF.</small></form>` : !editable ? `${!foraPedido && beforeStart && row.valor_faturado!=null ? e(euro(row.valor_faturado)) : e(euro(price(row)))}
-              ${onlyWeb && !foraPedido ? `<small>${beforeStart ? 'Registo anterior ao circuito atual' : historical(row) || sent ? 'Preço bloqueado pelo histórico de faturação' : row.web_recebido_doente_at ? 'Preço bloqueado após confirmação do pagamento' : 'Edição indisponível para este registo'}</small>` : ''}` : `${onlyWeb ? `<details><summary>Alterar preço · ${e(euro(price(row)))}</summary>` : ''}<form data-price style="display:flex;gap:6px;flex-wrap:wrap">
+              ${pdfManual ? `<details><summary data-pdf-price-label>${e(euro(precoDocumento(row)))} · Alterar preço</summary>
+                <form data-pdf-price><label>Valor para este PDF <input name="amount" inputmode="decimal" size="8" value="${e(precoDocumento(row) ?? '')}"></label>
+                <button class="gc-btn">Aplicar alteração</button><small>Valor aplicado a este PDF.</small></form></details>`
+              : !editable ? `${e(euro(onlyWeb ? precoDocumento(row) : price(row)))}
+              ${onlyWeb && !foraPedido ? `<small>${beforeStart ? 'Registo anterior ao circuito atual' : historical(row) || sent ? 'Preço bloqueado pelo histórico de faturação' : row.web_recebido_doente_at ? 'Preço bloqueado após confirmação do pagamento' : 'Edição indisponível para este registo'}</small>` : ''}` : `${onlyWeb ? `<details><summary>${e(euro(precoDocumento(row)))} · Alterar preço</summary>` : ''}<form data-price style="display:flex;gap:6px;flex-wrap:wrap">
               <span role="group" aria-label="Preço de ${e(label)}">${[45,50,60,65,'outro'].map(value =>
                 `<label><input type="radio" name="preset" value="${value}">${value === 'outro' ? 'Outro' : value+' €'}</label>`).join(' ')}</span>
               <input data-custom hidden inputmode="decimal" aria-label="Outro preço em euros" placeholder="€" size="7">
-              <button class="gc-btn">Confirmar preço</button>
+              <button class="gc-btn">${onlyWeb ? 'Guardar alteração' : 'Confirmar preço'}</button>
               <small>${e(euro(price(row)))}</small></form>${onlyWeb ? '</details>' : ''}`}</td>
             <td>${sent?.recibo_emitido_at ? '<strong style="background:#135e41;color:white;padding:4px 8px;border-radius:5px">✓ EMITIDA</strong>' : `<span class="gc-fat-tag">${e(rowStatus)}</span>`}${beforeStart && !sent && !historical(row) ? `<small>Início em ${e(activation.split('-').reverse().join('/'))}</small>` : ''}
               ${!foraPedido && isSent(sent) ? `<button class="gc-btn" data-issue="${sent.recibo_emitido_at ? 'corrigir_emissao' : 'emitida'}">${sent.recibo_emitido_at ? 'Corrigir emissão' : 'Confirmar emissão'}</button>` : ''}
@@ -373,12 +381,9 @@ ${onlyWeb ? '' : `      ${start === end && visible.some(row => available(row) &&
           return;
         }
         precosDocumento.set(row.id,amount);
-        pdfPriceForm.querySelector('small').textContent = 'Valor confirmado para este PDF.';
+        tr.querySelector('[data-pdf-price-label]').textContent = `${euro(amount)} · Alterar preço`;
+        pdfPriceForm.closest('details').open = false;
         status.textContent = '';
-      };
-      if (pdfPriceForm) pdfPriceForm.oninput = () => {
-        precosDocumento.delete(row.id);
-        pdfPriceForm.querySelector('small').textContent = 'Confirma o valor antes de gerar o PDF.';
       };
       const priceForm = tr.querySelector('[data-price]');
       if (priceForm) {
