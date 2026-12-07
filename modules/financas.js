@@ -2549,53 +2549,35 @@ ${pendVencidos.length > 0 ? `
             ? vistaPrincipalToggleHTML + (vistaDashboard === "panorama" ? panoramaGeralHTML : vistaDashboard === "externas" ? externasHTML : avisoFecho + dashboardHTML)
             : classicoHTML);
 
+    const webDia = content.querySelector("[data-rd-web-dia]");
+    if (webDia) {
+      import("./faturacao-web.js").then(({renderFaturacao})=>{
+        if (webDia.isConnected) renderFaturacao(webDia,null,{
+          day:webDia.dataset.rdWebDia, onlyWeb:true,
+        });
+      }).catch(error=>{
+        console.error(error);
+        if (webDia.isConnected) webDia.textContent = "Não foi possível abrir a faturação do dia.";
+      });
+    }
     const faturacao = content.querySelector("[data-rd-faturacao]");
     if (faturacao) {
       const openLabel = faturacao.textContent;
-      const direto = faturacao.hasAttribute("data-rd-pdf-direto");
-      const editar = content.querySelector("[data-rd-editar-precos]");
-      const open = async (pdfWindow = null) => {
+      faturacao.onclick = async () => {
         const host = content.querySelector("[data-rd-faturacao-host]");
-        try {
-          const {renderFaturacao} = await import("./faturacao-web.js");
-          if (!faturacao.isConnected) { pdfWindow?.close(); return; }
-          host.hidden = false;
-          faturacao.setAttribute("aria-expanded", "true");
-          if (!direto) faturacao.textContent = "Fechar painel";
-          if (pdfWindow || !host.firstElementChild) renderFaturacao(host,null,{
-            day:faturacao.dataset.rdFaturacao, onlyWeb:direto, pdfWindow,
-            onChange:async ()=>{
-              if (!faturacao.isConnected) return;
-              await render();
-              if (!faturacao.isConnected) (content.querySelector("[data-rd-editar-precos]") || content.querySelector("[data-rd-faturacao]"))?.click();
-            },
-          });
-          host.scrollIntoView({block:"nearest"});
-        } catch (error) {
-          if (pdfWindow && !pdfWindow.closed) {
-            pdfWindow.document.body.textContent = "Não foi possível abrir a faturação do dia. Volta ao Gestão Clínica e tenta novamente.";
-          }
-          host.hidden = false;
-          host.textContent = "Não foi possível abrir a faturação do dia.";
-          console.error(error);
-        }
-      };
-      faturacao.onclick = () => {
-        const host = content.querySelector("[data-rd-faturacao-host]");
-        if (direto) {
-          const popup = window.open("","_blank");
-          if (popup) popup.document.body.textContent = "A preparar o PDF para a Novo Cuidar…";
-          else alert("Permite a abertura da janela do PDF no navegador.");
-          open(popup);
-        } else if (host.hidden) {
-          open();
-        } else {
+        if (!host.hidden) {
           host.hidden = true;
           faturacao.setAttribute("aria-expanded","false");
           faturacao.textContent = openLabel;
+          return;
         }
+        const {renderFaturacao} = await import("./faturacao-web.js");
+        if (!faturacao.isConnected) return;
+        host.hidden = false;
+        faturacao.setAttribute("aria-expanded","true");
+        faturacao.textContent = "Fechar painel";
+        if (!host.firstElementChild) renderFaturacao(host,null,{day:faturacao.dataset.rdFaturacao});
       };
-      if (editar) editar.onclick = () => open();
     }
 
     /* ══════ WIRING ══════ */
@@ -2800,7 +2782,6 @@ ${pendVencidos.length > 0 ? `
           };
         }
         await render();
-        if (btn.hasAttribute("data-rd-abrir-faturacao")) (content.querySelector("[data-rd-editar-precos]") || content.querySelector("[data-rd-faturacao]"))?.click();
         content.querySelector(".rd-header h1")?.scrollIntoView({block:"start"});
       });
     });

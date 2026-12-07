@@ -57,6 +57,11 @@ try {
       }
     };
     window.removeTestPrice = () => { records[1].valor_faturado = null; };
+    window.makeTestDayHistorical = () => {
+      tables.clinics[0].extra_fields.faturacao_web_desde = '2099-01-01';
+      records[1].valor_faturado = null;
+      records[1].valor = 50;
+    };
     window.configureTestEmail = () => { tables.clinics[1].billing_email = recipient; };
     window.calls = [];
     window.sb = {
@@ -193,6 +198,22 @@ try {
   const pdfComDispensa = await page.evaluate(()=>window.testPdfHtml);
   assert.match(pdfComDispensa,/Doente A/);
   assert.doesNotMatch(pdfComDispensa,/Exemplo dispensado|Exemplo de falta/);
+  await page.evaluate(async () => {
+    window.makeTestDayHistorical();
+    const {renderFaturacao} = await import('/modules/faturacao-web.js');
+    const {lisbonDay} = await import('/modules/agenda-fecho-model.js');
+    renderFaturacao(document.querySelector('.gc-content'),null,{day:lisbonDay(new Date()),onlyWeb:true});
+  });
+  const historical = page.getByRole('row').filter({hasText:'Doente B'});
+  await historical.getByText(/Honorários registados · 50/).waitFor();
+  await historical.getByLabel('Valor para este PDF').fill('55,50');
+  await historical.getByRole('button',{name:'Confirmar valor'}).click();
+  assert.equal(await page.getByRole('button',{name:'PDF para a Novo Cuidar',exact:true}).count(),1);
+  assert.equal(await page.getByText('Ver totais financeiros do período').count(),0);
+  await page.getByRole('button',{name:'PDF para a Novo Cuidar',exact:true}).click();
+  const pdfHistorico = await page.evaluate(()=>window.testPdfHtml);
+  assert.match(pdfHistorico,/Doente B[\s\S]*55,50/);
+  assert.equal(await page.evaluate(()=>window.calls.at(-1).args.p_acao),'honorarios');
   console.log('PASS: Faturação em Chrome, seleção, preços, destinatário em falta, pré-visualização, histórico e confirmação de movimentos.');
 } finally {
   await browser.close();

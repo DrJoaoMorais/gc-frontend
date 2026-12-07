@@ -177,7 +177,6 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
     ${!t.reciboEmitido?`<button class="dash-fat-btn" ${attrs(t)} data-estado="${t.estado==='pago'?'pago':'recibo_emitido'}" data-confirmar-recibo>Confirmar emissão</button>`:''}
     ${t.estado!=='pago'?`<button class="dash-fat-btn" ${attrs(t)} data-estado="pago">Marcar como recebido</button>`:''}
   </div>`;
-  const acoesLegadas = t => `<div class="rd-actions">${t.granularidade==='dia'?`<button class="dash-fat-pdf rd-primary" ${attrs(t)}>PDF conjunto para faturação</button>`:t.granularidade==='mensal'&&!/alfra/i.test(t.entidade.nome)?`<button class="dash-fat-pdf" ${attrs(t)}>PDF da avença</button>`:''}${t.estado !== 'pago' ? `<button class="dash-fat-btn" ${attrs(t)} data-estado="pago">Marcar como recebido</button>` : `<span class="rd-badge pago">Recebido</span>`}${t.estado==='por_enviar'?`<button class="dash-fat-btn" ${attrs(t)} data-estado="enviado_contabilista">Marcar enviado</button>`:t.estado==='enviado_contabilista'?`<button class="dash-fat-btn" ${attrs(t)} data-estado="recibo_emitido">Marcar recibo emitido</button>`:''}</div>`;
   const estadoRecibo = t => t.reciboEmitido ? 'Emissão confirmada'
     : t.estado==='enviado_contabilista' ? 'Pedido enviado · emissão por confirmar' : 'Emissão por confirmar';
   const painelFaturacao = (registos, webEntity) => `<section class="rd-panel">
@@ -300,10 +299,12 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
     if (dia) {
       title += ' · ' + dataFmt(dia);
       const regs=acts.filter(r=>r.data===dia),ts=tsDaLinha(c).filter(t=>t.data===dia&&t.granularidade!=='mensal');
-      const actions = web
-        ? `<button type="button" class="rd-primary" data-rd-faturacao="${escape(dia)}" data-rd-pdf-direto aria-expanded="false">Faturação deste dia · PDF</button><button type="button" data-rd-editar-precos>Alterar preço</button>${ts.length ? `<details><summary>Controlo anterior</summary>${ts.map(acoesLegadas).join('')}</details>` : ''}`
-        : '';
-      body=`<div class="rd-metrics">${metric(web ? 'Honorários registados' : 'Honorários do dia' ,regs.reduce((s,r)=>s+honorario(r),0),`${regs.length} registo(s)`)}</div><section class="rd-panel"><div class="rd-panel-head"><h2>Doentes deste dia</h2><div class="rd-actions">${actions}</div></div>${regs.length?tabelaDoentes(regs, web):'<div class="rd-empty">Sem consultas neste dia.</div>'}${web ? '<div class="rd-detail" data-rd-faturacao-host hidden></div>' : ''}</section>${web?'':painelFaturacao(ts)+documentoMensal}`;
+      body = `<div class="rd-metrics">${metric(web ? 'Honorários registados' : 'Honorários do dia',regs.reduce((sum,r)=>sum+honorario(r),0),`${regs.length} registo(s)`)}</div>
+        ${web ? `<section class="rd-panel"><div class="rd-panel-head"><h2>Faturação deste dia</h2></div>
+          <div class="rd-detail" data-rd-web-dia="${escape(dia)}">A carregar as consultas…</div></section>`
+        : `<section class="rd-panel"><div class="rd-panel-head"><h2>Doentes deste dia</h2></div>
+          ${regs.length?tabelaDoentes(regs):'<div class="rd-empty">Sem consultas neste dia.</div>'}</section>${painelFaturacao(ts)}${documentoMensal}`}`;
+
     } else if (anoAnalise && !pendencias) {
       body = renderAnoClinica({row:c,ano:anoAnalise,mesEscolhido:selecao.anoMes?.ano===anoAnalise ? selecao.anoMes?.mes : undefined,eur,escape,honorario,valorAtividade,contaParaTotal,classificarAto,
         recibosDoMes:chave=>web || c.atividade ? "" : painelFaturacao(tsDaLinha(c).filter(t=>t.data?.startsWith(chave)))});
