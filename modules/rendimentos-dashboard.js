@@ -97,7 +97,7 @@ function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtivid
   const html = meses.map((mes,i)=>{
     const nome = nomeMes.format(new Date(Date.UTC(ano,i,1)));
     const chave = `${ano}-${String(i+1).padStart(2,'0')}`;
-    const recibos = recibosDoMes(chave);
+    const recibos = recibosDoMes?.(chave);
     return `<section class="rd-year-month" data-rd-year-detail="${i}" ${i===ativo?'':'hidden'}>
       <section class="rd-year-types"><h3>Tipos de ato · ${escape(nome)}</h3>
         <div class="rd-year-type-grid">${TIPOS_ATO_ANUAL.map(([key,label])=>botaoTipo(i,key,label,mes.porTipo[key])).join('')}</div>
@@ -106,7 +106,7 @@ function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtivid
       <div class="rd-year-month-values"><span>Avença <strong>${eur(mes.avencas)}</strong></span>
         <span>Consultas e atos <strong>${eur(mes.consultas)}</strong></span>
         ${mes.registos.length?`<span>Outra atividade <strong>${eur(mes.atividade)}</strong></span>`:''}</div>
-        ${recibos ? '' : `<button type="button" class="rd-clinic-link" data-rd-open-month="${chave}">Faturas e recibos →</button>` }
+        ${!recibosDoMes || recibos ? '' : `<button type="button" class="rd-clinic-link" data-rd-open-month="${chave}">Faturas e recibos →</button>` }
       </header>
       ${mes.dias.size ? `<ul>${[...mes.dias].sort(([a],[b])=>a.localeCompare(b)).map(([dia,valor])=>`<li>
         <button type="button" class="rd-clinic-link" data-rd-entidade="${escape(row.entidade.id)}" data-rd-dia="${escape(dia)}">${dataFmt(dia)} →</button><span>${eur(valor)}</span></li>`).join('')}</ul>`:''}
@@ -308,7 +308,7 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
 
     } else if (anoAnalise && !pendencias) {
       body = renderAnoClinica({row:c,ano:anoAnalise,mesEscolhido:selecao.anoMes?.ano===anoAnalise ? selecao.anoMes?.mes : undefined,eur,escape,honorario,valorAtividade,contaParaTotal,classificarAto,
-        recibosDoMes:chave=>web || c.atividade ? "" : painelFaturacao(tsDaLinha(c).filter(t=>t.data?.startsWith(chave)))});
+        recibosDoMes:clinicaFaturacaoDia === "athletix" ? null : chave=>web || c.atividade ? "" : painelFaturacao(tsDaLinha(c).filter(t=>t.data?.startsWith(chave)))});
     } else if (pendencias) {
       const tasks = tarefasPendentes(c);
       body = ((tasks.length ? painelFaturacao(tasks,web ? c.entidade : null) : '') + atividadeHTML
