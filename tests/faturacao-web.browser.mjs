@@ -9,7 +9,7 @@ try {
   const page = await browser.newPage({viewport:{width:1120,height:900}});
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  await page.route('http://faturacao.test/**', async route => {
+  await page.route('https://faturacao.test/**', async route => {
     const {pathname} = new URL(route.request().url());
     if (pathname === '/') return route.fulfill({contentType:'text/html',
       body:'<!doctype html><html lang="pt"><meta name="viewport" content="width=device-width,initial-scale=1"><main class="gc-content"></main></html>'});
@@ -18,7 +18,7 @@ try {
     const body = await readFile(new URL('..'+pathname,import.meta.url),'utf8');
     return route.fulfill({contentType:'text/javascript',body});
   });
-  await page.goto('http://faturacao.test/');
+  await page.goto('https://faturacao.test/');
   await page.evaluate(async () => {
     const {parseWebPrice} = await import('/modules/faturacao-web.js');
     const {lisbonDay} = await import('/modules/agenda-fecho-model.js');
@@ -40,7 +40,7 @@ try {
     const recipient = 'faturacao@example.invalid,segundo@example.invalid';
     const tables = {
       clinics:[{id:'web',slug:'joao-morais-web',is_active:true,extra_fields:{faturacao_web_desde:day}},
-        {id:'novo',slug:'novo-cuidar',is_active:true,billing_email:null},{id:'ath',slug:'athletix',is_active:true}],
+        {id:'novo',slug:'novo-cuidar',is_active:true,billing_email:null,extra_fields:{faturacao_pdf_destinatarios:'beatriz@example.invalid, eduardo@example.invalid'}},{id:'ath',slug:'athletix',is_active:true}],
       entidades_financeiras:[{id:'e-web',clinic_id:'web',ativa:true,tipo:'acto',nome:'João Morais Web'},{id:'e-ath',clinic_id:'ath',ativa:true,tipo:'acto',nome:'Athletix'}],
       presencas:[],registos_financeiros:records,appointments,clinic_prices:[],controlo_faturacao:[]
     };
@@ -64,7 +64,16 @@ try {
     };
     window.configureTestEmail = () => { tables.clinics[1].billing_email = recipient; };
     window.calls = [];
+    const fetchDefault = window.fetch;
+    window.fetch = (url,options) => {
+      if (String(url).includes('gc-pdf-proxy')) {
+        window.pdfServiceInput = JSON.parse(options.body);
+        return Promise.resolve(new Response('%PDF-1.4 fixture',{headers:{'Content-Type':'application/pdf'}}));
+      }
+      return fetchDefault(url,options);
+    };
     window.sb = {
+      auth:{getSession:async()=>({data:{session:{access_token:"test-only"}}})},
       from(table) {
         const predicates = [];
         let first = 0;
@@ -166,7 +175,17 @@ try {
     });
   });
   await pdfReady.click();
+  await page.waitForFunction(()=>window.testPdfHtml?.includes('Descarregar PDF'));
   const pdf = await page.evaluate(()=>window.testPdfHtml);
+  assert.match(pdf,/Rascunho de email com PDF/);
+  assert.match(pdf,/beatriz@example.invalid, eduardo@example.invalid/);
+  assert.match(pdf,/Olá Beatriz e Eduardo/);
+  assert.doesNotMatch(pdf,/window.print|Olá Maria/);
+  const links = [...pdf.matchAll(/href="(blob:[^"]+)"/g)].map(match=>match[1]);
+  const [eml,pdfBytes] = await page.evaluate(async urls=>Promise.all(urls.map(url=>fetch(url).then(r=>r.text()))),links);
+  assert.match(eml,/To: beatriz@example.invalid, eduardo@example.invalid/);
+  assert.match(eml,/Content-Type: application\/pdf/);
+  assert.match(pdfBytes,/^%PDF-/);
   assert.match(pdf,/Pedido de faturação · João Morais Web/);
   assert.match(pdf,/Doente A/);
   assert.match(pdf,/Doente B/);
@@ -195,6 +214,7 @@ try {
   await dispensado.getByText('Dispensa de honorários').waitFor();
   await dispensado.getByText('Teleconsulta').waitFor();
   await page.getByRole('row').filter({hasText:'Exemplo de falta'}).getByText('Falta',{exact:true}).waitFor();
+  await page.waitForFunction(()=>window.testPdfHtml?.includes('Descarregar PDF'));
   const pdfComDispensa = await page.evaluate(()=>window.testPdfHtml);
   assert.match(pdfComDispensa,/Doente A/);
   assert.doesNotMatch(pdfComDispensa,/Exemplo dispensado|Exemplo de falta/);
@@ -207,13 +227,14 @@ try {
   const historical = page.getByRole('row').filter({hasText:'Doente B'});
   await historical.getByText(/Honorários registados · 50/).waitFor();
   await page.getByRole('button',{name:'PDF para a Novo Cuidar',exact:true}).click();
-  assert.match(await page.evaluate(()=>window.testPdfHtml),/Doente B[\s\S]*50,00/);
+  await page.waitForFunction(()=>/Doente B[\s\S]*50,00/.test(window.testPdfHtml));
   await historical.getByText('50,00 € · Alterar preço').click();
   await historical.getByLabel('Valor para este PDF').fill('55,50');
   await historical.getByRole('button',{name:'Aplicar alteração'}).click();
   assert.equal(await page.getByRole('button',{name:'PDF para a Novo Cuidar',exact:true}).count(),1);
   assert.equal(await page.getByText('Ver totais financeiros do período').count(),0);
   await page.getByRole('button',{name:'PDF para a Novo Cuidar',exact:true}).click();
+  await page.waitForFunction(()=>/Doente B[\s\S]*55,50/.test(window.testPdfHtml));
   const pdfHistorico = await page.evaluate(()=>window.testPdfHtml);
   assert.match(pdfHistorico,/Doente B[\s\S]*55,50/);
   assert.equal(await page.evaluate(()=>window.calls.at(-1).args.p_acao),'honorarios');

@@ -4,6 +4,11 @@ import { loadFinanceForAgenda } from './financas.js';
 import { appointmentsFor, historyFor } from './agenda-financeiro.js';
 import { buildRequest, euro, isSent, lisbonDay, monthBounds, sentForRecord } from './agenda-fecho-model.js';
 
+import {attachmentEmail} from './agenda-documentos-envio.js';
+import {fetchPrivatePdf} from './relatorios/_shared/doctor-signature.js';
+
+const PDF_PROXY_URL = 'https://gc-pdf-proxy.dr-joao-morais.workers.dev/pdf';
+
 // Cada destinatário é validado individualmente antes de construir o mailto.
 export function billingEmailURL(addresses, subject = '', body = '') {
   const recipients = String(addresses ?? '').split(',').map(address => address.trim());
@@ -52,15 +57,42 @@ function mostrarErroPdf(popup, mensagens) {
   popup.document.close();
 }
 
-function abrirPdfPedido(popup, {body,subject,recipient}) {
+async function abrirPdfPedido(popup, {body,subject,recipient,day}) {
   if (!popup || popup.closed) return;
-  popup.document.open();
-  popup.document.write(`<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>${e(subject)}</title>
-    <style>body{font:15px/1.5 system-ui,sans-serif;color:#142d4b;max-width:760px;margin:32px auto;padding:0 18px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}button{padding:9px 14px} @media print{button{display:none}body{margin:0;padding:0}} @page{size:A4;margin:16mm}</style></head>
-    <body><button type="button" onclick="window.print()">Imprimir / Guardar como PDF</button>
-    <h1>${e(subject)}</h1><p>Destinatário: Novo Cuidar${recipient ? ' · '+e(recipient) : ''}</p>
-    <pre>${e(body)}</pre></body></html>`);
-  popup.document.close();
+  const nome = `faturacao-joao-morais-web-${day || 'pedido'}`;
+  const estilo = 'body{font:15px/1.5 system-ui,sans-serif;color:#142d4b;max-width:760px;margin:32px auto;padding:0 18px}pre{white-space:pre-wrap;overflow-wrap:anywhere;font:inherit}a{display:inline-block;margin:0 12px 8px 0;color:#145ea8}@page{size:A4;margin:16mm}';
+  const documento = `<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>${e(subject)}</title><style>${estilo}</style></head>
+    <body><h1>${e(subject)}</h1><pre>${e(body)}</pre></body></html>`;
+  try {
+    const response = await fetchPrivatePdf(PDF_PROXY_URL,{
+      method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({html:documento,media:'print'}),
+    });
+    if (!response.ok) throw new Error('Falha ao gerar o PDF.');
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    if (new TextDecoder().decode(bytes.subarray(0,5)) !== '%PDF-') throw new Error('O documento recebido é inválido.');
+    if (popup.closed) return;
+    const ficheiro = {name:nome+'.pdf',bytes};
+    const pdf = URL.createObjectURL(new Blob([bytes],{type:'application/pdf'}));
+    const email = billingEmailURL(recipient,subject,body);
+    const eml = email ? URL.createObjectURL(attachmentEmail(recipient,body,[ficheiro],{subject})) : '';
+    popup.document.open();
+    popup.document.write(`<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>${e(subject)}</title><style>${estilo}</style></head>
+      <body><h1>${e(subject)}</h1><p>Destinatários: ${e(recipient || 'Por configurar')}</p>
+      ${eml ? `<a href="${eml}" download="${e(nome)}.eml">Rascunho de email com PDF</a>` : ''}
+      <a href="${pdf}" download="${e(ficheiro.name)}">Descarregar PDF</a>
+      ${email ? `<a href="${e(email)}">Abrir na aplicação de email</a>
+        <p>O rascunho descarregado inclui o PDF. Se usares «Abrir na aplicação de email», anexa o PDF descarregado.</p>` : ''}
+      <pre>${e(body)}</pre></body></html>`);
+    popup.document.close();
+    popup.addEventListener?.('pagehide',()=>{
+      URL.revokeObjectURL(pdf);
+      if (eml) URL.revokeObjectURL(eml);
+    },{once:true});
+  } catch (error) {
+    console.error(error);
+    mostrarErroPdf(popup,['Não foi possível gerar o PDF. Tenta novamente a partir da faturação do dia.']);
+  }
 }
 
 export function renderFaturacao(content, back, {day, onlyWeb = false, pdfWindow = null} = {}) {
@@ -112,7 +144,8 @@ export function renderFaturacao(content, back, {day, onlyWeb = false, pdfWindow 
       if (config.error) throw config.error;
       const web = config.data.find(clinic => clinic.slug === 'joao-morais-web');
       const destination = config.data.find(clinic => clinic.slug === 'novo-cuidar');
-      const email = String(destination?.extra_fields?.faturacao_destinatarios ?? destination?.billing_email ?? '').trim();
+      const email = String(onlyWeb ? destination?.extra_fields?.faturacao_pdf_destinatarios ?? ''
+        : destination?.extra_fields?.faturacao_destinatarios ?? destination?.billing_email ?? '').trim();
       if (!web) throw new Error('A clínica João Morais Web está indisponível para esta sessão.');
       const activation = web.extra_fields?.faturacao_web_desde;
       const athletix = config.data.find(clinic => clinic.slug === 'athletix');
@@ -198,7 +231,14 @@ export function renderFaturacao(content, back, {day, onlyWeb = false, pdfWindow 
         status.textContent = 'Permite a abertura da janela do PDF no navegador.';
         return;
       }
-      abrirPdfPedido(popup,{body:request.body,subject:`Pedido de faturação · João Morais Web · ${start.split('-').reverse().join('/')}`,recipient:email});
+      popup.document.open();
+      popup.document.write('<!doctype html><meta charset="utf-8"><title>Faturação deste dia</title><p>A gerar PDF…</p>');
+      popup.document.close();
+      abrirPdfPedido(popup,{
+        body:request.body.replace(/^Olá Maria,/, 'Olá Beatriz e Eduardo,'),
+        subject:`Pedido de faturação · João Morais Web · ${start.split('-').reverse().join('/')}`,
+        recipient:email,day:start,
+      });
     };
     result.innerHTML = `
       ${onlyWeb && start===end ? '<div class="gc-fat-footer"><button type="button" class="gc-btn-primary" data-pdf-day>PDF para a Novo Cuidar</button></div>' : ''}
