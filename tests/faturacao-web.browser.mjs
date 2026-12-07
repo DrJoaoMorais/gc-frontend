@@ -47,6 +47,10 @@ try {
     window.testPrices = ['65','53,25','0','65.555',''].map(parseWebPrice);
     window.addExcludedAppointments = () => {
       records[1].valor_faturado = 53.25;
+      appointments.push({...appointment('dispensa-agenda','dispensa-agenda'),
+        financial_status:'honorarios_dispensados',procedure_type:'Teleconsulta',
+        patients:{full_name:'Exemplo apenas na Agenda'}});
+
       for (const [id,label,fields] of [
         ['dispensa','Exemplo dispensado',{financial_status:'honorarios_dispensados',procedure_type:'Teleconsulta'}],
         ['falta','Exemplo de falta',{status:'no_show',procedure_type:'Teleconsulta'}],
@@ -207,10 +211,11 @@ try {
   const dispensado = page.getByRole('row').filter({hasText:'Exemplo dispensado'});
   await dispensado.getByText('Dispensa de honorários').waitFor();
   await dispensado.getByText('Teleconsulta').waitFor();
+  await page.getByRole('row').filter({hasText:'Exemplo apenas na Agenda'}).getByText('Dispensa de honorários').waitFor();
   await page.getByRole('row').filter({hasText:'Exemplo de falta'}).getByText('Falta',{exact:true}).waitFor();
   const pdfComDispensa = await descarregarPdf();
   assert.match(pdfComDispensa,/Doente A/);
-  assert.doesNotMatch(pdfComDispensa,/Exemplo dispensado|Exemplo de falta/);
+  assert.doesNotMatch(pdfComDispensa,/Exemplo dispensado|Exemplo de falta|Exemplo apenas na Agenda/);
   await page.evaluate(async () => {
     window.makeTestDayHistorical();
     const {renderFaturacao} = await import('/modules/faturacao-web.js');

@@ -15,11 +15,12 @@ async function allRows(query) {
     if ((data||[]).length < 500) return rows;
   }
 }
-export async function appointmentsFor(start,end,clinicIds) {
+export async function appointmentsFor(start,end,clinicIds,{includePatientName = false} = {}) {
   if (!clinicIds.length) return [];
   const lower = new Date(start+'T00:00:00Z'); lower.setUTCDate(lower.getUTCDate()-1);
   const upper = new Date(end+'T00:00:00Z'); upper.setUTCDate(upper.getUTCDate()+1);
-  const rows = await allRows(()=>window.sb.from('appointments').select('id,clinic_id,patient_id,start_at,status,mode,procedure_type,financial_status').in('clinic_id',clinicIds).gte('start_at',lower.toISOString()).lt('start_at',upper.toISOString()).order('start_at').order('id'));
+  const fields = 'id,clinic_id,patient_id,start_at,status,mode,procedure_type,financial_status';
+  const rows = await allRows(()=>window.sb.from('appointments').select(includePatientName ? fields+',patients(full_name)' : fields).in('clinic_id',clinicIds).gte('start_at',lower.toISOString()).lt('start_at',upper.toISOString()).order('start_at').order('id'));
   return rows.filter(a=>a.mode!=='bloqueio' && lisbonDay(a.start_at)>=start && lisbonDay(a.start_at)<=end);
 }
 export async function historyFor(entities) {
