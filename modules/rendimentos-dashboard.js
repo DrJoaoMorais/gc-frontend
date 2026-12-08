@@ -264,7 +264,7 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
     body = (podeConfirmar ? '' : '<p class="rd-note">Podes confirmar os recebimentos a partir do dia 1 do mês seguinte.</p>')
       + (groupHTML || '<p class="rd-note">Sem entidades disponíveis neste mês.</p>');
   } else if (!c) {
-    const total=rows.reduce((s,c)=>s+c.hon,0),pago=rows.reduce((s,c)=>s+recebido(c),0);
+    const total=rows.reduce((s,c)=>s+c.hon,0);
     const fixas=rows.reduce((s,c)=>s+c.regs.filter(r=>r.tipo_acto==='Avença mensal').reduce((n,r)=>n+honorario(r),0),0);
     const presencasTotal = presencas
       .filter(presenca => presenca.financial_status !== 'honorarios_dispensados')
@@ -276,7 +276,7 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
         <div><dt>Avenças</dt><dd>${eur(fixas)}</dd></div>
         <div><dt>Estágios, diárias e módulos</dt><dd>${eur(presencasTotal)}</dd><small>Registados à parte</small></div>
       </dl>
-    </section><div class="rd-metrics rd-payment-metrics">${metric('Recebido confirmado',pago,'Controlo de faturação')}${metric('Sem confirmação de recebimento',total-pago,'Atos e avenças')}</div><section class="rd-panel"><div class="rd-panel-head"><h2>Clínicas e entidades</h2></div><div class="rd-table-wrap"><table><thead><tr><th>Clínica / entidade</th><th>Modelo</th><th class="rd-num">Honorários</th><th>Recebimento</th></tr></thead><tbody>${rows.length?rows.map(row=>{const estado=estadoRecebimento(row);return `<tr><td><button class="rd-clinic-link" data-rd-entidade="${escape(row.entidade.id)}">${escape(row.entidade.nome)} →</button></td><td>${modelo(row)}</td><td class="rd-num">${eur(row.hon+(row.honAtividade||0))}</td><td>${estado.pendencias?`<button type="button" class="rd-badge rd-pending-link" data-rd-entidade="${escape(row.entidade.id)}" data-rd-pendencias aria-label="${estado.text} · ${escape(row.entidade.nome)}">${estado.text} →</button>`:`<span class="rd-badge ${estado.pago?'pago':''}">${estado.text}</span>`}</td></tr>`;}).join(''):'<tr><td colspan="4">Sem entidades neste período.</td></tr>'}</tbody></table></div></section>`;
+    </section><section class="rd-panel"><div class="rd-panel-head"><h2>Clínicas e entidades</h2></div><div class="rd-table-wrap"><table><thead><tr><th>Clínica / entidade</th><th>Modelo</th><th class="rd-num">Honorários</th><th>Recebimento</th></tr></thead><tbody>${rows.length?rows.map(row=>{const estado=estadoRecebimento(row);return `<tr><td><button class="rd-clinic-link" data-rd-entidade="${escape(row.entidade.id)}">${escape(row.entidade.nome)} →</button></td><td>${modelo(row)}</td><td class="rd-num">${eur(row.hon+(row.honAtividade||0))}</td><td>${estado.pendencias?`<button type="button" class="rd-badge rd-pending-link" data-rd-entidade="${escape(row.entidade.id)}" data-rd-pendencias aria-label="${estado.text} · ${escape(row.entidade.nome)}">${estado.text} →</button>`:`<span class="rd-badge ${estado.pago?'pago':''}">${estado.text}</span>`}</td></tr>`;}).join(''):'<tr><td colspan="4">Sem entidades neste período.</td></tr>'}</tbody></table></div></section>`;
   } else {
     title=c.entidade.nome;
     const dia=selecao.dia;
