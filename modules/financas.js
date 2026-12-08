@@ -2796,18 +2796,44 @@ ${pendVencidos.length > 0 ? `
       font.href = "https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600;700&display=swap";
       document.head.append(font);
     }
+    const typePanel = yearChart?.querySelector("#rd-year-ato");
+    const inlinePanel = yearChart?.querySelector("#rd-year-inline");
+    const closeInline = () => {
+      if (!inlinePanel || inlinePanel.hidden) return;
+      inlinePanel.hidden = true;
+      inlinePanel.querySelector("[data-rd-close-host]").replaceChildren();
+      const trigger = yearChart.querySelector('[data-rd-unified][aria-expanded="true"]');
+      trigger?.setAttribute("aria-expanded","false");
+      return trigger;
+    };
+    const closeType = () => {
+      if (!typePanel || typePanel.hidden) return;
+      typePanel.hidden = true;
+      const trigger = yearChart.querySelector('[data-rd-ato][aria-expanded="true"]');
+      trigger?.setAttribute("aria-expanded","false");
+      return trigger;
+    };
+    inlinePanel?.querySelector("[data-rd-inline-close]").addEventListener("click",()=>closeInline()?.focus());
+    typePanel?.querySelector("[data-rd-close-ato]").addEventListener("click",()=>closeType()?.focus());
     yearChart?.addEventListener("click",event=>{
       const ato = event.target.closest("[data-rd-ato]");
       if (ato) {
-        const dialog = yearChart.querySelector(".rd-year-ato-dialog");
+        const previous = closeType();
+        if (previous === ato) return;
         const template = yearChart.querySelector(`[data-rd-ato-lista="${CSS.escape(ato.dataset.rdAto)}"]`);
-        if (!dialog || !template) return;
-        dialog.querySelector("[data-rd-ato-conteudo]").replaceChildren(template.content.cloneNode(true));
-        dialog.showModal();
+        const month = yearChart.querySelector(".rd-year-month:not([hidden])");
+        if (!typePanel || !template || !month) return;
+        month.querySelector("[data-rd-inline-type]").append(typePanel);
+        typePanel.querySelector("[data-rd-ato-conteudo]").replaceChildren(template.content.cloneNode(true));
+        typePanel.hidden = false;
+        ato.setAttribute("aria-expanded","true");
+        typePanel.scrollIntoView({block:"nearest"});
         return;
       }
       const button = event.target.closest("[data-rd-year-month]");
       if (!button) return;
+      closeInline();
+      closeType();
       const month = button.dataset.rdYearMonth;
       selecaoDashboard.anoMes = {ano:Number(periodoIni.slice(0,4)),mes:Number(month)};
       yearChart.querySelectorAll("[data-rd-year-month]").forEach(item=>item.setAttribute("aria-pressed",String(item===button)));
@@ -2886,11 +2912,10 @@ ${pendVencidos.length > 0 ? `
       });
     });
     const closeoutDialog=content.querySelector(".rd-close-dialog");
-    if (closeoutDialog) {
+    if (closeoutDialog || inlinePanel) {
       let unifiedGeneration=0;
-      const host=closeoutDialog.querySelector("[data-rd-close-host]");
-      closeoutDialog.addEventListener("close",()=>{unifiedGeneration++;if(closeoutDialog.isConnected) render();});
-      const valid=f=>f&&!f.erro&&canViewAgendaFinance(G.role)&&closeoutDialog.isConnected;
+      closeoutDialog?.addEventListener("close",()=>{unifiedGeneration++;if(closeoutDialog.isConnected) render();});
+      const valid=f=>f&&!f.erro&&canViewAgendaFinance(G.role)&&(f.clinica ? inlinePanel?.isConnected : closeoutDialog?.isConnected);
       function sourceFor(ent,f){
         if (f.clinica) return {
           registos:computeClinicMetrics(ent.id,entidades,registos).regs.filter(r=>r.data?.startsWith(f.key+"-")),
@@ -2906,11 +2931,13 @@ ${pendVencidos.length > 0 ? `
         const version=++unifiedGeneration;
         const e=escapeHtml, source=sourceFor(ent,f);
         const special=["João Morais Web","Athletix"].includes(ent.nome);
-        if(!closeoutDialog.open)closeoutDialog.showModal();
-        host.innerHTML=`<div class="rd-unified-header"><div><h2>${e(ent.nome)}</h2><small>${e(f.label)}</small></div></div><div class="rd-unified-tabs"><button type="button" data-unified-tab="billing" aria-pressed="${mode==="billing"}">Faturação</button><button type="button" data-unified-tab="activity" aria-pressed="${mode==="activity"}">Ver atividade</button></div><div data-unified-body></div>`;
+        const container = f.clinica ? inlinePanel : closeoutDialog;
+        if(!f.clinica&&!closeoutDialog.open)closeoutDialog.showModal();
+        const host = container.querySelector("[data-rd-close-host]");
+        host.innerHTML=f.clinica ? '<div data-unified-body></div>' : `<div class="rd-unified-header"><div><h2>${e(ent.nome)}</h2><small>${e(f.label)}</small></div></div><div class="rd-unified-tabs"><button type="button" data-unified-tab="billing" aria-pressed="${mode==="billing"}">Faturação</button><button type="button" data-unified-tab="activity" aria-pressed="${mode==="activity"}">Ver atividade</button></div><div data-unified-body></div>`;
         host.querySelectorAll("[data-unified-tab]").forEach(b=>b.onclick=()=>openUnified(ent,b.dataset.unifiedTab,f));
         const body=host.querySelector("[data-unified-body]");
-        const alive=()=>version===unifiedGeneration&&valid(f)&&closeoutDialog.open&&body.isConnected;
+        const alive=()=>version===unifiedGeneration&&valid(f)&&(f.clinica ? !container.hidden : container.open)&&body.isConnected;
         try{
           if(mode==="activity"){
             const model=day ? null : buildMonthlyInvoice({entidade:ent,...source,entidades,mes:f.key,contaParaTotal,classificarAto});
@@ -2963,7 +2990,7 @@ ${pendVencidos.length > 0 ? `
             ||source.presencas.some(p=>["recibo_enviado","pago"].includes(p.financial_status));
           const request=monthlyInvoiceText(model,f.label,pgEur),subject="Pedido de faturação · "+ent.nome+" · "+f.label;
           const link=emailURL(ACCOUNTANT,subject,request);
-          body.innerHTML=monthlyInvoiceBody(model,f.label,pgEur,e)+`<div class="rd-unified-actions"><button type="button" class="rd-primary" data-unified-pdf ${model.total<=0?"disabled":""}>Descarregar PDF</button>${!hasHistory&&link&&model.total>0?`<a class="rd-unified-mail" href="${e(link)}">Abrir na aplicação de email</a><button type="button" data-unified-eml>Preparar email com PDF (.eml)</button>`:""}</div><p role="status" data-unified-message></p><div class="rd-unified-status"><h3>Controlo administrativo</h3><p>${hasHistory?"Existem movimentos históricos. O PDF está disponível para conferência; não é preparado um novo pedido até rever o histórico.":"O pedido mensal não altera os movimentos de faturação existentes."}</p><p>${f.clinica?"A confirmação mensal conjunta está indisponível. Usa os movimentos na página da clínica.":"As confirmações de envio, emissão e recebimento permanecem nos estados do Dashboard. O controlo mensal conjunto ainda requer validação."}</p></div>`;
+          body.innerHTML=(f.clinica ? "" : monthlyInvoiceBody(model,f.label,pgEur,e))+`<div class="rd-unified-actions"><button type="button" class="rd-primary" data-unified-pdf ${model.total<=0?"disabled":""}>Descarregar PDF</button>${!hasHistory&&link&&model.total>0?`${f.clinica?"":`<a class="rd-unified-mail" href="${e(link)}">Abrir na aplicação de email</a>`}<button type="button" data-unified-eml>${f.clinica?"Preparar email para a contabilista com PDF":"Preparar email com PDF (.eml)"}</button>`:""}</div><p role="status" data-unified-message></p><div class="rd-unified-status"><h3>Controlo administrativo</h3><p>${hasHistory?"Existem movimentos históricos. O PDF está disponível para conferência; não é preparado um novo pedido até rever o histórico.":"O pedido mensal não altera os movimentos de faturação existentes."}</p><p>${f.clinica?"A confirmação mensal conjunta está indisponível. Usa os movimentos na página da clínica.":"As confirmações de envio, emissão e recebimento permanecem nos estados do Dashboard. O controlo mensal conjunto ainda requer validação."}</p></div>`;
           const message=body.querySelector("[data-unified-message]");
           const prepare=async(kind,button)=>{
             if(!alive()||button.disabled||model.total<=0||(kind==="eml"&&hasHistory))return;
@@ -2988,7 +3015,7 @@ ${pendVencidos.length > 0 ? `
           const pdf=body.querySelector("[data-unified-pdf]"),eml=body.querySelector("[data-unified-eml]");
           pdf.onclick=()=>prepare("pdf",pdf);
           if(eml)eml.onclick=()=>prepare("eml",eml);
-        }catch(error){console.error(error);if(alive())body.textContent="Não foi possível carregar a janela. Confere os registos do mês.";}
+        }catch(error){console.error(error);if(alive())body.textContent="Não foi possível carregar os dados. Confere os registos do mês.";}
       }
       content.querySelectorAll("[data-rd-unified]").forEach(btn=>{
         btn.addEventListener("click",()=>{
@@ -3005,6 +3032,18 @@ ${pendVencidos.length > 0 ? `
             f = {clinica:true,key,label:mesLabel(year,month),historico:controloFaturacao};
           }
           if(!valid(f))return;
+          if (f.clinica) {
+            if (closeInline() === btn) return;
+            const month = btn.closest(".rd-year-month");
+            const slot = month?.querySelector(mode==="billing" ? "[data-rd-inline-billing]" : "[data-rd-inline-activity]");
+            if (!slot) return;
+            slot.append(inlinePanel);
+            inlinePanel.hidden = false;
+            btn.setAttribute("aria-expanded","true");
+            openUnified(ent,mode,f,day);
+            inlinePanel.scrollIntoView({block:"nearest"});
+            return;
+          }
           btn.closest("[popover]")?.hidePopover?.();
           openUnified(ent,mode,f,day);
         });
