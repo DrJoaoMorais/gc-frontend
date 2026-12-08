@@ -1,0 +1,38 @@
+import {readFile} from 'node:fs/promises';
+import assert from 'node:assert/strict';
+const {PGlite}=await import(process.env.PGLITE_PATH || "@electric-sql/pglite");
+const db=new PGlite();
+const e='00000000-0000-0000-0000-000000000001', a='00000000-0000-0000-0000-000000000002', clinic='00000000-0000-0000-0000-000000000003';
+const r1='00000000-0000-0000-0000-000000000004', r2='00000000-0000-0000-0000-000000000005';
+await db.exec(`
+create role anon; create role authenticated; create schema auth;
+create function auth.uid() returns uuid language sql as $$ select nullif(current_setting('test.uid',true),'')::uuid $$;
+create table clinic_members(user_id uuid,is_active boolean, role text);
+create table entidades_financeiras(id uuid,clinic_id uuid,ativa boolean,tipo text,nome text,faturacao_granularidade text);
+create table registos_financeiros(id uuid,entidade_id uuid,data date,valor numeric,tipo_acto text,appt_status text,financial_status text,web_preco_pendente boolean,web_preco_confirmado_at timestamptz);
+create table controlo_faturacao(entidade_id uuid,granularidade text,chave text,data_referencia date,registo_financeiro_id uuid,
+  estado text,enviado_contabilista_at timestamptz,recibo_emitido_at timestamptz,pago_at timestamptz,envio_id uuid,unique(entidade_id,granularidade,chave));
+insert into clinic_members values ('${clinic}',true,'super_admin');
+select set_config('test.uid','${clinic}',false);
+insert into entidades_financeiras values ('${e}','${clinic}',true,'acto','AlfraClinic','dia'),('${a}','${clinic}',true,'avenca','AlfraClinic — Direção Clínica','mensal');
+insert into registos_financeiros values ('${r1}','${e}','2026-11-03',246,'Consulta','done','normal',false,null),('${r2}','${a}','2026-11-01',500,'Avença mensal','done','normal',false,null);
+grant usage on schema auth to authenticated;
+grant select on all tables in schema public to authenticated;
+grant insert,update on controlo_faturacao to authenticated;
+`);
+await db.exec(await readFile(new URL("../supabase/migrations/20261208223149_confirmar_mes_alfraclinic.sql",import.meta.url),'utf8'));
+await db.exec('set role authenticated');
+const rpc=(stage,snapshot={[r1]:24600,[r2]:50000})=>db.query('select public.confirmar_mes_alfraclinic($1, $2, $3, $4)',[e,'2026-11-01',stage,snapshot]);
+await assert.rejects(rpc('sent',{[r1]:1,[r2]:50000}),/valores do mês mudaram/);
+assert.equal((await db.query('select count(*)::int as n from controlo_faturacao')).rows[0].n,0);
+for(const stage of ['sent','issued','paid','sent']) await rpc(stage);
+const result=(await db.query('select * from controlo_faturacao order by granularidade')).rows;
+assert.deepEqual(result.map(r=>[r.granularidade,r.estado]),[['dia','pago'],['mensal','pago']]);
+assert.ok(result.every(r=>r.enviado_contabilista_at&&r.recibo_emitido_at&&r.pago_at));
+await db.exec("update controlo_faturacao set data_referencia='2026-11-04', recibo_emitido_at=null where granularidade='dia'; update controlo_faturacao set recibo_emitido_at=null where granularidade='mensal'");
+await assert.rejects(rpc('issued'),/histórico do mês mudou/);
+assert.equal((await db.query('select count(recibo_emitido_at)::int as n from controlo_faturacao')).rows[0].n,0);
+await db.exec("select set_config('test.uid','',false)");
+await assert.rejects(rpc('paid'),/superadministradores/);
+await db.close();
+console.log('Confirmação conjunta, repetição, histórico, autorização e reversão integral verificados.');

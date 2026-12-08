@@ -3001,6 +3001,47 @@ ${pendVencidos.length > 0 ? `
           </div><p role="status" data-unified-message></p>
           ${!special&&hasHistory?'<p class="rd-year-notice">Há registos de envio, emissão ou pagamento. O PDF está disponível para conferência.</p>':""}`;
           const message=body.querySelector("[data-unified-message]");
+          const admin = body.closest(".rd-year-admin");
+          admin?.querySelector("[data-rd-monthly-feedback]").replaceChildren(...body.querySelectorAll("p"));
+          const confirmations = admin?.querySelector("[data-rd-monthly-confirmations]");
+          if (confirmations) {
+            const movimentos = buildTarefasFaturacao({
+              entidades,registosFiltrados:source.registos,controloFaturacao:f.historico,clinicPricesByClinicId,
+            }).filter(t=>t.valor>0);
+            const etapas = [
+              ["sent","Marcar pedido enviado","Pedido enviado",t=>t.enviadoEm || t.estado==="enviado_contabilista"],
+              ["issued","Confirmar emissão","Emissão confirmada",t=>t.reciboEmitido],
+              ["paid","Marcar como recebido","Recebido",t=>t.estado==="pago"],
+            ];
+            const registos = Object.fromEntries(source.registos
+              .filter(r=>contaParaTotal(r.appt_status,r.financial_status)&&Number(r.valor)!==0)
+              .map(r=>[r.id,Math.round(Number(r.valor)*100)]));
+            const totalRegistos = Object.values(registos).reduce((sum,value)=>sum+value,0);
+            const disponivel = movimentos.length>0 && model.total===totalRegistos
+              && f.key<=lisbonDay(new Date()).slice(0,7);
+            confirmations.innerHTML = `<p class="rd-year-notice">Confirmações do mês</p><div class="rd-actions" role="group" aria-label="Confirmações do mês">
+              ${etapas.map(([etapa,label,feito,confirmado])=>{
+                const concluido = movimentos.length>0 && movimentos.every(confirmado);
+                return `<button type="button" data-rd-confirm-month="${etapa}" ${concluido || !disponivel ? "disabled" : ""}>${concluido ? feito : label}</button>`;
+              }).join("")}</div>`;
+            confirmations.querySelectorAll("[data-rd-confirm-month]").forEach(button=>{
+              button.onclick = async () => {
+                if (!alive() || button.disabled || !window.confirm(`${button.textContent} · ${ent.nome} · ${f.label} · ${pgEur(model.total/100)} (consultas, atos e direção clínica)?`)) return;
+                const ativos = [...confirmations.querySelectorAll("button:not(:disabled)")];
+                ativos.forEach(action=>action.disabled=true);
+                try {
+                  const {error} = await window.sb.rpc("confirmar_mes_alfraclinic",{
+                    p_entidade:ent.id,p_mes:f.key+"-01",p_etapa:button.dataset.rdConfirmMonth,p_registos:registos,
+                  });
+                  if (error) throw error;
+                  if (body.isConnected) await render();
+                } catch (error) {
+                  if (alive()) message.textContent = error.message || "Não foi possível confirmar o mês.";
+                  ativos.forEach(action=>action.disabled=false);
+                }
+              };
+            });
+          }
           const prepare=async(kind,button)=>{
             if(!alive()||button.disabled||model.total<=0||(kind==="eml"&&(special||hasHistory)))return;
             const buttons=[...body.querySelectorAll("[data-unified-pdf],[data-unified-eml]")];
@@ -3032,8 +3073,12 @@ ${pendVencidos.length > 0 ? `
       };
       mostrarAcoesMensais = () => {
         yearChart.querySelectorAll("[data-rd-monthly-actions]").forEach(slot => {
-          if (slot.closest("[hidden]")) slot.replaceChildren();
-          else if (!slot.firstChild) openUnified(entidadeDia,"monthly",mesDaClinica(slot.dataset.rdMonthlyActions),"",slot);
+          if (slot.closest("[hidden]")) {
+            slot.replaceChildren();
+            const admin = slot.closest(".rd-year-admin");
+            admin.querySelector("[data-rd-monthly-feedback]")?.replaceChildren();
+            admin.querySelector("[data-rd-monthly-confirmations]")?.replaceChildren();
+          } else if (!slot.firstChild) openUnified(entidadeDia,"monthly",mesDaClinica(slot.dataset.rdMonthlyActions),"",slot);
         });
         yearChart.querySelectorAll("[data-rd-daily-actions]").forEach(slot => {
           if (slot.closest("[hidden]")) slot.replaceChildren();

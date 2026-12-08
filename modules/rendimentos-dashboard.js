@@ -121,7 +121,7 @@ function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtivid
       : '<p>Sem registos realizados deste tipo no mês selecionado.</p>'}
     </template>`).join('');
   }).join('');
-  const acao = (chave,mode,label,dia = '') => `<button type="button" class="${mode==='billing'?'rd-primary':'rd-clinic-link'}" data-rd-unified="${mode}" data-rd-unified-entity="${escape(row.entidade.id)}" data-rd-unified-month="${chave}"
+  const acao = (chave,mode,label,dia = '') => `<button type="button" class="${mode==='billing'?'rd-primary':dia?'rd-clinic-link':''}" data-rd-unified="${mode}" data-rd-unified-entity="${escape(row.entidade.id)}" data-rd-unified-month="${chave}"
     ${mode==='billing' ? `aria-controls="rd-daily-${chave}" aria-pressed="false"` : 'aria-controls="rd-year-inline" aria-expanded="false"'}
     ${dia?`data-rd-unified-day="${escape(dia)}" aria-label="${label} de ${dataFmt(dia)}"`:''}>${label}</button>`;
   const excecoes = contarExcecoesPorMes(row.regs,consultasAgenda);
@@ -146,15 +146,19 @@ function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtivid
     return `<section class="rd-year-month" data-rd-year-detail="${i}" ${i===ativo?'':'hidden'}>
       <section class="rd-year-admin">
         <header><h3>Faturação · ${escape(nome)} ${ano}</h3>
-          ${acessoAdministrativo ? acao(chave,'activity','Conferir mês') : `<button type="button" class="rd-recibo-mensal rd-primary" data-entidade="${escape(row.entidade.id)}" data-mes="${chave}">PDF mensal</button>`}
+          <div class="rd-year-documents">
+          ${acessoAdministrativo ? `<div data-rd-monthly-actions="${chave}"></div>${acao(chave,'activity','Conferir mês')}` : `<button type="button" class="rd-recibo-mensal rd-primary" data-entidade="${escape(row.entidade.id)}" data-mes="${chave}">PDF mensal</button>`}
+          </div>
         </header>
-        <div class="rd-year-month-values">
+        <div class="rd-year-month-bar"><div class="rd-year-month-values">
           <span>Consultas e atos <strong>${eur(mes.consultas)}</strong></span>
           ${mes.avencas || row.entidade.tipo==='avenca' ? `<span>Avença <strong>${eur(mes.avencas)}</strong></span>` : ''}
           ${mes.registos.length ? `<span>Outra atividade <strong>${eur(mes.atividade)}</strong></span>` : ''}
           <span>Total <strong>${eur(totais[i])}</strong></span>
         </div>
-        ${acessoAdministrativo ? `<div data-rd-monthly-actions="${chave}"></div>` : ''}
+        ${acessoAdministrativo && /^alfraclinic$/i.test(row.entidade.nome.trim()) ? '<div data-rd-monthly-confirmations></div>' : ''}
+        </div>
+        <div data-rd-monthly-feedback></div>
         ${fixos}
         <div class="rd-year-daily-layout${faturacaoDiaria ? ' rd-year-has-daily' : ''}"><div class="rd-year-daily-list">
         ${mes.dias.size ? `<section class="rd-year-days"><h3>Dias e honorários · ${escape(nome)}</h3>
@@ -586,7 +590,20 @@ function dashboardStyles(){ return `<style>
 .rd-year-admin .rd-year-month-values{justify-content:flex-start;gap:6px 24px}
 .rd-year-notice{margin:6px 0 0;color:#526780;font-size:12px}
 .rd-year-summary>.rd-year-notice{margin-inline:18px}
-.rd-year-admin [data-rd-monthly-actions] .rd-unified-actions{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0 0}
+.rd-year-documents,.rd-year-month-bar{display:flex;align-items:center;gap:8px 14px;flex-wrap:wrap}
+.rd-year-month-bar{justify-content:space-between;margin-bottom:8px}
+.rd-year-documents .rd-unified-actions{display:flex;flex-wrap:wrap;gap:8px}
+.rd-year-documents{gap:8px}
+.rd-year-admin>header{justify-content:flex-start}
+@container (min-width: 62rem){
+  .rd-year-admin>header{display:grid;grid-template-columns:minmax(16rem,2fr) minmax(0,3fr)}
+}
+.rd-year-month-bar:has([data-rd-monthly-confirmations]){padding-bottom:10px;border-bottom:1px solid #dcded6}
+[data-rd-monthly-confirmations] .rd-year-notice{margin:0 0 4px}
+[data-rd-monthly-feedback]:empty{display:none}
+[data-rd-monthly-feedback] p{margin:4px 0}
+[data-rd-monthly-confirmations] button:disabled{cursor:default}
+.rd-year-documents>button[aria-expanded=true]{background:#eaf1f8;border-color:#7893ad}
 .rd-year-admin [data-unified-eml]{order:-1}
 .rd-year-admin [data-unified-message]:empty{display:none}
 .rd-year-days,.rd-year-daily{margin-top:12px}
@@ -594,7 +611,7 @@ function dashboardStyles(){ return `<style>
 .rd-year-movement .rd-actions{margin-inline-start:auto}
 .rd-year-month .rd-year-days li{display:flex;justify-content:space-between;gap:4px 12px;padding-block:6px}
 .rd-year-day-movements{min-width:0}
-.rd-year-admin>[data-rd-monthly-actions]+.rd-year-movement{margin-top:8px}
+.rd-year-admin>[data-rd-monthly-feedback]+.rd-year-movement{margin-top:8px}
 
 .rd-year-admin:has(.rd-year-daily-layout){container-type:inline-size}
 .rd-year-daily-layout{display:grid;gap:14px;align-items:start}
