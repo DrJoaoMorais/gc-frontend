@@ -617,6 +617,29 @@ function dashboardStyles(){ return `<style>
 }
 @media(max-width:1100px){.rd-dashboard-close .rd-overview-split{grid-template-columns:1fr}}
 @media(max-width:650px){.rd-dashboard-close .rd-overview-split .rd-income-summary{grid-template-columns:1fr}.rd-dashboard-close .rd-income-summary dl{grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* Compactar em portáteis: não reduzir os estados a ícones sem texto. */
+@media(min-width:1101px) and (max-height:850px) and (pointer:fine){
+ .rd-dashboard-close .rd-header{margin:4px 0 8px;line-height:1.2}
+ .rd-dashboard-close .rd-header>div:first-child>.rd-muted{display:none}
+ .rd-dashboard-close .rd-overview-split{margin-bottom:8px;gap:10px}
+ .rd-dashboard-close .rd-overview-split .rd-income-summary{padding:9px 13px;gap:6px 10px}
+ .rd-dashboard-close .rd-close-income-title{padding-bottom:4px}
+ .rd-dashboard-close .rd-income-summary dl{grid-template-columns:.85fr .85fr 1.3fr}
+ .rd-dashboard-close .rd-income-summary dd{margin-top:3px}
+ .rd-dashboard-close .rd-close-summary{padding:9px 12px}
+ .rd-dashboard-close .rd-close-summary h2{margin-bottom:5px}
+ .rd-dashboard-close .rd-close-counts div{padding:4px 8px}
+ .rd-dashboard-close .rd-close-summary>small{display:block;line-height:1.2}
+ .rd-dashboard-close .rd-close-panel .rd-panel-head{padding:5px 12px;line-height:1.3}
+ .rd-dashboard-close .rd-close-table th{padding:3px 9px}
+ .rd-dashboard-close .rd-close-table td{padding:2px 9px}
+ .rd-dashboard-close .rd-close-table .rd-close-docs>button,.rd-dashboard-close .rd-close-trigger{min-height:23px;padding:2px 6px}
+ .rd-dashboard-close .rd-close-legend{padding:5px 10px}
+ .rd-dashboard-close .rd-footer{margin:3px 0}
+}
+@supports(position-area:bottom span-right){
+ .rd-dashboard-close .rd-close-options[popover]{max-height:min(350px,calc(50dvh - 24px))}
+}
 @media(pointer:coarse){.rd-dashboard-close .rd-close-table .rd-close-docs>button,.rd-dashboard-close .rd-close-trigger{min-height:40px}}
 
 </style>`; }
