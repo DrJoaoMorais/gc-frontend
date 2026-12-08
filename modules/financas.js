@@ -33,7 +33,9 @@
 
 import { G } from "./state.js";
 import { bindExternalClinic, openExternalAgendaImages } from "./rendimentos-externas.js";
-import { lisbonDay, monthBounds } from "./agenda-fecho-model.js";
+import { lisbonDay, monthBounds, ACCOUNTANT } from "./agenda-fecho-model.js";
+import { emailURL } from "./agenda-contactos.js";
+import { buildMonthlyInvoice, monthlyInvoiceText, monthlyInvoiceBody, monthlyInvoiceHTML, internalActivityBody } from "./faturacao-mensal.js";
 import { renderRendimentosDashboard, buildReciboMensalHTML } from "./rendimentos-dashboard.js";
 import { escapeHtml } from "./helpers.js";
 import { canViewAgendaFinance } from "./agenda-permissoes.js";
@@ -2884,7 +2886,109 @@ ${pendVencidos.length > 0 ? `
     });
     const closeoutDialog=content.querySelector(".rd-close-dialog");
     if (closeoutDialog) {
-      closeoutDialog.addEventListener("close",()=>{if(closeoutDialog.isConnected) render();});
+      let unifiedGeneration=0;
+      const host=closeoutDialog.querySelector("[data-rd-close-host]");
+      closeoutDialog.addEventListener("close",()=>{unifiedGeneration++;if(closeoutDialog.isConnected) render();});
+      const valid=()=>fechoAnterior&&!fechoAnterior.erro&&canViewAgendaFinance(G.role)&&closeoutDialog.isConnected;
+      function sourceFor(ent){
+        return {
+          registos:fechoAnterior.clinicas.find(c=>c.id===ent.id)?.regs||fechoAnterior.registos.filter(r=>r.entidade_id===ent.id),
+          presencas:fechoAnterior.presencas.filter(p=>p.entidade_id===ent.id)
+        };
+      }
+      async function openUnified(ent,mode) {
+        if(!valid())return;
+        const version=++unifiedGeneration;
+        const f=fechoAnterior, e=escapeHtml, source=sourceFor(ent);
+        const special=["João Morais Web","Athletix"].includes(ent.nome);
+        if(!closeoutDialog.open)closeoutDialog.showModal();
+        host.innerHTML=`<div class="rd-unified-header"><div><h2>${e(ent.nome)}</h2><small>${e(f.label)}</small></div></div><div class="rd-unified-tabs"><button type="button" data-unified-tab="billing" aria-pressed="${mode==="billing"}">Faturação</button><button type="button" data-unified-tab="activity" aria-pressed="${mode==="activity"}">Ver atividade</button></div><div data-unified-body></div>`;
+        host.querySelectorAll("[data-unified-tab]").forEach(b=>b.onclick=()=>openUnified(ent,b.dataset.unifiedTab));
+        const body=host.querySelector("[data-unified-body]");
+        const alive=()=>version===unifiedGeneration&&valid()&&closeoutDialog.open&&body.isConnected;
+        try{
+          if(mode==="activity"){
+            const model=buildMonthlyInvoice({entidade:ent,...source,entidades,mes:f.key,contaParaTotal,classificarAto});
+            body.innerHTML=internalActivityBody({entidade:ent,...source,label:f.label,eur:pgEur,e,contaParaTotal,model});
+            const input=body.querySelector("[data-rd-compare]"),output=body.querySelector("[data-rd-compare-result]");
+            input.oninput=()=>{
+              if(input.value===""){output.textContent="";return;}
+              const value=Number(input.value);
+              if(!Number.isFinite(value)||value<0){output.textContent="Indica um valor válido.";return;}
+              const diff=model.total/100-value;
+              output.textContent=Math.abs(diff)<0.005?"Valores coincidentes.":"Diferença GC − entidade: "+pgEur(diff);
+            };
+            return;
+          }
+          if(special){
+            body.textContent="A carregar os dias de faturação…";
+            const {appointmentsFor}=await import("./agenda-financeiro.js");
+            const bounds=monthBounds(f.key+"-01");
+            const bookings=ent.clinic_id?await appointmentsFor(bounds.start,bounds.end,[ent.clinic_id]):[];
+            if(!alive())return;
+            const days=new Set(source.registos.filter(r=>r.data&&r.tipo_acto!=="Avença mensal"&&contaParaTotal(r.appt_status,r.financial_status)).map(r=>r.data));
+            bookings.filter(b=>b.status==="done").forEach(b=>days.add(lisbonDay(b.start_at)));
+            const dates=[...days].filter(d=>d.startsWith(f.key+"-")).sort().reverse();
+            if(!dates.length){body.innerHTML='<p class="rd-muted">Sem dias de faturação registados neste mês.</p>';return;}
+            body.innerHTML=`<p class="rd-muted">Um PDF e um email por dia, com faturação individual por doente. Mantém-se o circuito de faturação existente.</p><div class="rd-unified-daypick"><label>Dia de faturação <select data-unified-day>${dates.map(d=>`<option value="${e(d)}">${e(d.split("-").reverse().join("-"))}</option>`).join("")}</select></label></div><div data-unified-daily></div>`;
+            const select=body.querySelector("[data-unified-day]"),daily=body.querySelector("[data-unified-daily]");
+            let dayVersion=0;
+            const openDay=async()=>{
+              const run=++dayVersion,selected=select.value;
+              if(!alive()||!dates.includes(selected))return;
+              daily.textContent="A carregar…";
+              try{
+                const {renderFaturacao}=await import("./faturacao-web.js");
+                if(alive()&&run===dayVersion)renderFaturacao(daily,null,{day:selected,dailyClinic:ent.nome==="Athletix"?"athletix":"joao-morais-web"});
+              }catch(error){if(alive()&&run===dayVersion)daily.textContent="Não foi possível abrir o circuito de faturação.";}
+            };
+            select.onchange=openDay;
+            await openDay();
+            return;
+          }
+          const model=buildMonthlyInvoice({entidade:ent,...source,entidades,mes:f.key,contaParaTotal,classificarAto});
+          const ids=new Set([ent.id,...source.registos.map(r=>r.entidade_id),...entidades.filter(x=>ent.clinic_id&&x.clinic_id===ent.clinic_id&&x.tipo==="avenca").map(x=>x.id)]);
+          const history=f.historico.filter(h=>ids.has(h.entidade_id)&&h.data_referencia?.startsWith(f.key+"-"));
+          const hasHistory=history.some(h=>h.estado!=="por_enviar"||h.envio_id||h.enviado_contabilista_at||h.recibo_emitido_at||h.pago_at)
+            ||source.presencas.some(p=>["recibo_enviado","pago"].includes(p.financial_status));
+          const request=monthlyInvoiceText(model,f.label,pgEur),subject="Pedido de faturação · "+ent.nome+" · "+f.label;
+          const link=emailURL(ACCOUNTANT,subject,request);
+          body.innerHTML=monthlyInvoiceBody(model,f.label,pgEur,e)+`<div class="rd-unified-actions"><button type="button" class="rd-primary" data-unified-pdf ${model.total<=0?"disabled":""}>Descarregar PDF</button>${!hasHistory&&link&&model.total>0?`<a class="rd-unified-mail" href="${e(link)}">Abrir na aplicação de email</a><button type="button" data-unified-eml>Preparar email com PDF (.eml)</button>`:""}</div><p role="status" data-unified-message></p><div class="rd-unified-status"><h3>Controlo administrativo</h3><p>${hasHistory?"Existem movimentos históricos. O PDF está disponível para conferência; não é preparado um novo pedido até rever o histórico.":"O pedido mensal não altera os movimentos de faturação existentes."}</p><p>As confirmações de envio, emissão e recebimento permanecem nos estados do Dashboard. O controlo mensal conjunto ainda requer validação.</p></div>`;
+          const message=body.querySelector("[data-unified-message]");
+          const prepare=async(kind,button)=>{
+            if(!alive()||button.disabled||model.total<=0||(kind==="eml"&&hasHistory))return;
+            const buttons=[...body.querySelectorAll("[data-unified-pdf],[data-unified-eml]")];
+            buttons.forEach(b=>b.disabled=true);
+            message.textContent="A preparar documento…";
+            try{
+              const [{fetchPrivatePdf},{downloadFile,attachmentEmail}]=await Promise.all([import("./relatorios/_shared/doctor-signature.js"),import("./agenda-documentos-envio.js")]);
+              if(!alive())return;
+              const response=await fetchPrivatePdf("https://gc-pdf-proxy.dr-joao-morais.workers.dev/pdf",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({html:monthlyInvoiceHTML(model,f.label,pgEur,e),media:"print"})});
+              if(!response.ok)throw Error("Não foi possível gerar o PDF.");
+              const bytes=new Uint8Array(await response.arrayBuffer());
+              if(new TextDecoder().decode(bytes.subarray(0,5))!=="%PDF-")throw Error("O serviço não devolveu um PDF válido.");
+              if(!alive())return;
+              const name="faturacao-"+ent.nome.normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"-")+"-"+f.key;
+              if(kind==="eml")downloadFile(attachmentEmail(ACCOUNTANT,request,[{name:name+".pdf",bytes}],{subject}),name+".eml");
+              else downloadFile(new Blob([bytes],{type:"application/pdf"}),name+".pdf");
+              message.textContent=kind==="eml"?"Rascunho com PDF preparado. Abre-o e confirma o envio na aplicação de email.":"PDF preparado. Gerar o PDF não confirma envio.";
+            }catch(error){if(alive())message.textContent=error.message||"Não foi possível preparar o documento.";}
+            finally{if(alive())buttons.forEach(b=>b.disabled=false);}
+          };
+          const pdf=body.querySelector("[data-unified-pdf]"),eml=body.querySelector("[data-unified-eml]");
+          pdf.onclick=()=>prepare("pdf",pdf);
+          if(eml)eml.onclick=()=>prepare("eml",eml);
+        }catch(error){console.error(error);if(alive())body.textContent="Não foi possível carregar a janela. Confere os registos do mês.";}
+      }
+      content.querySelectorAll("[data-rd-unified]").forEach(btn=>{
+        btn.addEventListener("click",()=>{
+          if(!valid())return;
+          const ent=entidades.find(e=>e.id===btn.dataset.rdUnifiedEntity),mode=btn.dataset.rdUnified;
+          if(!ent||!["billing","activity"].includes(mode))return;
+          btn.closest("[popover]")?.hidePopover?.();
+          openUnified(ent,mode);
+        });
+      });
       content.querySelectorAll("[data-rd-fecho-circuito]").forEach(btn=>{
         btn.addEventListener("click",async()=>{
           if (!fechoAnterior || fechoAnterior.erro || !canViewAgendaFinance(G.role)) return;
