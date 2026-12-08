@@ -2974,6 +2974,9 @@ ${pendVencidos.length > 0 ? `
             const openDay=async()=>{
               const run=++dayVersion,selected=select.value;
               if(!alive()||!dates.includes(selected))return;
+              body.closest(".rd-year-month").querySelectorAll('[data-rd-unified="billing"]').forEach(button=>{
+                button.setAttribute("aria-pressed",String(button.dataset.rdUnifiedDay===selected));
+              });
               daily.textContent="A carregar…";
               try{
                 const {renderFaturacao}=await import("./faturacao-web.js");
@@ -3050,8 +3053,12 @@ ${pendVencidos.length > 0 ? `
                 select.value = day;
                 select.dispatchEvent(new Event("change"));
               }
-              select.scrollIntoView({block:"nearest"});
-              select.focus({preventScroll:true});
+              const card = select.closest(".rd-year-daily");
+              const list = month.querySelector(".rd-year-daily-list");
+              if (card.getBoundingClientRect().left <= list.getBoundingClientRect().left + 1) {
+                select.scrollIntoView({block:"nearest"});
+                select.focus({preventScroll:true});
+              }
             }
             return;
           }

@@ -121,7 +121,9 @@ function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtivid
       : '<p>Sem registos realizados deste tipo no mês selecionado.</p>'}
     </template>`).join('');
   }).join('');
-  const acao = (chave,mode,label,dia = '') => `<button type="button" class="${mode==='billing'?'rd-primary':'rd-clinic-link'}" data-rd-unified="${mode}" data-rd-unified-entity="${escape(row.entidade.id)}" data-rd-unified-month="${chave}" aria-controls="rd-year-inline" aria-expanded="false" ${dia?`data-rd-unified-day="${escape(dia)}" aria-label="Ver atividade de ${dataFmt(dia)}"`:''}>${label}</button>`;
+  const acao = (chave,mode,label,dia = '') => `<button type="button" class="${mode==='billing'?'rd-primary':'rd-clinic-link'}" data-rd-unified="${mode}" data-rd-unified-entity="${escape(row.entidade.id)}" data-rd-unified-month="${chave}"
+    ${mode==='billing' ? `aria-controls="rd-daily-${chave}" aria-pressed="false"` : 'aria-controls="rd-year-inline" aria-expanded="false"'}
+    ${dia?`data-rd-unified-day="${escape(dia)}" aria-label="${label} de ${dataFmt(dia)}"`:''}>${label}</button>`;
   const excecoes = contarExcecoesPorMes(row.regs,consultasAgenda);
   const cards = meses.map((mes,i)=>{
     const nome = nomeMes.format(new Date(Date.UTC(ano,i,1)));
@@ -154,6 +156,7 @@ function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtivid
         </div>
         ${acessoAdministrativo ? `<div data-rd-monthly-actions="${chave}"></div>` : ''}
         ${fixos}
+        ${faturacaoDiaria ? '<div class="rd-year-daily-layout"><div class="rd-year-daily-list">' : ''}
         ${mes.dias.size ? `<section class="rd-year-days"><h3>Dias e honorários · ${escape(nome)}</h3>
           <ul>${[...mes.dias].sort(([a],[b])=>b.localeCompare(a)).map(([dia,valor])=>`<li>
             <div class="rd-year-day-heading"><strong>${dataFmt(dia)} · ${eur(valor)}</strong>
@@ -163,7 +166,9 @@ function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtivid
           </li>`).join('')}</ul></section>` : ''}
         ${externas}
         <div data-rd-inline-activity></div>
-        ${faturacaoDiaria ? `<section class="rd-year-daily"><h3>Faturação diária</h3><div data-rd-daily-actions="${chave}"></div></section>` : ''}
+        ${faturacaoDiaria ? `</div><section class="rd-year-daily" id="rd-daily-${chave}" aria-labelledby="rd-daily-title-${chave}">
+          <h3 id="rd-daily-title-${chave}">Faturação diária</h3><div data-rd-daily-actions="${chave}"></div>
+        </section></div>` : ''}
       </section>
       <div class="rd-year-breakdown">
         <section class="rd-year-types"><h3>Tipos de ato · ${escape(nome)}</h3>
@@ -590,6 +595,19 @@ function dashboardStyles(){ return `<style>
 .rd-year-day-movements{min-width:0}
 .rd-year-admin>[data-rd-monthly-actions]+.rd-year-movement{margin-top:8px}
 
+.rd-year-admin:has(.rd-year-daily-layout){container-type:inline-size}
+.rd-year-daily-layout{display:grid;gap:14px;align-items:start}
+.rd-year-daily-list,.rd-year-daily{min-width:0}
+.rd-year-daily{padding:12px;background:#fff;border:1px solid #d5dfeb;border-radius:8px}
+.rd-year-daily .rd-unified-daypick{margin-block:8px}
+.rd-year-daily label{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rd-year-daily select{font:inherit;color:inherit;padding:5px 8px;border:1px solid #cbd5e1;border-radius:6px;background:#fff}
+.rd-year-daily-list li:has([data-rd-unified="billing"][aria-pressed="true"]){background:#eaf1f8;border-radius:6px}
+.rd-year-daily-list .rd-year-days li{padding-inline:6px}
+@container (min-width: 62rem){
+  .rd-year-daily-layout{grid-template-columns:minmax(18rem,1fr) minmax(0,2fr)}
+  .rd-year-daily-list .rd-year-days ul{max-height:27rem;overflow:auto;scrollbar-gutter:stable}
+}
 .rd-reconciliation-days{margin:10px 18px}
 .rd-reconciliation-days summary{cursor:pointer;color:#123858;font-weight:600}
 .rd-reconciliation-days ul{list-style:none;padding:0}
