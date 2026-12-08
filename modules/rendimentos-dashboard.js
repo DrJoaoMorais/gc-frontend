@@ -145,6 +145,7 @@ function renderFechoAnterior({rows, fecho, eur, escape, honorario, valorAtividad
   const action = (t, target, label, emit=false) => `<button type="button" class="dash-fat-btn" ${attrs(t)} data-estado="${target}" ${emit?"data-confirmar-recibo":""} ${confirmar(`${label} — ${itemLabel(t)} — ${eur(t.valor)}`)}>${label}</button>`;
   const presenceAction = (p,pay) => `<button type="button" class="${pay?"btnPresEstado2":"btnPresEstado"}" data-pid="${escape(p.id)}" data-fs="${escape(p.financial_status||"normal")}" ${confirmar(`${pay?"Confirmar pagamento":"Confirmar envio do recibo"} — ${p.data_inicio} — ${eur(valorAtividade(p))}`)}>${pay?"Confirmar recebimento":"Confirmar envio do recibo"}</button>`;
   const circuito = (row,d,mode="daily") => `<button type="button" data-rd-fecho-circuito="${escape(mode)}" data-rd-fecho-day="${escape(d)}" data-rd-fecho-clinic="${row.entidade.nome==="Athletix"?"athletix":"joao-morais-web"}">${mode==="daily"?"Abrir faturação do dia":"Abrir movimentos do dia"}</button>`;
+  const unified = (id,mode,label,primary=false) => `<button type="button" class="rd-unified-trigger ${primary?"rd-primary":""}" data-rd-unified="${mode}" data-rd-unified-entity="${escape(id)}">${label}</button>`;
   const renderRow = (row,index) => {
     const id = row.entidade.id;
     const nome = row.entidade.nome;
@@ -165,7 +166,7 @@ function renderFechoAnterior({rows, fecho, eur, escape, honorario, valorAtividad
     const pendingIssue = ts.filter(t=>sent(t)&&!t.reciboEmitido).length;
     const missingSent = ts.some(t=>t.reciboEmitido&&!sent(t)) || externalUnknown;
     const has = positivos.length>0 || ps.length>0;
-    let doc = !has ? sem() : incompleto || missingSent ? estado("Por verificar") : pendingDocs ? estado(pendingDocs===1?"Por enviar":`${pendingDocs} por enviar`) : pendingIssue ? estado("Enviado · emissão por confirmar") : estado(ps.length?"Envio confirmado":"Emissão confirmada","ok",true);
+    let doc = !has ? sem() : incompleto || missingSent ? estado("Por verificar") : pendingDocs ? estado("Por enviar") : pendingIssue ? estado("Enviado · emissão por confirmar") : estado(ps.length?"Envio confirmado":"Emissão confirmada","ok",true);
     let docOptions = ts.map(t=>`<div class="rd-close-item"><strong>${escape(itemLabel(t))} · ${eur(t.valor)}</strong><small>${sent(t)?"Pedido enviado":t.reciboEmitido?"Envio sem registo":"Pedido por enviar"} · ${t.reciboEmitido?"Emissão confirmada":"Emissão por confirmar"}</small>${t.estado==="por_enviar"&&!sent(t)&&!t.reciboEmitido?action(t,"enviado_contabilista","Marcar pedido enviado"):""}${!t.reciboEmitido?action(t,t.estado==="pago"?"pago":"recibo_emitido","Confirmar emissão",true):""}</div>`).join("");
     docOptions += ps.map(p=>`<div class="rd-close-item"><strong>${escape(p.data_inicio)} · ${eur(valorAtividade(p))}</strong><small>${p.financial_status==="recibo_enviado"?"Recibo enviado":p.financial_status==="pago"?"Pago · envio sem registo separado":"Envio por confirmar"}</small>${!["recibo_enviado","pago"].includes(p.financial_status)?presenceAction(p,false):""}</div>`).join("");
     if (incompleto) docOptions += '<small>Existem honorários sem movimento documental associado. Conferir antes de fechar.</small>';
@@ -203,17 +204,20 @@ function renderFechoAnterior({rows, fecho, eur, escape, honorario, valorAtividad
         payOptions = `<small>Confirmação dos honorários recebidos da Novo Cuidar, não do pagamento do doente.</small>`+dias.map(([d])=>`<div class="rd-close-item"><strong>${escape(d.split("-").reverse().join("-"))}</strong>${circuito(row,d,"movements")}</div>`).join("");
       }
     }
+    if (!special && has) {
+      const knownKeys=new Set(ts.map(t=>`${t.entidade.id}|${t.granularidade}|${t.chave}`));
+      const otherHistory=historico.some(h=>ids.has(h.entidade_id)&&!knownKeys.has(`${h.entidade_id}|${h.granularidade}|${h.chave}`));
+      if(otherHistory){doc=estado("Rever histórico");pay=estado("Rever histórico");}
+      const legacyDocs=docOptions, legacyPay=payOptions;
+      docOptions=unified(id,"billing","Abrir faturação mensal",true)+`<details class="rd-unified-legacy"><summary>Movimentos e histórico</summary>${legacyDocs}</details>`;
+      payOptions=unified(id,"billing","Conferir pagamento mensal",true)+`<details class="rd-unified-legacy"><summary>Movimentos e histórico</summary>${legacyPay}</details>`;
+    }
     if (fecho.erro) {
       doc=estado("Indisponível","neutral",false);pay=estado("Indisponível","neutral",false);
       docOptions="";payOptions="";
     }
-    const daily = dias.map(([d,items])=>{
-      const valor = items.regs.reduce((s,r)=>s+honorario(r),0)+items.pres.reduce((s,p)=>s+valorAtividade(p),0);
-      const hasPdf=items.regs.some(r=>honorario(r)>0 && r.patients && !r.web_preco_pendente && !r.web_preco_confirmado_at);
-      return `<div class="rd-close-item"><strong>${escape(d.split("-").reverse().join("-"))} · ${eur(valor)}</strong>${special?circuito(row,d):hasPdf?`<button type="button" data-rd-fecho-pdf-dia="${escape(d)}" data-rd-fecho-entity="${escape(id)}">PDF de faturação</button>`:'<small>Sem PDF diário configurado para estes movimentos.</small>'}</div>`;
-    }).join("");
-    const mensal = `<button type="button" class="rd-recibo-mensal rd-primary" data-entidade="${escape(id)}" data-mes="${chave}" data-rd-fecho-monthly>PDF mensal</button>`;
-    const dailyMenu = fecho.erro?'<span class="rd-muted">Diária indisponível</span>':floating(`rd-close-day-${index}`,"Faturação diária",`Faturação diária · ${nome} · ${fecho.label}`,daily||'<small>Sem atividade diária neste mês.</small>',"daily");
+    const mensal = fecho.erro?'<span class="rd-muted">Indisponível</span>':unified(id,"billing","Faturação",true);
+    const dailyMenu = fecho.erro?"":unified(id,"activity","Ver atividade");
     return {doc,pay,html:`<tr><td><button class="rd-clinic-link" data-rd-entidade="${escape(id)}">${escape(nome)} →</button></td><td class="rd-num">${eur(row.hon+(row.honAtividade||0))}</td><td class="rd-num rd-close-border">${fecho.erro?"—":eur(positivos.reduce((s,r)=>s+honorario(r),0)+ps.reduce((s,p)=>s+valorAtividade(p),0))}</td><td>${menu(doc,doc.applicable?docOptions:"",`rd-close-doc-${index}`,`Documentação · ${nome} · ${fecho.label}`)}</td><td><div class="rd-close-docs">${mensal}${dailyMenu}</div></td><td>${menu(pay,pay.applicable?payOptions:"",`rd-close-pay-${index}`,`Pagamento · ${nome} · ${fecho.label}`)}</td></tr>`};
   };
   const rendered = rows.map(renderRow);
@@ -222,7 +226,7 @@ function renderFechoAnterior({rows, fecho, eur, escape, honorario, valorAtividad
   const closed = rendered.filter(r=>r.doc.applicable&&r.pay.applicable&&r.doc.done&&r.pay.done).length;
   return {
     summary:`<section class="rd-close-summary"><h2>Fecho administrativo · ${periodo}</h2>${fecho.erro?'<p>Não foi possível carregar o mês anterior. Os honorários do período selecionado mantêm-se disponíveis.</p>':`<div class="rd-close-counts"><div><small>Documentação a conferir</small><strong>${docs}</strong></div><div><small>Pagamento a conferir</small><strong>${pays}</strong></div><div><small>Entidades concluídas</small><strong>${closed}</strong></div></div><small>Contagem de entidades, não de recibos.</small>`}</section>`,
-    table:`<section class="rd-panel rd-close-panel"><div class="rd-panel-head"><h2>Clínicas e serviços (todas)</h2></div><div class="rd-table-wrap"><table class="rd-close-table"><colgroup><col class="rd-col-entity"><col class="rd-col-income"><col class="rd-col-prev"><col class="rd-col-doc"><col class="rd-col-actions"><col class="rd-col-pay"></colgroup><thead><tr><th rowspan="2">Clínica / entidade</th><th class="rd-close-income-head">Rendimentos do mês</th><th colspan="4" class="rd-close-admin-head">Gestão administrativa · ${periodo}</th></tr><tr><th class="rd-num rd-close-income-head">Honorários</th><th class="rd-num rd-close-admin-head rd-close-border">Honorários anteriores</th><th class="rd-close-admin-head">Documentação</th><th class="rd-close-admin-head">Ações</th><th class="rd-close-admin-head">Pagamento</th></tr></thead><tbody>${rendered.map(r=>r.html).join("")||'<tr><td colspan="6">Sem entidades disponíveis.</td></tr>'}</tbody></table></div><p class="rd-close-legend">✓ Confirmado · ◷ Por conferir · — Sem registos. Gerar um PDF não confirma envio. Os estados são calculados a partir dos movimentos registados; não há confirmação em massa.</p></section><dialog class="rd-close-dialog"><form method="dialog"><button type="submit">Fechar e atualizar</button></form><div data-rd-close-host></div></dialog>`
+    table:`<section class="rd-panel rd-close-panel"><div class="rd-panel-head"><h2>Clínicas e serviços (todas)</h2></div><div class="rd-table-wrap"><table class="rd-close-table"><colgroup><col class="rd-col-entity"><col class="rd-col-income"><col class="rd-col-prev"><col class="rd-col-doc"><col class="rd-col-actions"><col class="rd-col-pay"></colgroup><thead><tr><th rowspan="2">Clínica / entidade</th><th class="rd-close-income-head">Rendimentos do mês</th><th colspan="4" class="rd-close-admin-head">Gestão administrativa · ${periodo}</th></tr><tr><th class="rd-num rd-close-income-head">Honorários</th><th class="rd-num rd-close-admin-head rd-close-border">Honorários anteriores</th><th class="rd-close-admin-head">Documentação</th><th class="rd-close-admin-head">Ações</th><th class="rd-close-admin-head">Pagamento</th></tr></thead><tbody>${rendered.map(r=>r.html).join("")||'<tr><td colspan="6">Sem entidades disponíveis.</td></tr>'}</tbody></table></div><p class="rd-close-legend">✓ Confirmado · ◷ Por conferir · — Sem registos. Gerar um PDF não confirma envio. A faturação e a conferência de atividade são independentes.</p></section><dialog class="rd-close-dialog"><form method="dialog"><button type="submit">Fechar e atualizar</button></form><div data-rd-close-host></div></dialog>`
   };
 }
 
@@ -592,6 +596,26 @@ function dashboardStyles(){ return `<style>
 .rd-dashboard-close .rd-close-table .rd-close-border{border-inline-start:1px solid #dfcfb5}
 .rd-dashboard-close .rd-close-table .rd-clinic-link{font-size:12px;line-height:1.2;padding:2px 0}
 .rd-dashboard-close .rd-close-docs{display:flex;flex-wrap:nowrap;gap:5px;align-items:center}
+.rd-dashboard-close .rd-close-docs .rd-unified-trigger{white-space:nowrap;color:#174a7a;border-color:#a6bfd9}
+.rd-dashboard-close .rd-close-docs .rd-unified-trigger.rd-primary{background:#edf4fc}
+.rd-dashboard-close .rd-close-options .rd-unified-trigger{margin:4px 0;width:100%;font-size:12px}
+.rd-unified-legacy{margin-top:8px}.rd-unified-legacy summary{cursor:pointer;color:#526b85;font-size:12px}
+.rd-close-dialog .rd-unified-header{display:flex;gap:8px;align-items:center;justify-content:space-between;margin:0 0 12px}
+.rd-close-dialog .rd-unified-header h2{margin:0;color:#123858;font-size:18px}
+.rd-close-dialog .rd-unified-tabs{display:flex;gap:6px;margin-bottom:12px}
+.rd-close-dialog .rd-unified-tabs button[aria-pressed=true]{background:#123858;border-color:#123858;color:#fff}
+.rd-close-dialog .rd-unified-amount{display:flex;justify-content:space-between;align-items:center;padding:9px 10px;border-bottom:1px solid #e0e6ed}
+.rd-close-dialog .rd-unified-activity-day{border:1px solid #e0e6ed;border-radius:8px;margin:6px 0}
+.rd-close-dialog .rd-unified-activity-day>summary{display:flex;justify-content:space-between;gap:8px;cursor:pointer;padding:9px 12px}
+.rd-close-dialog .rd-unified-compare{display:grid;gap:6px;background:#edf4fc;padding:10px 12px;margin:10px 0;border-radius:8px}
+.rd-close-dialog .rd-unified-compare input{border:1px solid #b5c8de;border-radius:5px;padding:5px 8px;max-width:130px}
+.rd-close-dialog .rd-unified-actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.rd-close-dialog .rd-unified-status{background:#f5f8fc;border:1px solid #dce5ef;border-radius:8px;padding:10px;margin:12px 0}
+.rd-close-dialog .rd-unified-status h3{margin:0 0 6px;font-size:14px}
+.rd-close-dialog .rd-unified-status p{margin:4px 0;color:#526b85;font-size:12px}
+.rd-close-dialog .rd-unified-mail{color:#174a7a;font-size:13px;font-weight:600}
+.rd-close-dialog .rd-unified-daypick{display:flex;align-items:center;gap:8px;margin:8px 0;flex-wrap:wrap}
+.rd-close-dialog .rd-unified-daypick select{padding:7px;border:1px solid #cbd5e1;border-radius:7px;background:white}
 .rd-dashboard-close .rd-close-table .rd-close-docs>button,.rd-dashboard-close .rd-close-trigger{font-size:11px;font-weight:600;line-height:1.2;min-height:25px;padding:3px 7px;border-radius:7px}
 .rd-dashboard-close .rd-close-table .rd-close-docs>button.rd-primary{color:#174a7a;background:#fff;border-color:#a6bfd9;white-space:nowrap}
 .rd-dashboard-close .rd-close-table .rd-close-docs>button.rd-primary:hover{background:#e9f2fd;border-color:#5488b9}
