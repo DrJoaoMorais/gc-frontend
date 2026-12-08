@@ -130,9 +130,9 @@ function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtivid
       <div class="rd-panel-head"><h2>${escape(nome)} ${ano}${i===mesAtual?' · mês atual':''}</h2>
       </div>
       <div class="rd-year-cards">
-        <div><small>Honorários do mês</small><strong>${eur(totais[i])}</strong></div>
+        <div class="rd-year-fees"><small>Honorários do mês</small><strong>${eur(totais[i])}</strong></div>
         ${botaoTipo(i,'consultas','Consultas',mes.consultasRealizadas)}
-        ${[['faltas','Faltas'],['canceladas','Canceladas'],['dispensas','Dispensas']].map(([key,label])=>`<div><small>${label}</small><strong>${estadoAgenda==='ok' || estadoAgenda==='sem-agenda' ? (contagem?.[key] || 0) : '—'}</strong></div>`).join('')}
+        ${[['faltas','Faltas'],['canceladas','Canceladas'],['dispensas','Dispensas']].map(([key,label])=>`<div${contagem?.[key] && (estadoAgenda==='ok' || estadoAgenda==='sem-agenda') ? ' class="rd-year-exception"' : ''}><small>${label}</small><strong>${estadoAgenda==='ok' || estadoAgenda==='sem-agenda' ? (contagem?.[key] || 0) : '—'}</strong></div>`).join('')}
       </div>
       ${estadoAgenda==='indisponivel' ? '<p class="rd-year-notice">Contagens indisponíveis. Não foi possível consultar a Agenda.</p>' : ''}
     </div>`;
@@ -614,6 +614,29 @@ function dashboardStyles(){ return `<style>
 .rd-year-month-values span{display:grid;gap:3px}
 .rd-year-month ul{list-style:none;padding:0;margin:6px 0 0}
 .rd-year-month li{padding:7px 0;border-top:1px solid #eef2f6}
+/* A página da clínica distingue análise, faturação e exceções sem colorir cada categoria. */
+.rd-year-chart{--clinic-neutral:#f7f7f4;--clinic-line:#dddeda;--clinic-ink:#303b3c;--clinic-teal:#245e58;--clinic-teal-dark:#184742;color:var(--clinic-ink)}
+.rd-dashboard .rd-year-chart .rd-year-type-link,.rd-year-cards>div{background:var(--clinic-neutral);border:1px solid var(--clinic-line);color:var(--clinic-ink)}
+.rd-dashboard .rd-year-chart .rd-year-type-link:hover{background:#edf1ed;border-color:#78948d}
+.rd-year-chart .rd-year-cards small{color:#4d5958;text-transform:none}
+.rd-year-chart .rd-year-cards>.rd-year-fees{background:#e8f1ed;border-color:#b8d0c6;color:var(--clinic-teal-dark)}
+.rd-year-chart .rd-year-cards>.rd-year-exception{background:#fff5e3;border-color:#e0c89d;color:#6c4a19}
+.rd-year-chart .rd-year-exception small{color:inherit}
+.rd-year-chart .rd-year-admin{background:#fbfaf7;border:1px solid #dcded6;border-inline-start:3px solid #78968a;padding:12px 14px}
+.rd-year-chart .rd-year-admin>header{margin-bottom:10px}
+.rd-year-chart .rd-year-admin>header h3,.rd-year-chart .rd-year-month-values span:last-child strong{color:var(--clinic-teal-dark)}
+.rd-year-chart .rd-year-admin .rd-primary,.rd-year-chart .rd-year-admin .gc-btn-primary{background:var(--clinic-teal);border-color:var(--clinic-teal);color:white}
+.rd-year-chart .rd-year-admin .rd-primary:hover,.rd-year-chart .rd-year-admin .gc-btn-primary:hover{background:var(--clinic-teal-dark);border-color:var(--clinic-teal-dark)}
+.rd-year-chart .rd-year-admin .rd-clinic-link{color:var(--clinic-teal-dark)}
+.rd-year-chart .rd-year-admin .dash-fat-btn,.rd-year-chart [data-unified-pdf]{color:var(--clinic-ink);border-color:#cdd3ca}
+.rd-year-chart .rd-year-admin .dash-fat-btn:hover,.rd-year-chart [data-unified-pdf]:hover{background:#eef1eb;border-color:#78948d}
+.rd-year-chart .rd-year-days li{border-color:#e6e5de}
+.rd-year-chart .rd-year-month h3{text-transform:none}
+.rd-dashboard .rd-year-chart .rd-year-bar[aria-pressed=true]{background:#e9f1ed;color:var(--clinic-teal-dark)}
+.rd-year-chart .rd-year-bar-track span{background:#abbab8}
+.rd-year-chart .rd-year-bar[aria-pressed=true] .rd-year-bar-track span{background:var(--clinic-teal)}
+.rd-dashboard .rd-year-chart button:focus-visible{outline:2px solid var(--clinic-teal-dark);outline-offset:2px}
+
 .rd-dashboard button.rd-pending-link{border:0;cursor:pointer;text-decoration:underline}
 .rd-dashboard .rd-task-people{margin:5px 0;padding-left:18px}
 
