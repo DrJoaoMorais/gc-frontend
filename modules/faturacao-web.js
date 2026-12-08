@@ -182,10 +182,16 @@ export function renderFaturacao(content, back, {day, dailyClinic = '', acoesNaCl
       (item.envio_id || item.estado !== 'por_enviar'));
     const eligible = row => eligibleWebRecord(row, appts.get(row.appointment_id), activation, today);
     const available = row => eligible(row) && !row.web_pedido_id && !historical(row);
-    const estado = row => estadoAto(row,appts.get(row.appointment_id));
+    const estado = row => {
+      const booking = appts.get(row.appointment_id);
+      if (acoesNaClinica && (booking?.status ?? row.appt_status) === 'cancelled') return 'cancelada';
+      return estadoAto(row,booking);
+    };
     const visible = records.filter(row => row.appointment_id && estado(row)!=='pendente');
     const consultasSemRegisto = dailyBilling ? bookings.filter(booking =>
-      (booking.status === 'done' || booking.financial_status === 'honorarios_dispensados') && !byAppointment.has(booking.id)) : [];
+      (booking.status === 'done' || booking.financial_status === 'honorarios_dispensados' ||
+        acoesNaClinica && ['cancelled','no_show','honorarios_dispensados'].includes(booking.status)) && !byAppointment.has(booking.id)) : [];
+    const atosSemMarcacao = acoesNaClinica ? records.filter(row=>!row.appointment_id && row.tipo_acto!=='Avença mensal') : [];
     const missing = bookings.filter(booking => booking.status === 'done'
       && booking.financial_status !== 'honorarios_dispensados' && !byAppointment.has(booking.id)).length;
     const price = row => {
@@ -199,6 +205,7 @@ export function renderFaturacao(content, back, {day, dailyClinic = '', acoesNaCl
       !billingEmailURL(email) ? 'Configure o email de faturação da Novo Cuidar para preparar pedidos.' : '';
     const preparedCount = visible.filter(row => ownHistory.has(row.id) && !isSent(ownHistory.get(row.id))).length;
     const linhasPdf = visible.filter(row=>estado(row)==='realizada');
+    const podePrepararDia = !acoesNaClinica || linhasPdf.length || missing || visible.some(row=>estado(row)==='rever');
     const consultaNova = row => row.agendaClinicId === webId && activation && row.data>=activation;
     const precoDocumento = row => {
       if (estado(row)!=='realizada') return price(row);
@@ -240,7 +247,7 @@ export function renderFaturacao(content, back, {day, dailyClinic = '', acoesNaCl
       };
     };
     result.innerHTML = `
-      ${dailyBilling && start===end ? `<div class="gc-fat-footer gc-fat-day-actions">
+      ${dailyBilling && start===end && podePrepararDia ? `<div class="gc-fat-footer gc-fat-day-actions">
         <button type="button" class="gc-btn-primary" data-download-day>Descarregar PDF</button>
         ${acoesNaClinica ? '<button type="button" class="gc-btn-primary" data-email-dia>Preparar email com PDF</button>' : '<a href="#" class="gc-btn-primary" data-open-day-email>Abrir na aplicação de email</a>'}
       </div>` : ''}
@@ -266,9 +273,9 @@ ${dailyBilling ? '' : `      <div class="gc-fat-counts" aria-label="Consultas ne
           const pendingMovement = movements.findIndex(([,field]) => !row[field]);
           const beforeStart = activation && row.data < activation;
           const ato = estado(row);
-          const estadoLabel = {realizada:'Realizada',falta:'Falta',dispensa:'Dispensa de honorários',rever:'Por verificar'};
+          const estadoLabel = {realizada:'Realizada',falta:'Falta',dispensa:'Dispensa de honorários',rever:'Por verificar',cancelada:'Cancelada'};
           const pdfManual = dailyBilling && ato==='realizada' && (isAthletixDay || (!consultaNova(row) && row.valor_faturado==null));
-          const foraPedido = ['dispensa','falta'].includes(ato);
+          const foraPedido = ['dispensa','falta','cancelada'].includes(ato);
           const rowStatus = foraPedido ? 'Fora do pedido' :
             sent ? (sent.recibo_emitido_at ? '✓ EMITIDA' : isSent(sent) ? 'Envio confirmado' : 'Pedido preparado') :
               historical(row) ? 'Pedido anterior' : isAthletixDay ? (precoDocumento(row) > 0 ? 'Por preparar' : 'Preço por indicar') : beforeStart ? 'Anterior ao início do circuito' : !eligible(row) ? 'Rever registo' :
@@ -298,16 +305,22 @@ ${!mostrarMovimentos ? '' : `            <td>${row.agendaClinicId !== webId || (
                 ? `<button class="gc-btn" data-action="${action}">Confirmar: ${e(label.toLowerCase())}</button>`
                 : `<div>${e(label)} · Por confirmar</div>`).join('')}</details>`}</td>`}</tr>`;
         }).join('')}${consultasSemRegisto.map(booking => {
-          const dispensa = booking.financial_status === 'honorarios_dispensados';
+          const dispensa = booking.financial_status === 'honorarios_dispensados' || booking.status === 'honorarios_dispensados';
+          const estadoAgenda = booking.status === 'cancelled' ? 'Cancelada' : booking.status === 'no_show' ? 'Falta' : dispensa ? 'Dispensa de honorários' : 'Realizada';
+          const excluida = estadoAgenda !== 'Realizada';
           return `<tr>
           <td><strong>${e(booking.patients?.full_name || 'Doente por confirmar')}</strong>
             <small>${e(clinicName)} · ${e(lisbonDay(booking.start_at).split('-').reverse().join('/'))}</small>
             <small>${e(booking.procedure_type || '')}</small></td>
-          <td><span class="gc-fat-tag">${dispensa ? "Dispensa de honorários" : "Realizada"}</span></td>
-          <td>${dispensa ? e(euro(0)) : "—"}</td><td><span class="gc-fat-tag">${dispensa ? "Fora do pedido" : "Sem registo financeiro"}</span></td>${mostrarMovimentos ? "<td>—</td>" : ""}
-        </tr>`; }).join('')}</tbody>
+          <td><span class="gc-fat-tag">${e(estadoAgenda)}</span></td>
+          <td>${excluida ? e(euro(0)) : "—"}</td><td><span class="gc-fat-tag">${excluida ? "Fora do pedido" : "Sem registo financeiro"}</span></td>${mostrarMovimentos ? "<td>—</td>" : ""}
+        </tr>`; }).join('')}${atosSemMarcacao.map(row=>`<tr>
+          <td><strong>${e(row.patients?.full_name || 'Doente não identificado')}</strong><small>${e(row.tipo_acto || 'Ato não identificado')}</small></td>
+          <td>${row.appt_status==='no_show'?'Falta':row.appt_status==='cancelled'?'Cancelada':row.financial_status==='honorarios_dispensados'?'Dispensa de honorários':row.agendaCounts?'Realizada':'Por verificar'}</td>
+          <td><small>Honorários registados · ${e(euro(row.agendaFee))}</small></td><td>Sem marcação associada</td>${mostrarMovimentos?"<td>—</td>":""}
+        </tr>`).join('')}</tbody>
       </table></div>
-      ${visible.length || consultasSemRegisto.length ? '' : '<p>Sem consultas neste período.</p>'}
+      ${visible.length || consultasSemRegisto.length || atosSemMarcacao.length ? '' : '<p>Sem consultas neste período.</p>'}
 ${dailyBilling ? '' : `      ${start === end && visible.some(row => available(row) && price(row) > 0) ? '<button type="button" class="gc-btn" data-select-day>Selecionar consultas do dia</button>' : ''}
       <div class="gc-fat-footer"><span data-selection>0 consultas selecionadas</span>
       <button class="gc-btn-primary" data-preview disabled>Pré-visualizar pedido</button></div><details class="gc-fat-ledger"><summary>Ver totais financeiros do período</summary><p>Preço confirmado ${e(sum(confirmed))} · Recebido do doente ${e(sum(confirmed.filter(r => r.web_recebido_doente_at)))}

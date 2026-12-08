@@ -2963,11 +2963,13 @@ ${pendVencidos.length > 0 ? `
               bookings=ent.clinic_id?await appointmentsFor(bounds.start,bounds.end,[ent.clinic_id]):[];
             }
             if(!alive())return;
-            const days=new Set(source.registos.filter(r=>r.data&&r.tipo_acto!=="Avença mensal"&&contaParaTotal(r.appt_status,r.financial_status)).map(r=>r.data));
-            bookings.filter(b=>b.status==="done").forEach(b=>days.add(lisbonDay(b.start_at)));
-            const dates=[...days].filter(d=>d.startsWith(f.key+"-")).sort().reverse();
+            const days=new Set(source.registos.filter(r=>r.data&&r.tipo_acto!=="Avença mensal").map(r=>r.data));
+            const estadosFechados = ["done","no_show","cancelled","honorarios_dispensados"];
+            bookings.filter(b=>estadosFechados.includes(b.status)||b.financial_status==="honorarios_dispensados")
+              .forEach(b=>days.add(lisbonDay(b.start_at)));
+            const dates=[...days].filter(d=>d.startsWith(f.key+"-")&&d<=lisbonDay(new Date())).sort().reverse();
             if(!dates.length){body.innerHTML='<p class="rd-muted">Sem dias de faturação registados neste mês.</p>';return;}
-            body.innerHTML=`<p class="rd-muted">Um PDF e um email por dia, com faturação individual por doente. Mantém-se o circuito de faturação existente.</p><div class="rd-unified-daypick"><label>Dia de faturação <select data-unified-day>${dates.map(d=>`<option value="${e(d)}">${e(d.split("-").reverse().join("-"))}</option>`).join("")}</select></label></div><div data-unified-daily></div>`;
+            body.innerHTML=`<p class="rd-muted">Um PDF e um email por dia, com faturação individual por doente.</p><div class="rd-unified-daypick"><label>Dia <select data-unified-day>${dates.map(d=>`<option value="${e(d)}">${e(d.split("-").reverse().join("-"))}</option>`).join("")}</select></label></div><div data-unified-daily></div>`;
             const select=body.querySelector("[data-unified-day]"),daily=body.querySelector("[data-unified-daily]");
             if(dates.includes(day)) select.value=day;
             let dayVersion=0;
@@ -3047,6 +3049,7 @@ ${pendVencidos.length > 0 ? `
               || key.slice(0,4)!==periodoIni.slice(0,4) || (day && !day.startsWith(key+"-"))) return;
           const month = btn.closest(".rd-year-month");
           if (mode==="billing") {
+            closeInline();
             const select = month?.querySelector("[data-unified-day]");
             if (select && [...select.options].some(option=>option.value===day)) {
               if (select.value!==day) {

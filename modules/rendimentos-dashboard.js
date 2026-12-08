@@ -160,15 +160,14 @@ function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtivid
         ${mes.dias.size ? `<section class="rd-year-days"><h3>Dias e honorários · ${escape(nome)}</h3>
           <ul>${[...mes.dias].sort(([a],[b])=>b.localeCompare(a)).map(([dia,valor])=>`<li>
             <div class="rd-year-day-heading"><strong>${dataFmt(dia)} · ${eur(valor)}</strong>
-              ${acessoAdministrativo ? acao(chave,'activity','Ver atividade',dia) : `<button type="button" class="rd-clinic-link" data-rd-entidade="${escape(row.entidade.id)}" data-rd-dia="${escape(dia)}">Ver atividade</button>`}
-              ${faturacaoDiaria && (valor > 0 || consultasAgenda.some(consulta=>consulta.data===dia && consulta.status==='done' && !estadoExcecional(consulta.status,consulta.financial_status))) ? acao(chave,'billing','Ações deste dia',dia) : ''}
+              ${acessoAdministrativo ? acao(chave,faturacaoDiaria && dia<=hoje?'billing':'activity','Ver dia',dia) : `<button type="button" class="rd-clinic-link" data-rd-entidade="${escape(row.entidade.id)}" data-rd-dia="${escape(dia)}">Ver dia</button>`}
             </div>${porDia.has(dia) ? `<div class="rd-year-day-movements">${porDia.get(dia)}</div>` : ''}
           </li>`).join('')}</ul></section>` : ''}
         ${externas}
         </div><div class="rd-year-side">
         <div data-rd-inline-activity></div>
         ${faturacaoDiaria ? `<section class="rd-year-daily" id="rd-daily-${chave}" aria-labelledby="rd-daily-title-${chave}">
-          <h3 id="rd-daily-title-${chave}">Faturação diária</h3><div data-rd-daily-actions="${chave}"></div>
+          <h3 id="rd-daily-title-${chave}">Atividade e faturação do dia</h3><div data-rd-daily-actions="${chave}"></div>
         </section>` : ''}
         </div></div>
       </section>
@@ -601,6 +600,7 @@ function dashboardStyles(){ return `<style>
 .rd-year-daily-layout{display:grid;gap:14px;align-items:start}
 .rd-year-daily-list,.rd-year-daily,.rd-year-side{min-width:0}
 .rd-year-side:not(:has(.rd-year-daily,.rd-year-inline:not([hidden]))){display:none}
+.rd-year-side:has(.rd-year-inline:not([hidden])) .rd-year-daily{display:none}
 .rd-year-side .rd-year-inline{margin-top:12px;padding:12px}
 .rd-year-daily{padding:12px;background:#fff;border:1px solid #d5dfeb;border-radius:8px}
 .rd-year-daily .rd-unified-daypick{margin-block:8px}
