@@ -137,14 +137,15 @@ function renderFechoAnterior({rows, fecho, eur, escape, honorario, valorAtividad
   const historico = fecho.historico || [];
   const estado = (text, tone="pending", done=false, applicable=true) => ({text,tone,done,applicable});
   const sem = () => estado("Sem registos","neutral",true,false);
-  const badge = s => `<span class="rd-close-state rd-close-${s.tone}">${s.tone==="ok"?"✓":s.tone==="neutral"?"—":"◷"} ${escape(s.text)}</span>`;
-  const menu = (s, html) => html ? `<details class="rd-close-menu"><summary>${badge(s)} <span aria-hidden="true">⌄</span></summary><div class="rd-close-options">${html}</div></details>` : badge(s);
+  const badge = s => `<span class="rd-close-state rd-close-${s.tone}"><span class="rd-close-state-icon" aria-hidden="true">${s.tone==="ok"?"✓":s.tone==="neutral"?"—":"◷"}</span><span>${escape(s.text)}</span></span>`;
+  const floating = (id, label, title, html, kind="state") => `<button type="button" class="rd-close-trigger rd-close-trigger-${kind}" popovertarget="${id}" aria-label="${escape(title)}">${label}<span class="rd-close-chevron" aria-hidden="true"></span></button><div id="${id}" class="rd-close-options" popover="auto" aria-label="${escape(title)}"><div class="rd-close-pophead">${escape(title)}</div><div class="rd-close-popbody">${html}</div></div>`;
+  const menu = (s, html, id, title) => html ? floating(id,badge(s),title+" · "+s.text,html) : badge(s);
   const confirmar = label => `data-rd-fecho-confirm="${escape(label)}"`;
   const itemLabel = t => t.granularidade==="mensal" ? `${t.entidade.nome} · Avença · ${t.data.slice(0,7)}` : `${t.entidade.nome} · ${t.data.split("-").reverse().join("-")}`;
   const action = (t, target, label, emit=false) => `<button type="button" class="dash-fat-btn" ${attrs(t)} data-estado="${target}" ${emit?"data-confirmar-recibo":""} ${confirmar(`${label} — ${itemLabel(t)} — ${eur(t.valor)}`)}>${label}</button>`;
   const presenceAction = (p,pay) => `<button type="button" class="${pay?"btnPresEstado2":"btnPresEstado"}" data-pid="${escape(p.id)}" data-fs="${escape(p.financial_status||"normal")}" ${confirmar(`${pay?"Confirmar pagamento":"Confirmar envio do recibo"} — ${p.data_inicio} — ${eur(valorAtividade(p))}`)}>${pay?"Confirmar recebimento":"Confirmar envio do recibo"}</button>`;
   const circuito = (row,d,mode="daily") => `<button type="button" data-rd-fecho-circuito="${escape(mode)}" data-rd-fecho-day="${escape(d)}" data-rd-fecho-clinic="${row.entidade.nome==="Athletix"?"athletix":"joao-morais-web"}">${mode==="daily"?"Abrir faturação do dia":"Abrir movimentos do dia"}</button>`;
-  const renderRow = row => {
+  const renderRow = (row,index) => {
     const id = row.entidade.id;
     const nome = row.entidade.nome;
     const special = nome==="João Morais Web" || nome==="Athletix";
@@ -212,8 +213,8 @@ function renderFechoAnterior({rows, fecho, eur, escape, honorario, valorAtividad
       return `<div class="rd-close-item"><strong>${escape(d.split("-").reverse().join("-"))} · ${eur(valor)}</strong>${special?circuito(row,d):hasPdf?`<button type="button" data-rd-fecho-pdf-dia="${escape(d)}" data-rd-fecho-entity="${escape(id)}">PDF de faturação</button>`:'<small>Sem PDF diário configurado para estes movimentos.</small>'}</div>`;
     }).join("");
     const mensal = `<button type="button" class="rd-recibo-mensal rd-primary" data-entidade="${escape(id)}" data-mes="${chave}" data-rd-fecho-monthly>PDF mensal</button>`;
-    const dailyMenu = fecho.erro?'<span class="rd-muted">Diária indisponível</span>':`<details class="rd-close-menu rd-close-daily"><summary>Faturação diária ⌄</summary><div class="rd-close-options">${daily||'<small>Sem atividade diária neste mês.</small>'}</div></details>`;
-    return {doc,pay,html:`<tr><td><button class="rd-clinic-link" data-rd-entidade="${escape(id)}">${escape(nome)} →</button></td><td class="rd-num">${eur(row.hon+(row.honAtividade||0))}</td><td class="rd-num rd-close-border">${fecho.erro?"—":eur(positivos.reduce((s,r)=>s+honorario(r),0)+ps.reduce((s,p)=>s+valorAtividade(p),0))}</td><td>${menu(doc,doc.applicable?docOptions:"")}</td><td><div class="rd-close-docs">${mensal}${dailyMenu}</div></td><td>${menu(pay,pay.applicable?payOptions:"")}</td></tr>`};
+    const dailyMenu = fecho.erro?'<span class="rd-muted">Diária indisponível</span>':floating(`rd-close-day-${index}`,"Faturação diária",`Faturação diária · ${nome} · ${fecho.label}`,daily||'<small>Sem atividade diária neste mês.</small>',"daily");
+    return {doc,pay,html:`<tr><td><button class="rd-clinic-link" data-rd-entidade="${escape(id)}">${escape(nome)} →</button></td><td class="rd-num">${eur(row.hon+(row.honAtividade||0))}</td><td class="rd-num rd-close-border">${fecho.erro?"—":eur(positivos.reduce((s,r)=>s+honorario(r),0)+ps.reduce((s,p)=>s+valorAtividade(p),0))}</td><td>${menu(doc,doc.applicable?docOptions:"",`rd-close-doc-${index}`,`Documentação · ${nome} · ${fecho.label}`)}</td><td><div class="rd-close-docs">${mensal}${dailyMenu}</div></td><td>${menu(pay,pay.applicable?payOptions:"",`rd-close-pay-${index}`,`Pagamento · ${nome} · ${fecho.label}`)}</td></tr>`};
   };
   const rendered = rows.map(renderRow);
   const docs = rendered.filter(r=>r.doc.applicable&&!r.doc.done).length;
@@ -221,7 +222,7 @@ function renderFechoAnterior({rows, fecho, eur, escape, honorario, valorAtividad
   const closed = rendered.filter(r=>r.doc.applicable&&r.pay.applicable&&r.doc.done&&r.pay.done).length;
   return {
     summary:`<section class="rd-close-summary"><h2>Fecho administrativo · ${periodo}</h2>${fecho.erro?'<p>Não foi possível carregar o mês anterior. Os honorários do período selecionado mantêm-se disponíveis.</p>':`<div class="rd-close-counts"><div><small>Documentação a conferir</small><strong>${docs}</strong></div><div><small>Pagamento a conferir</small><strong>${pays}</strong></div><div><small>Entidades concluídas</small><strong>${closed}</strong></div></div><small>Contagem de entidades, não de recibos.</small>`}</section>`,
-    table:`<section class="rd-panel"><div class="rd-panel-head"><h2>Clínicas e serviços (todas)</h2></div><div class="rd-table-wrap"><table class="rd-close-table"><thead><tr><th rowspan="2">Clínica / entidade</th><th class="rd-close-income-head">Rendimentos do mês</th><th colspan="4" class="rd-close-admin-head">Gestão administrativa · ${periodo}</th></tr><tr><th class="rd-num rd-close-income-head">Honorários</th><th class="rd-num rd-close-admin-head rd-close-border">Honorários anteriores</th><th class="rd-close-admin-head">Documentação</th><th class="rd-close-admin-head">Ações</th><th class="rd-close-admin-head">Pagamento</th></tr></thead><tbody>${rendered.map(r=>r.html).join("")||'<tr><td colspan="6">Sem entidades disponíveis.</td></tr>'}</tbody></table></div><p class="rd-close-legend">✓ Confirmado · ◷ Por conferir · — Sem registos. Gerar um PDF não confirma envio. Os estados são calculados a partir dos movimentos registados; não há confirmação em massa.</p></section><dialog class="rd-close-dialog"><form method="dialog"><button type="submit">Fechar e atualizar</button></form><div data-rd-close-host></div></dialog>`
+    table:`<section class="rd-panel rd-close-panel"><div class="rd-panel-head"><h2>Clínicas e serviços (todas)</h2></div><div class="rd-table-wrap"><table class="rd-close-table"><colgroup><col class="rd-col-entity"><col class="rd-col-income"><col class="rd-col-prev"><col class="rd-col-doc"><col class="rd-col-actions"><col class="rd-col-pay"></colgroup><thead><tr><th rowspan="2">Clínica / entidade</th><th class="rd-close-income-head">Rendimentos do mês</th><th colspan="4" class="rd-close-admin-head">Gestão administrativa · ${periodo}</th></tr><tr><th class="rd-num rd-close-income-head">Honorários</th><th class="rd-num rd-close-admin-head rd-close-border">Honorários anteriores</th><th class="rd-close-admin-head">Documentação</th><th class="rd-close-admin-head">Ações</th><th class="rd-close-admin-head">Pagamento</th></tr></thead><tbody>${rendered.map(r=>r.html).join("")||'<tr><td colspan="6">Sem entidades disponíveis.</td></tr>'}</tbody></table></div><p class="rd-close-legend">✓ Confirmado · ◷ Por conferir · — Sem registos. Gerar um PDF não confirma envio. Os estados são calculados a partir dos movimentos registados; não há confirmação em massa.</p></section><dialog class="rd-close-dialog"><form method="dialog"><button type="submit">Fechar e atualizar</button></form><div data-rd-close-host></div></dialog>`
   };
 }
 
@@ -367,7 +368,7 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
       .filter(presenca => presenca.financial_status !== 'honorarios_dispensados')
       .reduce((sum,presenca) => sum + Number(presenca.valor_calculado || 0),0);
     const fecho = fechoAnterior ? renderFechoAnterior({rows,fecho:fechoAnterior,eur,escape,honorario,valorAtividade,attrs,contaParaTotal,emailURL,accountant:ACCOUNTANT}) : null;
-    const income=`<section class="rd-income-summary" aria-label="Composição dos honorários">
+    const income=`<section class="rd-income-summary" aria-label="Composição dos honorários">${fecho?`<h2 class="rd-close-income-title">Rendimentos do mês · ${escape(periodoLabel)}</h2>`:""}
       <div class="rd-income-total"><span>Honorários registados</span><strong>${eur(total)}</strong></div>
       <dl>
         <div><dt>Atos clínicos</dt><dd>${eur(total-fixas)}</dd></div>
@@ -433,7 +434,7 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
       body=`<div class="rd-metrics">${metric('Honorários do período',c.hon+(c.honAtividade||0),'Valores registados')}${metric('Recebido confirmado',recebido(c)+(c.atividade||[]).filter(item=>item.financial_status==='pago').reduce((total,item)=>total+valorAtividade(item),0),'Controlo de faturação')}</div>${web || (c.atividade && !c.regs.length) ? '' : painelFaturacao(tsDaLinha(c))}${atividadeHTML}${documentoMensal}${days.length?`<section class="rd-panel"><div class="rd-panel-head"><h2>Dias de consulta</h2><small>${web?'Escolhe um dia para consultar as faturas e os recibos':'Escolhe um dia para abrir a listagem dos doentes'}</small></div><div class="rd-table-wrap"><table><thead><tr><th>Dia</th><th>Realizadas</th><th>Faltas</th><th>Dispensas</th><th class="rd-num">Honorários</th></tr></thead><tbody>${days.map(d=>{const regs=acts.filter(r=>r.data===d);const agenda=consultasAgenda.filter(consulta=>consulta.data===d && !regs.some(r=>r.appointment_id===consulta.id));return `<tr><td><button class="rd-clinic-link" data-rd-entidade="${escape(c.entidade.id)}" data-rd-dia="${escape(d)}">${dataFmt(d)} →</button></td><td>${regs.filter(r=>contaParaTotal(r.appt_status,r.financial_status)).length+agenda.filter(consulta=>!consulta.dispensada).length}</td><td>${regs.filter(r=>estado(r)==='Falta').length}</td><td>${regs.filter(r=>estado(r)==='Dispensa de honorários').length+agenda.filter(consulta=>consulta.dispensada).length}</td><td class="rd-num">${eur(regs.reduce((s,r)=>s+honorario(r),0))}</td></tr>`;}).join('')}</tbody></table></div></section>`:c.entidade.tipo!=='avenca'&&!c.atividade?'<section class="rd-panel"><div class="rd-empty">Sem consultas neste período.</div></section>':''}${avencas.length||c.entidade.tipo==='avenca'?`<section class="rd-panel"><div class="rd-panel-head"><h2>Avenças e componentes fixas</h2></div>${avencas.length?avencas.map(r=>`<div class="rd-task"><div><strong>${escape(String(r.data).slice(0,7))}</strong> · ${eur(honorario(r))}</div></div>`).join(''):'<div class="rd-empty">Sem registo de avença neste período.</div>'}</section>`:''}`;
     }
   }
-  return dashboardStyles()+`<div class="rd-dashboard"><div class="rd-actions">${back}</div><div class="rd-header"><div><h1>${escape(title)}</h1><div class="rd-muted">${escape(periodoLabel)}</div></div><div class="rd-period">${periodoHTML}</div></div>${body}<p class="rd-footer">Valores dos registos carregados do GC. O PDF não confirma envio nem pagamento.</p></div>`;
+  return dashboardStyles()+`<div class="rd-dashboard${!c && !reconciliacao && fechoAnterior?" rd-dashboard-close":""}"><div class="rd-actions">${back}</div><div class="rd-header"><div><h1>${escape(title)}</h1><div class="rd-muted">${escape(periodoLabel)}</div></div><div class="rd-period">${periodoHTML}</div></div>${body}<p class="rd-footer">Valores dos registos carregados do GC. O PDF não confirma envio nem pagamento.</p></div>`;
 }
 
 /* Documento de apoio ao recibo, não emite um recibo fiscal. Os valores
@@ -551,4 +552,94 @@ function dashboardStyles(){ return `<style>
 .rd-dashboard{color:#132d4b;font:14px/1.5 system-ui,sans-serif}.rd-dashboard *{box-sizing:border-box}.rd-dashboard h1{font-size:25px;margin:0;letter-spacing:-.6px}.rd-dashboard h2{font-size:16px;margin:0}.rd-dashboard small,.rd-muted{color:#617185;font-size:12px}.rd-header{display:flex;justify-content:space-between;gap:16px;align-items:center;flex-wrap:wrap;margin:14px 0 22px}.rd-period{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.rd-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-bottom:22px}.rd-metric{background:#fff;border:1px solid #e0e6ed;border-radius:11px;padding:16px;display:flex;flex-direction:column}.rd-metric:first-child{border-top:3px solid #123858}.rd-metric strong{font-size:26px;letter-spacing:-.7px;font-variant-numeric:tabular-nums;margin:6px 0}.rd-panel{background:#fff;border:1px solid #e0e6ed;border-radius:12px;overflow:hidden;margin-bottom:20px}.rd-panel-head{padding:16px 18px;border-bottom:1px solid #e0e6ed;display:flex;justify-content:space-between;gap:12px;align-items:center;flex-wrap:wrap}.rd-dashboard button{font:inherit;color:#132d4b;border:1px solid #dce4ed;border-radius:7px;padding:7px 10px;background:#fff;cursor:pointer}.rd-dashboard button.rd-primary{background:#123858;color:#fff;border-color:#123858}.rd-dashboard button:disabled{opacity:.6;cursor:wait}.rd-dashboard button:focus-visible,.rd-dashboard summary:focus-visible{outline:2px solid #185fa5;outline-offset:3px}.rd-actions{display:flex;gap:6px;flex-wrap:wrap}.rd-task{display:flex;justify-content:space-between;gap:16px;padding:12px 18px;border-bottom:1px solid #e0e6ed;align-items:center}.rd-task:last-child{border:0}.rd-badge{display:inline-block;font-size:12px;background:#fff4df;color:#865416;padding:3px 7px;border-radius:5px}.rd-badge.pago{color:#25654c;background:#eaf5ef}.rd-entity{border-bottom:1px solid #e0e6ed}.rd-entity:last-child{border:0}.rd-entity summary{display:grid;grid-template-columns:minmax(160px,2fr) 1fr 1fr minmax(130px,1.3fr);gap:14px;align-items:center;padding:16px 18px;cursor:pointer;list-style:none}.rd-entity summary::-webkit-details-marker{display:none}.rd-entity summary strong{display:block}.rd-entity[open] summary{background:#f3f6fa}.rd-entity[open] .rd-open{display:none}.rd-num{text-align:right;font-variant-numeric:tabular-nums}.rd-table-wrap{overflow:auto}.rd-dashboard table{border-collapse:collapse;width:100%;font-size:13px}.rd-dashboard th{font-weight:500;color:#617185;text-align:left;background:#f5f7fa}.rd-dashboard td,.rd-dashboard th{padding:12px 18px;border-bottom:1px solid #e0e6ed}.rd-dashboard tr:last-child td{border:0}.rd-note{background:#f0f5fa;padding:12px 18px;font-size:12px;color:#51647b}.rd-detail{padding:16px 18px}.rd-table-head{display:grid;grid-template-columns:minmax(160px,2fr) 1fr 1fr minmax(130px,1.3fr);gap:14px;padding:10px 18px;background:#f5f7fa;color:#617185;font-size:12px}.rd-empty{padding:18px;color:#617185}.rd-extra summary{cursor:pointer;padding:16px 18px}.rd-footer{color:#617185;font-size:12px}@media(max-width:650px){.rd-metrics{grid-template-columns:1fr 1fr}.rd-entity summary{grid-template-columns:1fr 1fr}.rd-table-head{display:none}.rd-task{align-items:flex-start;flex-direction:column}.rd-metric strong{font-size:22px}.rd-dashboard td,.rd-dashboard th{padding:10px}.rd-num{text-align:left}}@media(pointer:coarse){.rd-dashboard button{min-height:44px}}
 
 .rd-dashboard button.rd-clinic-link{border:0;background:none;padding:4px 0;color:#123858;font-weight:600;text-align:left;text-decoration:underline;text-underline-offset:3px}
+
+/* Dashboard mensal: apresentação isolada; popovers nativos não ocupam espaço na tabela. */
+.rd-dashboard-close>.rd-actions:empty{display:none}
+.rd-dashboard-close .rd-header{margin:8px 0 12px;gap:8px}
+.rd-dashboard-close h1{font-size:23px}
+.rd-dashboard-close .rd-overview-split{gap:12px;margin-bottom:12px;grid-template-columns:minmax(0,1.12fr) minmax(0,1fr)}
+.rd-dashboard-close .rd-overview-split .rd-income-summary{grid-template-columns:minmax(0,1.1fr) minmax(0,2.25fr);align-content:start;align-items:start;gap:9px 12px;padding:13px 15px;border-radius:12px;background:linear-gradient(112deg,#123858 5%,#0b487d 100%)}
+.rd-dashboard-close .rd-close-income-title{grid-column:1/-1;color:#fff;font-size:15px;line-height:1.3;text-transform:capitalize;letter-spacing:-.2px;border-bottom:1px solid #ffffff35;padding-bottom:7px}
+.rd-dashboard-close .rd-income-total span,.rd-dashboard-close .rd-income-summary dt{font-size:11px;line-height:1.25;color:#e3effb}
+.rd-dashboard-close .rd-income-total strong{font-size:clamp(23px,2.25vw,35px);line-height:1.15;letter-spacing:-.04em;font-variant-numeric:tabular-nums;white-space:nowrap;margin-top:3px}
+.rd-dashboard-close .rd-income-summary dl{gap:5px}
+.rd-dashboard-close .rd-income-summary dl div{border-inline-start:1px solid #9dbddd;padding-inline-start:8px}
+.rd-dashboard-close .rd-income-summary dd{font-size:clamp(15px,1.3vw,20px);line-height:1.2;font-variant-numeric:tabular-nums;white-space:nowrap;margin-top:5px}
+.rd-dashboard-close .rd-income-summary small{color:#c3d9ee;font-size:10px;line-height:1.2;display:block;margin-top:2px}
+.rd-dashboard-close .rd-close-summary{background:#fffaf0;border-color:#eddec8;border-radius:12px;padding:12px 14px}
+.rd-dashboard-close .rd-close-summary h2{font-size:15px;line-height:1.3;color:#4f3518;margin:0 0 8px;letter-spacing:-.15px}
+.rd-dashboard-close .rd-close-counts{gap:7px;margin-bottom:3px}
+.rd-dashboard-close .rd-close-counts div{border:1px solid #ead8ba;background:#fff3dd;border-radius:8px;padding:6px 9px;min-width:0}
+.rd-dashboard-close .rd-close-counts div:last-child{background:#edf7ef;border-color:#cfe6d5}
+.rd-dashboard-close .rd-close-counts small{font-size:11px;line-height:1.2;font-weight:600;color:#755014}
+.rd-dashboard-close .rd-close-counts div:last-child small,.rd-dashboard-close .rd-close-counts div:last-child strong{color:#246448}
+.rd-dashboard-close .rd-close-counts strong{font-size:22px;line-height:1.12;margin-top:3px;color:#133858}
+.rd-dashboard-close .rd-close-summary>small{font-size:10px}
+.rd-dashboard-close .rd-close-panel{margin-bottom:8px;border-radius:12px}
+.rd-dashboard-close .rd-close-panel .rd-panel-head{padding:9px 13px}
+.rd-dashboard-close .rd-close-panel .rd-panel-head h2{font-size:15px}
+.rd-dashboard-close .rd-close-table{table-layout:fixed;min-width:1000px;font-size:12px;line-height:1.25}
+.rd-close-table .rd-col-entity{width:24%}.rd-close-table .rd-col-income{width:11%}.rd-close-table .rd-col-prev{width:11%}.rd-close-table .rd-col-doc{width:19%}.rd-close-table .rd-col-actions{width:22%}.rd-close-table .rd-col-pay{width:13%}
+.rd-dashboard-close .rd-close-table th{padding:5px 10px;font-size:11px;font-weight:600;line-height:1.25}
+.rd-dashboard-close .rd-close-table td{padding:4px 10px;vertical-align:middle;border-bottom:1px solid #e8eef4}
+.rd-dashboard-close .rd-close-table tbody tr:last-child td{border-bottom:0}
+.rd-dashboard-close .rd-close-table tbody tr:nth-child(even){background:#fbfdff}
+.rd-dashboard-close .rd-close-table tbody tr:hover{background:#f3f8fc}
+.rd-dashboard-close .rd-close-table th.rd-close-income-head{background:#e5f0ff;color:#23486c}
+.rd-dashboard-close .rd-close-table th.rd-close-admin-head{background:#fff1dc;color:#69491e}
+.rd-dashboard-close .rd-close-table .rd-num{text-align:right;font-weight:600;white-space:nowrap}
+.rd-dashboard-close .rd-close-table tbody td:nth-child(2){background:#eff6ff}
+.rd-dashboard-close .rd-close-table .rd-close-border{border-inline-start:1px solid #dfcfb5}
+.rd-dashboard-close .rd-close-table .rd-clinic-link{font-size:12px;line-height:1.2;padding:2px 0}
+.rd-dashboard-close .rd-close-docs{display:flex;flex-wrap:nowrap;gap:5px;align-items:center}
+.rd-dashboard-close .rd-close-table .rd-close-docs>button,.rd-dashboard-close .rd-close-trigger{font-size:11px;font-weight:600;line-height:1.2;min-height:25px;padding:3px 7px;border-radius:7px}
+.rd-dashboard-close .rd-close-table .rd-close-docs>button.rd-primary{color:#174a7a;background:#fff;border-color:#a6bfd9;white-space:nowrap}
+.rd-dashboard-close .rd-close-table .rd-close-docs>button.rd-primary:hover{background:#e9f2fd;border-color:#5488b9}
+.rd-dashboard-close .rd-close-trigger{display:inline-flex;align-items:center;justify-content:space-between;gap:5px;max-width:100%;text-align:left;background:#fff;border-color:#dbe5ef}
+.rd-dashboard-close .rd-close-trigger-state{width:100%}
+.rd-dashboard-close .rd-close-trigger-daily{white-space:nowrap;color:#174a7a;border-color:#a6bfd9}
+.rd-dashboard-close .rd-close-trigger:hover,.rd-dashboard-close .rd-close-trigger:has(+.rd-close-options:popover-open){border-color:#6e9ac4;background:#f0f6ff}
+.rd-dashboard-close .rd-close-chevron{display:inline-block;width:6px;height:6px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg);margin:0 2px 3px 1px;flex-shrink:0;color:#526b85}
+.rd-dashboard-close .rd-close-state{display:inline-flex;align-items:center;gap:5px;font-size:11px;line-height:1.2;font-weight:600}
+.rd-dashboard-close .rd-close-state-icon{display:inline-grid;place-items:center;flex:0 0 16px;width:16px;height:16px;border-radius:50%;font-size:13px;line-height:1}
+.rd-dashboard-close .rd-close-ok{color:#177047}.rd-dashboard-close .rd-close-ok .rd-close-state-icon{background:#e2f5e8;color:#177047}
+.rd-dashboard-close .rd-close-pending{color:#87540a}.rd-dashboard-close .rd-close-pending .rd-close-state-icon{background:#fff0d1;color:#9b6208}
+.rd-dashboard-close .rd-close-neutral{color:#657589}.rd-dashboard-close .rd-close-neutral .rd-close-state-icon{background:#eaf0f6;color:#657589}
+.rd-dashboard-close .rd-close-options[popover]{position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(330px,calc(100vw - 24px));min-width:0;max-height:min(350px,calc(100vh - 24px));overflow:auto;padding:0;border:1px solid #ccdae8;border-radius:10px;background:#fff;color:#132d4b;box-shadow:0 10px 32px #102e4c30;white-space:normal;text-align:left;overscroll-behavior:contain}
+.rd-dashboard-close .rd-close-pophead{position:sticky;top:0;z-index:1;background:#edf4fc;border-bottom:1px solid #dce5ef;padding:9px 11px;font-size:12px;font-weight:700;line-height:1.35}
+.rd-dashboard-close .rd-close-popbody{padding:4px 10px 8px}
+.rd-dashboard-close .rd-close-item{gap:4px;padding:7px 0}
+.rd-dashboard-close .rd-close-popbody button{font-size:12px;line-height:1.25;padding:5px 8px}
+.rd-dashboard-close .rd-close-legend{font-size:10px;line-height:1.35;margin:0;padding:8px 12px;color:#617185}
+.rd-dashboard-close .rd-footer{font-size:10px;margin:6px 0}
+@supports(position-area:bottom span-right){
+ .rd-dashboard-close .rd-close-options[popover]{inset:auto;margin:4px 0;position-area:bottom span-right;position-try-fallbacks:flip-block,flip-inline,flip-block flip-inline}
+}
+@media(max-width:1100px){.rd-dashboard-close .rd-overview-split{grid-template-columns:1fr}}
+@media(max-width:650px){.rd-dashboard-close .rd-overview-split .rd-income-summary{grid-template-columns:1fr}.rd-dashboard-close .rd-income-summary dl{grid-template-columns:repeat(3,minmax(0,1fr))}}
+/* Compactar em portáteis: não reduzir os estados a ícones sem texto. */
+@media(min-width:1101px) and (max-height:850px) and (pointer:fine){
+ .rd-dashboard-close .rd-header{margin:4px 0 8px;line-height:1.2}
+ .rd-dashboard-close .rd-header>div:first-child>.rd-muted{display:none}
+ .rd-dashboard-close .rd-overview-split{margin-bottom:8px;gap:10px}
+ .rd-dashboard-close .rd-overview-split .rd-income-summary{padding:9px 13px;gap:6px 10px}
+ .rd-dashboard-close .rd-close-income-title{padding-bottom:4px}
+ .rd-dashboard-close .rd-income-summary dl{grid-template-columns:.85fr .85fr 1.3fr}
+ .rd-dashboard-close .rd-income-summary dd{margin-top:3px}
+ .rd-dashboard-close .rd-close-summary{padding:9px 12px}
+ .rd-dashboard-close .rd-close-summary h2{margin-bottom:5px}
+ .rd-dashboard-close .rd-close-counts div{padding:4px 8px}
+ .rd-dashboard-close .rd-close-summary>small{display:block;line-height:1.2}
+ .rd-dashboard-close .rd-close-panel .rd-panel-head{padding:5px 12px;line-height:1.3}
+ .rd-dashboard-close .rd-close-table th{padding:3px 9px}
+ .rd-dashboard-close .rd-close-table td{padding:2px 9px}
+ .rd-dashboard-close .rd-close-table .rd-close-docs>button,.rd-dashboard-close .rd-close-trigger{min-height:23px;padding:2px 6px}
+ .rd-dashboard-close .rd-close-legend{padding:5px 10px}
+ .rd-dashboard-close .rd-footer{margin:3px 0}
+}
+@supports(position-area:bottom span-right){
+ .rd-dashboard-close .rd-close-options[popover]{max-height:min(350px,calc(50dvh - 24px))}
+}
+@media(pointer:coarse){.rd-dashboard-close .rd-close-table .rd-close-docs>button,.rd-dashboard-close .rd-close-trigger{min-height:40px}}
+
 </style>`; }
