@@ -3069,7 +3069,10 @@ ${pendVencidos.length > 0 ? `
           inlinePanel.hidden = false;
           btn.setAttribute("aria-expanded","true");
           openUnified(entidadeDia,mode,mesDaClinica(key),day);
-          inlinePanel.scrollIntoView({block:"nearest"});
+          const list = month.querySelector(".rd-year-daily-list");
+          if (inlinePanel.getBoundingClientRect().left <= list.getBoundingClientRect().left + 1) {
+            inlinePanel.scrollIntoView({block:"nearest"});
+          }
         });
       });
     }
