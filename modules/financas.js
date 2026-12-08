@@ -1554,7 +1554,7 @@ function buildDashboardRendimentosHTML(ctx) {
   }
   return renderRendimentosDashboard({
     clinicas: porClinica, entidades, registos: registosFiltrados,
-    tarefas: tarefasFaturacao, consultasAgenda: ctx.consultasAgenda, presencas, entidadesAtividade: ctx.externalBilling, reconciliacao: ctx.reconciliacao, periodoHTML: periodBarHTML, periodoLabel: navLabel,
+    tarefas: tarefasFaturacao, consultasAgenda: ctx.consultasAgenda, agendaClinica: ctx.agendaClinica, estadoAgenda: ctx.estadoAgenda, presencas, entidadesAtividade: ctx.externalBilling, reconciliacao: ctx.reconciliacao, periodoHTML: periodBarHTML, periodoLabel: navLabel,
     eur: pgEur, escape: escapeHtml, contaParaTotal, selecao: selecaoDashboard, mes, ano, anoAnalise: modoAtivo==="ano" ? Number(periodoIni.slice(0,4)) : null, classificarAto, faturacaoWeb: canViewAgendaFinance(G.role),
     todasEntidades: ctx.dashboard && canViewAgendaFinance(G.role), fechoAnterior: ctx.fechoAnterior || null,
   });
@@ -2547,18 +2547,26 @@ ${pendVencidos.length > 0 ? `
       ? renderClinicasExternas(clinicasExternas,entidadeExterna,presencas,navLabel,pgEur,atividadeManual,canCreateExternal)
       : "";
 
-    let consultasAgenda = [];
+    let consultasAgenda = [], agendaClinica = [];
     const entidadeDia = entidades.find(entidade => entidade.id === selecaoDashboard.entidadeId);
+    const resumoAnualClinica = vistaGeral === "novo" && modoAtivo === "ano"
+      && entidadeDia && !selecaoDashboard.dia && !selecaoDashboard.pendencias;
+    let estadoAgenda = entidadeDia?.clinic_id ? "indisponivel" : "sem-agenda";
     if (vistaGeral === "novo" && vistaDashboard === "dashboard" && !selecaoDashboard.dia
         && !selecaoDashboard.pendencias && canViewAgendaFinance(G.role) && entidadeDia?.clinic_id
-        && ["João Morais Web", "Athletix"].includes(entidadeDia.nome)) {
+        && (resumoAnualClinica || ["João Morais Web", "Athletix"].includes(entidadeDia.nome))) {
       try {
         const { appointmentsFor } = await import("./agenda-financeiro.js");
         const bounds = monthBounds(`${ano}-${String(mes).padStart(2, "0")}-01`);
-        const marcacoes = await appointmentsFor(periodoIni || bounds.start, periodoFim || bounds.end, [entidadeDia.clinic_id]);
-        consultasAgenda = marcacoes
+        const marcacoes = await appointmentsFor(periodoIni || bounds.start, periodoFim || bounds.end, [entidadeDia.clinic_id],
+          {includePatientName:Boolean(resumoAnualClinica)});
+        const consultas = marcacoes.map(consulta=>({...consulta,data:lisbonDay(consulta.start_at)}));
+        consultasAgenda = consultas
           .filter(consulta => consulta.status === "done" || consulta.financial_status === "honorarios_dispensados")
-          .map(consulta => ({id:consulta.id, data:lisbonDay(consulta.start_at), dispensada:consulta.financial_status === "honorarios_dispensados"}));
+          .map(consulta => ({id:consulta.id, data:consulta.data, dispensada:consulta.financial_status === "honorarios_dispensados"}));
+        // As marcações abertas também permitem distinguir um estado financeiro desatualizado.
+        if (resumoAnualClinica) agendaClinica = consultas;
+        estadoAgenda = "ok";
       } catch (error) {
         console.error("Falha ao carregar os dias de consulta da Agenda:", error);
       }
@@ -2568,7 +2576,7 @@ ${pendVencidos.length > 0 ? `
       ? buildDashboardRendimentosHTML({
           entidades, registosFiltrados: registos, entClinicasTodas, clinicPricesByClinicId,
           controloFaturacao, presencas, mes, ano, modoAtivo, navLabel, periodoIni, periodoFim, selecaoDashboard,
-          consultasAgenda, conferencia: vistaDashboard === "faturacao", externalBilling, externalBillingId, reconciliacao: vistaDashboard === "reconciliacao", entidadesExternasHTML,
+          consultasAgenda, agendaClinica, estadoAgenda, conferencia: vistaDashboard === "faturacao", externalBilling, externalBillingId, reconciliacao: vistaDashboard === "reconciliacao", entidadesExternasHTML,
           dashboard: vistaDashboard === "dashboard", fechoAnterior,
         })
       : "";
@@ -2798,13 +2806,6 @@ ${pendVencidos.length > 0 ? `
         dialog.showModal();
         return;
       }
-      const monthLink = event.target.closest("[data-rd-open-month]");
-      if (monthLink) {
-        [ano,mes] = monthLink.dataset.rdOpenMonth.split("-").map(Number);
-        periodoIni = ""; periodoFim = "";
-        render().then(()=>content.querySelector(".rd-header h1")?.scrollIntoView({block:"start"}));
-        return;
-      }
       const button = event.target.closest("[data-rd-year-month]");
       if (!button) return;
       const month = button.dataset.rdYearMonth;
@@ -2889,27 +2890,33 @@ ${pendVencidos.length > 0 ? `
       let unifiedGeneration=0;
       const host=closeoutDialog.querySelector("[data-rd-close-host]");
       closeoutDialog.addEventListener("close",()=>{unifiedGeneration++;if(closeoutDialog.isConnected) render();});
-      const valid=()=>fechoAnterior&&!fechoAnterior.erro&&canViewAgendaFinance(G.role)&&closeoutDialog.isConnected;
-      function sourceFor(ent){
+      const valid=f=>f&&!f.erro&&canViewAgendaFinance(G.role)&&closeoutDialog.isConnected;
+      function sourceFor(ent,f){
+        if (f.clinica) return {
+          registos:computeClinicMetrics(ent.id,entidades,registos).regs.filter(r=>r.data?.startsWith(f.key+"-")),
+          presencas:presencas.filter(p=>p.entidade_id===ent.id&&p.data_inicio?.startsWith(f.key+"-")),
+        };
         return {
-          registos:fechoAnterior.clinicas.find(c=>c.id===ent.id)?.regs||fechoAnterior.registos.filter(r=>r.entidade_id===ent.id),
-          presencas:fechoAnterior.presencas.filter(p=>p.entidade_id===ent.id)
+          registos:f.clinicas.find(c=>c.id===ent.id)?.regs||f.registos.filter(r=>r.entidade_id===ent.id),
+          presencas:f.presencas.filter(p=>p.entidade_id===ent.id)
         };
       }
-      async function openUnified(ent,mode) {
-        if(!valid())return;
+      async function openUnified(ent,mode,f,day = "") {
+        if(!valid(f))return;
         const version=++unifiedGeneration;
-        const f=fechoAnterior, e=escapeHtml, source=sourceFor(ent);
+        const e=escapeHtml, source=sourceFor(ent,f);
         const special=["João Morais Web","Athletix"].includes(ent.nome);
         if(!closeoutDialog.open)closeoutDialog.showModal();
         host.innerHTML=`<div class="rd-unified-header"><div><h2>${e(ent.nome)}</h2><small>${e(f.label)}</small></div></div><div class="rd-unified-tabs"><button type="button" data-unified-tab="billing" aria-pressed="${mode==="billing"}">Faturação</button><button type="button" data-unified-tab="activity" aria-pressed="${mode==="activity"}">Ver atividade</button></div><div data-unified-body></div>`;
-        host.querySelectorAll("[data-unified-tab]").forEach(b=>b.onclick=()=>openUnified(ent,b.dataset.unifiedTab));
+        host.querySelectorAll("[data-unified-tab]").forEach(b=>b.onclick=()=>openUnified(ent,b.dataset.unifiedTab,f));
         const body=host.querySelector("[data-unified-body]");
-        const alive=()=>version===unifiedGeneration&&valid()&&closeoutDialog.open&&body.isConnected;
+        const alive=()=>version===unifiedGeneration&&valid(f)&&closeoutDialog.open&&body.isConnected;
         try{
           if(mode==="activity"){
-            const model=buildMonthlyInvoice({entidade:ent,...source,entidades,mes:f.key,contaParaTotal,classificarAto});
-            body.innerHTML=internalActivityBody({entidade:ent,...source,label:f.label,eur:pgEur,e,contaParaTotal,model});
+            const model=day ? null : buildMonthlyInvoice({entidade:ent,...source,entidades,mes:f.key,contaParaTotal,classificarAto});
+            const agenda = f.clinica ? agendaClinica.filter(consulta=>consulta.data.startsWith(f.key+"-")) : null;
+            body.innerHTML=internalActivityBody({entidade:ent,...source,agenda,day,label:f.label,eur:pgEur,e,contaParaTotal,model});
+            if (day) return;
             const input=body.querySelector("[data-rd-compare]"),output=body.querySelector("[data-rd-compare-result]");
             input.oninput=()=>{
               if(input.value===""){output.textContent="";return;}
@@ -2922,9 +2929,12 @@ ${pendVencidos.length > 0 ? `
           }
           if(special){
             body.textContent="A carregar os dias de faturação…";
-            const {appointmentsFor}=await import("./agenda-financeiro.js");
-            const bounds=monthBounds(f.key+"-01");
-            const bookings=ent.clinic_id?await appointmentsFor(bounds.start,bounds.end,[ent.clinic_id]):[];
+            let bookings = agendaClinica;
+            if (!f.clinica || estadoAgenda !== "ok") {
+              const {appointmentsFor}=await import("./agenda-financeiro.js");
+              const bounds=monthBounds(f.key+"-01");
+              bookings=ent.clinic_id?await appointmentsFor(bounds.start,bounds.end,[ent.clinic_id]):[];
+            }
             if(!alive())return;
             const days=new Set(source.registos.filter(r=>r.data&&r.tipo_acto!=="Avença mensal"&&contaParaTotal(r.appt_status,r.financial_status)).map(r=>r.data));
             bookings.filter(b=>b.status==="done").forEach(b=>days.add(lisbonDay(b.start_at)));
@@ -2953,7 +2963,7 @@ ${pendVencidos.length > 0 ? `
             ||source.presencas.some(p=>["recibo_enviado","pago"].includes(p.financial_status));
           const request=monthlyInvoiceText(model,f.label,pgEur),subject="Pedido de faturação · "+ent.nome+" · "+f.label;
           const link=emailURL(ACCOUNTANT,subject,request);
-          body.innerHTML=monthlyInvoiceBody(model,f.label,pgEur,e)+`<div class="rd-unified-actions"><button type="button" class="rd-primary" data-unified-pdf ${model.total<=0?"disabled":""}>Descarregar PDF</button>${!hasHistory&&link&&model.total>0?`<a class="rd-unified-mail" href="${e(link)}">Abrir na aplicação de email</a><button type="button" data-unified-eml>Preparar email com PDF (.eml)</button>`:""}</div><p role="status" data-unified-message></p><div class="rd-unified-status"><h3>Controlo administrativo</h3><p>${hasHistory?"Existem movimentos históricos. O PDF está disponível para conferência; não é preparado um novo pedido até rever o histórico.":"O pedido mensal não altera os movimentos de faturação existentes."}</p><p>As confirmações de envio, emissão e recebimento permanecem nos estados do Dashboard. O controlo mensal conjunto ainda requer validação.</p></div>`;
+          body.innerHTML=monthlyInvoiceBody(model,f.label,pgEur,e)+`<div class="rd-unified-actions"><button type="button" class="rd-primary" data-unified-pdf ${model.total<=0?"disabled":""}>Descarregar PDF</button>${!hasHistory&&link&&model.total>0?`<a class="rd-unified-mail" href="${e(link)}">Abrir na aplicação de email</a><button type="button" data-unified-eml>Preparar email com PDF (.eml)</button>`:""}</div><p role="status" data-unified-message></p><div class="rd-unified-status"><h3>Controlo administrativo</h3><p>${hasHistory?"Existem movimentos históricos. O PDF está disponível para conferência; não é preparado um novo pedido até rever o histórico.":"O pedido mensal não altera os movimentos de faturação existentes."}</p><p>${f.clinica?"A confirmação mensal conjunta está indisponível. Usa os movimentos na página da clínica.":"As confirmações de envio, emissão e recebimento permanecem nos estados do Dashboard. O controlo mensal conjunto ainda requer validação."}</p></div>`;
           const message=body.querySelector("[data-unified-message]");
           const prepare=async(kind,button)=>{
             if(!alive()||button.disabled||model.total<=0||(kind==="eml"&&hasHistory))return;
@@ -2982,11 +2992,21 @@ ${pendVencidos.length > 0 ? `
       }
       content.querySelectorAll("[data-rd-unified]").forEach(btn=>{
         btn.addEventListener("click",()=>{
-          if(!valid())return;
           const ent=entidades.find(e=>e.id===btn.dataset.rdUnifiedEntity),mode=btn.dataset.rdUnified;
           if(!ent||!["billing","activity"].includes(mode))return;
+          const key = btn.dataset.rdUnifiedMonth;
+          const day = btn.dataset.rdUnifiedDay || "";
+          let f = fechoAnterior;
+          if (key) {
+            if (!resumoAnualClinica || ent.id !== entidadeDia.id || btn.closest("[hidden]")
+                || !/^\d{4}-(0[1-9]|1[0-2])$/.test(key) || key.slice(0,4)!==periodoIni.slice(0,4)
+                || (day && !day.startsWith(key+"-"))) return;
+            const [year,month] = key.split("-").map(Number);
+            f = {clinica:true,key,label:mesLabel(year,month),historico:controloFaturacao};
+          }
+          if(!valid(f))return;
           btn.closest("[popover]")?.hidePopover?.();
-          openUnified(ent,mode);
+          openUnified(ent,mode,f,day);
         });
       });
       content.querySelectorAll("[data-rd-fecho-circuito]").forEach(btn=>{

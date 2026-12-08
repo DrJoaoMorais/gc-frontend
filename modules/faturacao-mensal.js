@@ -41,19 +41,42 @@ export function monthlyInvoiceHTML(model,label,eur,e) {
   return `<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>Faturação — ${e(model.entity)} — ${e(label)}</title><style>body{font:13px/1.5 Arial,sans-serif;color:#132d4b;margin:24px}h2{font-size:20px;margin:0}h3{margin-top:24px;font-size:15px}.rd-muted{color:#617185}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 9px;border-bottom:1px solid #dce4ed}th{background:#edf4fc}.rd-num{text-align:right;white-space:nowrap}tr{break-inside:avoid}thead{display:table-header-group}@page{size:A4;margin:16mm}</style></head><body>${monthlyInvoiceBody(model,label,eur,e)}</body></html>`;
 }
 
-export function internalActivityBody({entidade,registos,presencas,label,eur,e,contaParaTotal,model}) {
+export function internalActivityBody({entidade,registos,presencas,label,eur,e,contaParaTotal,model,agenda = null,day = ""}) {
   const dates=new Map();
   const get=d=>{if(!dates.has(d))dates.set(d,{registos:[],presencas:[]});return dates.get(d);};
   const unique=rows=>[...new Map(rows.map(r=>[r.id,r])).values()];
-  for(const r of unique(registos))if(r.data&&r.tipo_acto!=="Avença mensal")get(r.data).registos.push(r);
+  const byAppointment = new Map((agenda || []).map(consulta=>[consulta.id,consulta]));
+  const covered = new Set();
+  for (const r of unique(registos)) {
+    if (!r.data || r.tipo_acto==="Avença mensal") continue;
+    const consulta = byAppointment.get(r.appointment_id);
+    covered.add(r.appointment_id);
+    get(r.data).registos.push(consulta ? {...r,agendaStatus:consulta.status,
+      dispensaAgenda:consulta.financial_status==="honorarios_dispensados"} : r);
+  }
+  for (const consulta of byAppointment.values()) {
+    if (covered.has(consulta.id)) continue;
+    if (!["done","cancelled","no_show","honorarios_dispensados"].includes(consulta.status)
+        && consulta.financial_status !== "honorarios_dispensados") continue;
+    get(consulta.data).registos.push({patients:consulta.patients,tipo_acto:consulta.procedure_type,
+      agendaStatus:consulta.status,dispensaAgenda:consulta.financial_status==="honorarios_dispensados",semRegistoFinanceiro:true});
+  }
   for(const p of unique(presencas))if(p.data_inicio)get(p.data_inicio).presencas.push(p);
   const hv=r=>contaParaTotal(r.appt_status,r.financial_status)?Number(r.valor||0):0;
   const pv=r=>r.financial_status==="honorarios_dispensados"?0:Number(r.valor_calculado||0);
-  const estado=r=>r.financial_status==="honorarios_dispensados"?"Dispensa":String(r.appt_status||"").toLowerCase()==="no_show"?"Falta":contaParaTotal(r.appt_status,r.financial_status)?"Realizado":"Por realizar";
-  const days=[...dates].sort(([a],[b])=>b.localeCompare(a)).map(([date,items])=>{
+  const estado=r=>{
+    if (!agenda) return r.financial_status==="honorarios_dispensados"?"Dispensa":String(r.appt_status||"").toLowerCase()==="no_show"?"Falta":contaParaTotal(r.appt_status,r.financial_status)?"Realizado":"Por realizar";
+    const status=String(r.agendaStatus||r.appt_status||"").toLowerCase();
+    if (status==="cancelled") return "Cancelada";
+    if (status==="no_show") return "Falta";
+    if (r.dispensaAgenda || status==="honorarios_dispensados" || r.financial_status==="honorarios_dispensados") return "Dispensa";
+    return status==="done" || contaParaTotal(r.appt_status,r.financial_status) ? "Realizado" : "Por realizar";
+  };
+  const days=[...dates].filter(([date])=>!day||date===day).sort(([a],[b])=>b.localeCompare(a)).map(([date,items])=>{
     const total=items.registos.reduce((s,r)=>s+hv(r),0)+items.presencas.reduce((s,r)=>s+pv(r),0);
-    return `<details class="rd-unified-activity-day"><summary><span>${e(date.split("-").reverse().join("-"))} · ${items.registos.length+items.presencas.length} registo(s)</span><strong>${e(eur(total))} ⌄</strong></summary><div class="rd-table-wrap"><table><thead><tr><th>Doente / atividade</th><th>Ato / descrição</th><th>Estado</th><th class="rd-num">Honorários</th></tr></thead><tbody>${items.registos.map(r=>`<tr><td>${e(r.patients?.full_name||"Nome não disponível")}</td><td>${e(r.tipo_acto||"Ato não identificado")}</td><td>${e(estado(r))}</td><td class="rd-num">${e(eur(hv(r)))}</td></tr>`).join("")}${items.presencas.map(p=>`<tr><td>Atividade externa</td><td>${e(p.descricao||"Atividade registada")}</td><td>${p.financial_status==="honorarios_dispensados"?"Dispensa":"Registada"}</td><td class="rd-num">${e(eur(pv(p)))}</td></tr>`).join("")}</tbody></table></div></details>`;
+    return `<details class="rd-unified-activity-day"${day?" open":""}><summary><span>${e(date.split("-").reverse().join("-"))} · ${items.registos.length+items.presencas.length} registo(s)</span><strong>${e(eur(total))} ⌄</strong></summary><div class="rd-table-wrap"><table><thead><tr><th>Doente / atividade</th><th>Ato / descrição</th><th>Estado</th><th class="rd-num">Honorários</th></tr></thead><tbody>${items.registos.map(r=>`<tr><td>${e(r.patients?.full_name||"Nome não disponível")}</td><td>${e(r.tipo_acto||"Ato não identificado")}</td><td>${e(estado(r))}</td><td class="rd-num">${r.semRegistoFinanceiro?"—":e(eur(hv(r)))}</td></tr>`).join("")}${items.presencas.map(p=>`<tr><td>Atividade externa</td><td>${e(p.descricao||"Atividade registada")}</td><td>${p.financial_status==="honorarios_dispensados"?"Dispensa":"Registada"}</td><td class="rd-num">${e(eur(pv(p)))}</td></tr>`).join("")}</tbody></table></div></details>`;
   }).join("");
+  if (day) return `<h2>Ver atividade — ${e(entidade.nome)}</h2><p class="rd-muted">Conferência interna · ${e(day.split("-").reverse().join("-"))}</p>${days||'<p class="rd-muted">Sem atividade registada neste dia.</p>'}`;
   return `<h2>Ver atividade — ${e(entidade.nome)}</h2><p class="rd-muted">${e(label)} · Conferência interna; não gera pedido de faturação.</p>${days||'<p class="rd-muted">Sem atividade diária registada neste mês.</p>'}${model.fixed.map(r=>`<div class="rd-unified-amount"><span>${e(r.label)}</span><strong>${e(eur(r.cents/100))}</strong></div>`).join("")}<div class="rd-unified-amount"><strong>Total de honorários</strong><strong>${e(eur(model.total/100))}</strong></div><div class="rd-unified-compare"><label>Valor comunicado pela entidade (€) <input type="number" step="0.01" min="0" data-rd-compare placeholder="0,00"></label><output data-rd-compare-result aria-live="polite"></output><small>Comparação local, não altera os registos nem confirma pagamentos.</small></div>`;
 }
 
