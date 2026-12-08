@@ -140,11 +140,11 @@ function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtivid
   const html = meses.map((mes,i)=>{
     const nome = nomeMes.format(new Date(Date.UTC(ano,i,1)));
     const chave = `${ano}-${String(i+1).padStart(2,'0')}`;
-    const {detalhe,estados} = administracaoDoMes(chave);
+    const {fixos,porDia,externas,estados} = administracaoDoMes(chave);
     return `<section class="rd-year-month" data-rd-year-detail="${i}" ${i===ativo?'':'hidden'}>
       <section class="rd-year-admin">
         <header><h3>Faturação · ${escape(nome)} ${ano}</h3>
-          ${acessoAdministrativo ? (faturacaoDiaria ? acao(chave,'billing','PDF e email do dia') : '') : `<button type="button" class="rd-recibo-mensal rd-primary" data-entidade="${escape(row.entidade.id)}" data-mes="${chave}">PDF mensal</button>`}
+          ${acessoAdministrativo ? acao(chave,'activity','Conferir mês') : `<button type="button" class="rd-recibo-mensal rd-primary" data-entidade="${escape(row.entidade.id)}" data-mes="${chave}">PDF mensal</button>`}
         </header>
         <div class="rd-year-month-values">
           <span>Consultas e atos <strong>${eur(mes.consultas)}</strong></span>
@@ -152,25 +152,26 @@ function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtivid
           ${mes.registos.length ? `<span>Outra atividade <strong>${eur(mes.atividade)}</strong></span>` : ''}
           <span>Total <strong>${eur(totais[i])}</strong></span>
         </div>
-        <p class="rd-year-notice">${faturacaoDiaria ? 'Um PDF e um email por dia. Confirmações no circuito de faturação.' : 'As confirmações de envio, emissão e recebimento são feitas por movimento.'}</p>
-        ${acessoAdministrativo && !faturacaoDiaria ? `<div data-rd-monthly-actions="${chave}"></div>` : '<div data-rd-inline-billing></div>'}
+        ${acessoAdministrativo ? `<div data-rd-monthly-actions="${chave}"></div>` : ''}
         ${estados ? `<div class="rd-year-admin-status">${estados}</div>` : ''}
-        ${detalhe ? `<details class="rd-year-movements"><summary>Movimentos e confirmações</summary>${detalhe}</details>` : ''}
+        ${fixos}
+        ${mes.dias.size ? `<section class="rd-year-days"><h3>Dias e honorários · ${escape(nome)}</h3>
+          <ul>${[...mes.dias].sort(([a],[b])=>b.localeCompare(a)).map(([dia,valor])=>`<li>
+            <div class="rd-year-day-heading"><strong>${dataFmt(dia)} · ${eur(valor)}</strong>
+              ${acessoAdministrativo ? acao(chave,'activity','Ver atividade',dia) : `<button type="button" class="rd-clinic-link" data-rd-entidade="${escape(row.entidade.id)}" data-rd-dia="${escape(dia)}">Ver atividade</button>`}
+              ${faturacaoDiaria && (valor > 0 || consultasAgenda.some(consulta=>consulta.data===dia && consulta.status==='done' && !estadoExcecional(consulta.status,consulta.financial_status))) ? acao(chave,'billing','Ações deste dia',dia) : ''}
+            </div>${porDia.get(dia) || ''}
+          </li>`).join('')}</ul></section>` : ''}
+        ${externas}
+        <div data-rd-inline-activity></div>
+        ${faturacaoDiaria ? `<section class="rd-year-daily"><h3>Faturação diária</h3><div data-rd-daily-actions="${chave}"></div></section>` : ''}
       </section>
       <div class="rd-year-breakdown">
         <section class="rd-year-types"><h3>Tipos de ato · ${escape(nome)}</h3>
           <div class="rd-year-type-grid">${TIPOS_ATO_ANUAL.map(([key,label])=>botaoTipo(i,key,label,mes.porTipo[key])).join('')}</div>
           <div data-rd-inline-type></div>
         </section>
-        <section class="rd-year-days">
-          <header><h3>Dias e honorários · ${escape(nome)}</h3>${acessoAdministrativo ? acao(chave,'activity','Conferir mês') : ''}</header>
-          ${mes.dias.size ? `<ul>${[...mes.dias].sort(([a],[b])=>a.localeCompare(b)).map(([dia,valor])=>`<li>
-            <span>${dataFmt(dia)}</span><strong>${eur(valor)}</strong>
-            ${acessoAdministrativo ? acao(chave,'activity','Ver atividade',dia) : `<button type="button" class="rd-clinic-link" data-rd-entidade="${escape(row.entidade.id)}" data-rd-dia="${escape(dia)}">Ver atividade</button>`}</li>`).join('')}</ul>`:''}
-          ${mes.registos.length ? `<ul>${mes.registos.map(item=>`<li><span>${dataFmt(item.data_inicio)} · ${escape(item.descricao || 'Atividade registada')}</span><span>${eur(valorAtividade(item))}</span>${acessoAdministrativo ? acao(chave,'activity','Ver atividade',item.data_inicio) : ''}</li>`).join('')}</ul>`:''}
-          <div data-rd-inline-activity></div>
-          ${mes.dias.size || mes.registos.length || mes.avencas ? '' : '<p class="rd-empty">Sem atividade registada neste mês.</p>'}
-        </section>
+
       </div>
     </section>`;
   }).join('');
@@ -488,14 +489,28 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
           const doMes = tsDaLinha(c).filter(t=>t.data?.startsWith(chave+'-'));
           const externas = (c.atividade || []).filter(item=>item.data_inicio?.startsWith(chave+'-'));
           const avisos = new Map();
-          if (!clinicaFaturacaoDia) {
-            for (const tarefa of doMes) {
-              const labels = [estadoRecibo(tarefa),tarefa.estado==='pago'?'Recebido':'Pagamento por confirmar'];
-              for (const label of labels) avisos.set(label,(avisos.get(label) || 0)+1);
-            }
+          const porDia = new Map();
+          const fixos = [];
+          for (const tarefa of doMes) {
+            const fixa = tarefa.granularidade==='mensal';
+            const circuitoDiario = clinicaFaturacaoDia && !fixa;
+            const labels = [estadoRecibo(tarefa)];
+            if (!circuitoDiario || clinicaFaturacaoDia==='athletix') labels.push(tarefa.estado==='pago'?'Recebido':'Pagamento por confirmar');
+            for (const label of labels) avisos.set(label,(avisos.get(label) || 0)+1);
+            const envioAthletix = clinicaFaturacaoDia==='athletix' && tarefa.granularidade==='dia' && !tarefa.enviadoEm && tarefa.estado==='por_enviar'
+              ? `<button type="button" class="dash-fat-btn" ${attrs(tarefa)} data-estado="enviado_contabilista">Marcar pedido enviado</button>` : '';
+            const recebimentoAthletix = clinicaFaturacaoDia==='athletix' && tarefa.granularidade==='dia' && tarefa.estado!=='pago'
+              ? `<button type="button" class="dash-fat-btn" ${attrs(tarefa)} data-estado="pago">Marcar como recebido</button>` : '';
+            const html = `<div class="rd-year-movement">
+              ${fixa ? `<strong>${escape(tarefa.entidade.nome)} · ${eur(tarefa.valor)}</strong>` : ''}
+              <div>${labels.map(label=>`<span class="rd-badge">${label}</span>`).join(' ')}</div>
+              ${circuitoDiario ? `<div class="rd-actions">${envioAthletix}${recebimentoAthletix}</div>` : acoes(tarefa,false)}
+            </div>`;
+            if (fixa) fixos.push(html);
+            else porDia.set(tarefa.data,(porDia.get(tarefa.data) || '') + html);
           }
           return {
-            detalhe:(doMes.length ? painelFaturacao(doMes,clinicaFaturacaoDia ? c.entidade : null,'Movimentos de faturação',faturacaoWeb ? chave : '') : '') + renderAtividade(externas),
+            fixos:fixos.join(''),porDia,externas:renderAtividade(externas),
             estados:[...avisos].map(([label,total])=>`<span class="rd-badge">${label} · ${total}</span>`).join(''),
           };
         }});
@@ -570,11 +585,11 @@ function dashboardStyles(){ return `<style>
 .rd-year-admin [data-unified-eml]{order:-1}
 .rd-year-admin [data-unified-message]:empty{display:none}
 .rd-year-admin-status{display:flex;flex-wrap:wrap;gap:4px;margin-top:6px}
-.rd-year-movements{margin-top:8px}
-.rd-year-movements>summary{color:#1768b1;cursor:pointer;font-weight:600}
-.rd-year-breakdown{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:16px}
-.rd-year-days ul{max-height:210px;overflow:auto}
-.rd-year-days li>strong{margin-inline-start:auto}
+.rd-year-days,.rd-year-daily{margin-top:12px}
+.rd-year-movement,.rd-year-day-heading{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap}
+.rd-year-movement .rd-actions{margin-inline-start:auto}
+.rd-year-month .rd-year-days li{display:grid;justify-content:stretch;gap:4px;padding-block:6px}
+
 .rd-reconciliation-days{margin:10px 18px}
 .rd-reconciliation-days summary{cursor:pointer;color:#123858;font-weight:600}
 .rd-reconciliation-days ul{list-style:none;padding:0}

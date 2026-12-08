@@ -101,8 +101,9 @@ async function abrirPdfPedido(popup, pedido) {
   }
 }
 
-export function renderFaturacao(content, back, {day, dailyClinic = ''} = {}) {
+export function renderFaturacao(content, back, {day, dailyClinic = '', acoesNaClinica = false} = {}) {
   const dailyBilling = Boolean(dailyClinic);
+  const mostrarMovimentos = !dailyBilling || acoesNaClinica && dailyClinic === "joao-morais-web";
   const isAthletixDay = dailyClinic === 'athletix';
   const clinicName = isAthletixDay ? 'Athletix' : 'João Morais Web';
   const today = lisbonDay(new Date());
@@ -241,7 +242,7 @@ export function renderFaturacao(content, back, {day, dailyClinic = ''} = {}) {
     result.innerHTML = `
       ${dailyBilling && start===end ? `<div class="gc-fat-footer gc-fat-day-actions">
         <button type="button" class="gc-btn-primary" data-download-day>Descarregar PDF</button>
-        <a href="#" class="gc-btn-primary" data-open-day-email>Abrir na aplicação de email</a>
+        ${acoesNaClinica ? '<button type="button" class="gc-btn-primary" data-email-dia>Preparar email com PDF</button>' : '<a href="#" class="gc-btn-primary" data-open-day-email>Abrir na aplicação de email</a>'}
       </div>` : ''}
 ${dailyBilling ? '' : `      <div class="gc-fat-counts" aria-label="Consultas neste período">
         <div><b>${visible.filter(available).length}</b><span>Sem pedido</span></div>
@@ -257,7 +258,7 @@ ${dailyBilling ? '' : `      <div class="gc-fat-counts" aria-label="Consultas ne
 `}
       <div class="gc-fat-scroll"><table class="gc-table" style="min-width:690px">
         <thead><tr>${dailyBilling ? '' : '<th scope="col">Selecionar</th>'}<th scope="col">Consulta</th><th scope="col">Estado do ato</th><th scope="col">Preço</th>
-        <th scope="col">Pedido</th>${dailyBilling ? '' : '<th scope="col">Recebimentos e transferências</th>'}</tr></thead>
+        <th scope="col">Pedido</th>${mostrarMovimentos ? '<th scope="col">Recebimentos e transferências</th>' : ''}</tr></thead>
         <tbody>${visible.map(row => {
           const sent = ownHistory.get(row.id);
           const label = row.patients?.full_name || 'Doente por confirmar';
@@ -291,7 +292,7 @@ ${dailyBilling ? '' : `      <div class="gc-fat-counts" aria-label="Consultas ne
             <td>${sent?.recibo_emitido_at ? '<strong style="background:#135e41;color:white;padding:4px 8px;border-radius:5px">✓ EMITIDA</strong>' : `<span class="gc-fat-tag">${e(rowStatus)}</span>`}${beforeStart && !sent && !historical(row) ? `<small>Início em ${e(activation.split('-').reverse().join('/'))}</small>` : ''}
               ${!foraPedido && isSent(sent) ? `<button class="gc-btn" data-issue="${sent.recibo_emitido_at ? 'corrigir_emissao' : 'emitida'}">${sent.recibo_emitido_at ? 'Corrigir emissão' : 'Confirmar emissão'}</button>` : ''}
               ${sent ? '<br><button class="gc-btn" data-open>Ver pedido</button>' : ''}</td>
-${dailyBilling ? '' : `            <td>${row.agendaClinicId !== webId || (!eligible(row) && !sent && !movements.some(([,field]) => row[field])) ? '—' : `<details class="gc-fat-moves"><summary>Movimentos · ${movements.filter(([,field]) => row[field]).length}/3</summary>${movements.map(([action,field,label], index) => row[field]
+${!mostrarMovimentos ? '' : `            <td>${row.agendaClinicId !== webId || (!eligible(row) && !sent && !movements.some(([,field]) => row[field])) ? '—' : `<details class="gc-fat-moves"${acoesNaClinica ? " open" : ""}><summary>Movimentos · ${movements.filter(([,field]) => row[field]).length}/3</summary>${movements.map(([action,field,label], index) => row[field]
               ? `<div>${e(label)} · ${e(lisbonDay(row[field]))}</div>`
               : row.agendaClinicId === webId && eligible(row) && (available(row) || sent) && price(row) > 0 && index === pendingMovement
                 ? `<button class="gc-btn" data-action="${action}">Confirmar: ${e(label.toLowerCase())}</button>`
@@ -303,7 +304,7 @@ ${dailyBilling ? '' : `            <td>${row.agendaClinicId !== webId || (!eligi
             <small>${e(clinicName)} · ${e(lisbonDay(booking.start_at).split('-').reverse().join('/'))}</small>
             <small>${e(booking.procedure_type || '')}</small></td>
           <td><span class="gc-fat-tag">${dispensa ? "Dispensa de honorários" : "Realizada"}</span></td>
-          <td>${dispensa ? e(euro(0)) : "—"}</td><td><span class="gc-fat-tag">${dispensa ? "Fora do pedido" : "Sem registo financeiro"}</span></td>
+          <td>${dispensa ? e(euro(0)) : "—"}</td><td><span class="gc-fat-tag">${dispensa ? "Fora do pedido" : "Sem registo financeiro"}</span></td>${mostrarMovimentos ? "<td>—</td>" : ""}
         </tr>`; }).join('')}</tbody>
       </table></div>
       ${visible.length || consultasSemRegisto.length ? '' : '<p>Sem consultas neste período.</p>'}
@@ -325,22 +326,35 @@ ${dailyBilling ? '' : `      ${start === end && visible.some(row => available(ro
       }
     };
     const pdfButton = result.querySelector('[data-download-day]');
-    if (pdfButton) pdfButton.onclick = async () => {
+    const emailButton = result.querySelector('[data-email-dia]');
+    async function prepararDocumentoDia(comEmail) {
       const pedido = pedidoDia();
       if (!pedido) return;
-      pdfButton.disabled = true;
+      if (comEmail && !billingEmailURL(pedido.recipient)) {
+        status.textContent = 'Configura os destinatários da Novo Cuidar para preparar o email.';
+        return;
+      }
+      const buttons = [pdfButton,emailButton].filter(Boolean);
+      buttons.forEach(button=>button.disabled=true);
       status.textContent = 'A gerar PDF…';
       try {
         const ficheiro = await gerarPdfPedido(pedido);
-        downloadFile(new Blob([ficheiro.bytes],{type:'application/pdf'}),ficheiro.name);
-        status.textContent = 'PDF pronto. Podes anexá-lo ao email.';
+        if (!pdfButton.isConnected) return;
+        if (comEmail) {
+          downloadFile(attachmentEmail(pedido.recipient,pedido.body,[ficheiro],{subject:pedido.subject}),ficheiro.name.replace(/\.pdf$/i,'.eml'));
+        } else {
+          downloadFile(new Blob([ficheiro.bytes],{type:'application/pdf'}),ficheiro.name);
+        }
+        status.textContent = comEmail ? 'Rascunho com PDF preparado.' : 'PDF pronto. Podes anexá-lo ao email.';
       } catch (error) {
         console.error(error);
         status.textContent = 'Não foi possível gerar o PDF. Tenta novamente.';
       } finally {
-        pdfButton.disabled = false;
+        buttons.forEach(button=>button.disabled=false);
       }
-    };
+    }
+    if (pdfButton) pdfButton.onclick = () => prepararDocumentoDia(false);
+    if (emailButton) emailButton.onclick = () => prepararDocumentoDia(true);
     const selection = new Set();
     const draft = result.querySelector('[data-draft]');
     const preview = result.querySelector('[data-preview]');

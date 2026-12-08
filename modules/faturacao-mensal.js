@@ -29,16 +29,16 @@ export function monthlyInvoiceText(model,label,eur) {
   return ["Olá Maria,","","Solicito a emissão de uma única fatura referente aos honorários de "+model.entity+" — "+label+".","",...model.subtotals.map(r=>`${r.label}: ${eur(r.cents/100)}`),"",`Total a faturar: ${eur(model.total/100)}.`,"Discriminação da atividade no documento anexo.","","Obrigado,","João Morais"].join("\r\n");
 }
 
-export function monthlyInvoiceBody(model,label,eur,e) {
+export function monthlyInvoiceBody(model,label,eur,e,{resumo = false} = {}) {
   const date=d=>e(d.split("-").reverse().join("-"));
   const value=c=>e(eur(c/100));
   const summary=model.subtotals.map(r=>`<tr><td>${e(r.label)}</td><td class="rd-num">${value(r.cents)}</td></tr>`).join("");
   const detail=model.days.map(d=>`<tr><td>${date(d.date)}</td><td>${d.items.map(r=>`${e(r.label)} (${r.count})`).join(" · ")}</td><td class="rd-num">${value(d.total)}</td></tr>`).join("");
-  return `<h2>Faturação — ${e(model.entity)}</h2><p class="rd-muted">${e(label)} · Uma única fatura mensal</p><table><thead><tr><th>Descrição</th><th class="rd-num">Honorários</th></tr></thead><tbody>${summary||'<tr><td colspan="2">Sem honorários registados no período.</td></tr>'}<tr><th>Total a faturar</th><th class="rd-num">${value(model.total)}</th></tr></tbody></table>${detail?`<h3>Atividade por dia</h3><table><thead><tr><th>Data</th><th>Atos</th><th class="rd-num">Honorários</th></tr></thead><tbody>${detail}</tbody></table>`:""}<p class="rd-muted">Documento de apoio à emissão de fatura. Sem identificação de doentes.</p>`;
+  return `<h2>${resumo?"Resumo de honorários":"Faturação"} — ${e(model.entity)}</h2><p class="rd-muted">${e(label)} · ${resumo?"Conferência mensal":"Uma única fatura mensal"}</p><table><thead><tr><th>Descrição</th><th class="rd-num">Honorários</th></tr></thead><tbody>${summary||'<tr><td colspan="2">Sem honorários registados no período.</td></tr>'}<tr><th>${resumo?"Total de honorários":"Total a faturar"}</th><th class="rd-num">${value(model.total)}</th></tr></tbody></table>${detail?`<h3>Atividade por dia</h3><table><thead><tr><th>Data</th><th>Atos</th><th class="rd-num">Honorários</th></tr></thead><tbody>${detail}</tbody></table>`:""}<p class="rd-muted">${resumo?"Documento de conferência de honorários.":"Documento de apoio à emissão de fatura."} Sem identificação de doentes.</p>`;
 }
 
-export function monthlyInvoiceHTML(model,label,eur,e) {
-  return `<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>Faturação — ${e(model.entity)} — ${e(label)}</title><style>body{font:13px/1.5 Arial,sans-serif;color:#132d4b;margin:24px}h2{font-size:20px;margin:0}h3{margin-top:24px;font-size:15px}.rd-muted{color:#617185}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 9px;border-bottom:1px solid #dce4ed}th{background:#edf4fc}.rd-num{text-align:right;white-space:nowrap}tr{break-inside:avoid}thead{display:table-header-group}@page{size:A4;margin:16mm}</style></head><body>${monthlyInvoiceBody(model,label,eur,e)}</body></html>`;
+export function monthlyInvoiceHTML(model,label,eur,e,options) {
+  return `<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>${options?.resumo?"Resumo de honorários":"Faturação"} — ${e(model.entity)} — ${e(label)}</title><style>body{font:13px/1.5 Arial,sans-serif;color:#132d4b;margin:24px}h2{font-size:20px;margin:0}h3{margin-top:24px;font-size:15px}.rd-muted{color:#617185}table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 9px;border-bottom:1px solid #dce4ed}th{background:#edf4fc}.rd-num{text-align:right;white-space:nowrap}tr{break-inside:avoid}thead{display:table-header-group}@page{size:A4;margin:16mm}</style></head><body>${monthlyInvoiceBody(model,label,eur,e,options)}</body></html>`;
 }
 
 export function internalActivityBody({entidade,registos,presencas,label,eur,e,contaParaTotal,model,agenda = null,day = ""}) {

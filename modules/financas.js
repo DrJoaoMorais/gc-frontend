@@ -2954,7 +2954,7 @@ ${pendVencidos.length > 0 ? `
             };
             return;
           }
-          if(special){
+          if(mode==="billing" && special){
             body.textContent="A carregar os dias de faturação…";
             let bookings = agendaClinica;
             if (estadoAgenda !== "ok") {
@@ -2977,7 +2977,7 @@ ${pendVencidos.length > 0 ? `
               daily.textContent="A carregar…";
               try{
                 const {renderFaturacao}=await import("./faturacao-web.js");
-                if(alive()&&run===dayVersion)renderFaturacao(daily,null,{day:selected,dailyClinic:ent.nome==="Athletix"?"athletix":"joao-morais-web"});
+                if(alive()&&run===dayVersion)renderFaturacao(daily,null,{day:selected,dailyClinic:ent.nome==="Athletix"?"athletix":"joao-morais-web",acoesNaClinica:true});
               }catch(error){if(alive()&&run===dayVersion)daily.textContent="Não foi possível abrir o circuito de faturação.";}
             };
             select.onchange=openDay;
@@ -2991,20 +2991,20 @@ ${pendVencidos.length > 0 ? `
             ||source.presencas.some(p=>["recibo_enviado","pago"].includes(p.financial_status));
           const request=monthlyInvoiceText(model,f.label,pgEur),subject="Pedido de faturação · "+ent.nome+" · "+f.label;
           body.innerHTML = `<div class="rd-unified-actions">
-            <button type="button" data-unified-pdf ${model.total<=0?"disabled":""}>Descarregar PDF</button>
-            ${!hasHistory&&model.total>0?'<button type="button" class="rd-primary" data-unified-eml>Preparar email com PDF</button>':""}
+            <button type="button" data-unified-pdf ${model.total<=0?"disabled":""}>${special?"PDF mensal de honorários":"Descarregar PDF"}</button>
+            ${!special&&!hasHistory&&model.total>0?'<button type="button" class="rd-primary" data-unified-eml>Preparar email com PDF</button>':""}
           </div><p role="status" data-unified-message></p>
-          ${hasHistory?'<p class="rd-year-notice">Há registos de envio, emissão ou pagamento. O PDF está disponível para conferência.</p>':""}`;
+          ${!special&&hasHistory?'<p class="rd-year-notice">Há registos de envio, emissão ou pagamento. O PDF está disponível para conferência.</p>':""}`;
           const message=body.querySelector("[data-unified-message]");
           const prepare=async(kind,button)=>{
-            if(!alive()||button.disabled||model.total<=0||(kind==="eml"&&hasHistory))return;
+            if(!alive()||button.disabled||model.total<=0||(kind==="eml"&&(special||hasHistory)))return;
             const buttons=[...body.querySelectorAll("[data-unified-pdf],[data-unified-eml]")];
             buttons.forEach(b=>b.disabled=true);
             message.textContent="A preparar documento…";
             try{
               const [{fetchPrivatePdf},{downloadFile,attachmentEmail}]=await Promise.all([import("./relatorios/_shared/doctor-signature.js"),import("./agenda-documentos-envio.js")]);
               if(!alive())return;
-              const response=await fetchPrivatePdf("https://gc-pdf-proxy.dr-joao-morais.workers.dev/pdf",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({html:monthlyInvoiceHTML(model,f.label,pgEur,e),media:"print"})});
+              const response=await fetchPrivatePdf("https://gc-pdf-proxy.dr-joao-morais.workers.dev/pdf",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({html:monthlyInvoiceHTML(model,f.label,pgEur,e,{resumo:special}),media:"print"})});
               if(!response.ok)throw Error("Não foi possível gerar o PDF.");
               const bytes=new Uint8Array(await response.arrayBuffer());
               if(new TextDecoder().decode(bytes.subarray(0,5))!=="%PDF-")throw Error("O serviço não devolveu um PDF válido.");
@@ -3028,7 +3028,11 @@ ${pendVencidos.length > 0 ? `
       mostrarAcoesMensais = () => {
         yearChart.querySelectorAll("[data-rd-monthly-actions]").forEach(slot => {
           if (slot.closest("[hidden]")) slot.replaceChildren();
-          else if (!slot.firstChild) openUnified(entidadeDia,"billing",mesDaClinica(slot.dataset.rdMonthlyActions),"",slot);
+          else if (!slot.firstChild) openUnified(entidadeDia,"monthly",mesDaClinica(slot.dataset.rdMonthlyActions),"",slot);
+        });
+        yearChart.querySelectorAll("[data-rd-daily-actions]").forEach(slot => {
+          if (slot.closest("[hidden]")) slot.replaceChildren();
+          else if (!slot.firstChild) openUnified(entidadeDia,"billing",mesDaClinica(slot.dataset.rdDailyActions),"",slot);
         });
       };
       mostrarAcoesMensais();
@@ -3038,8 +3042,21 @@ ${pendVencidos.length > 0 ? `
           if (!canViewAgendaFinance(G.role) || !resumoAnualClinica || btn.closest("[hidden]")
               || !["billing","activity"].includes(mode) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(key)
               || key.slice(0,4)!==periodoIni.slice(0,4) || (day && !day.startsWith(key+"-"))) return;
+          const month = btn.closest(".rd-year-month");
+          if (mode==="billing") {
+            const select = month?.querySelector("[data-unified-day]");
+            if (select && [...select.options].some(option=>option.value===day)) {
+              if (select.value!==day) {
+                select.value = day;
+                select.dispatchEvent(new Event("change"));
+              }
+              select.scrollIntoView({block:"nearest"});
+              select.focus({preventScroll:true});
+            }
+            return;
+          }
           if (closeInline() === btn) return;
-          const slot = btn.closest(".rd-year-month")?.querySelector(mode==="billing" ? "[data-rd-inline-billing]" : "[data-rd-inline-activity]");
+          const slot = month?.querySelector("[data-rd-inline-activity]");
           if (!slot) return;
           slot.append(inlinePanel);
           inlinePanel.hidden = false;
