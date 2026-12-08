@@ -1316,6 +1316,60 @@ function dashComponenteFixaOuTraco(v) {
   return v === 0 ? "—" : pgEur(v);
 }
 
+/* Fonte única das tarefas administrativas, utilizada também para o fecho do mês anterior. */
+function buildTarefasFaturacao({entidades,registosFiltrados,controloFaturacao,clinicPricesByClinicId}) {
+  const controloPorChave = new Map((controloFaturacao || []).map(x => [`${x.entidade_id}|${x.granularidade}|${x.chave}`, x]));
+  const tarefasFaturacao = [];
+  entidades.forEach(e => {
+    const granularidade = e.faturacao_granularidade || ({acto:"dia",avenca:"mensal"})[e.tipo];
+    if (!granularidade) return;
+    const regs = registosFiltrados.filter(r => {
+      if (r.entidade_id !== e.id) return false;
+      if (granularidade === "mensal") {
+        return r.tipo_acto === "Avença mensal" && contaParaTotal(r.appt_status,r.financial_status);
+      }
+      return r.tipo_acto !== "Avença mensal" && !r.web_preco_pendente && !r.web_preco_confirmado_at &&
+        contaParaTotal(r.appt_status, r.financial_status) && Number(r.valor || 0) > 0;
+    });
+    const adicionar = ({ chave, data, linhas }) => {
+      const lookup = `${e.id}|${granularidade}|${chave}`;
+      const guardado = controloPorChave.get(lookup);
+      tarefasFaturacao.push({
+        entidade: e, granularidade: granularidade, chave, data,
+        linhas, estado: guardado?.estado || "por_enviar",
+        enviadoEm: guardado?.enviado_contabilista_at || null,
+        reciboEmitido: Boolean(guardado?.recibo_emitido_at || guardado?.estado === "recibo_emitido"),
+        registoId: granularidade === "registo" ? linhas[0]?.id || null : null,
+        valor: linhas.reduce((s, r) => s + Number(r.valor || 0), 0),
+        valorFaturado: linhas.reduce((s, r) => {
+          const cp = e.clinic_id ? clinicPricesByClinicId[e.clinic_id] : null;
+          const resolvido = resolveFaturado(r, e, cp);
+          const v = resolvido.valor != null
+            ? resolvido.valor
+            : (e.valor_faturado != null ? e.valor_faturado : r.valor);
+          return s + Number(v || 0);
+        }, 0),
+      });
+    };
+    if (granularidade === "mensal") {
+      const porMes = new Map();
+      regs.filter(r => r.tipo_acto === "Avença mensal").forEach(r => {
+        const k = String(r.data || "").slice(0, 7);
+        if (k) porMes.set(k, [...(porMes.get(k) || []), r]);
+      });
+      porMes.forEach((linhas, chave) => adicionar({ chave, data: `${chave}-01`, linhas }));
+    } else if (granularidade === "dia") {
+      const porDia = new Map();
+      regs.forEach(r => porDia.set(r.data, [...(porDia.get(r.data) || []), r]));
+      porDia.forEach((linhas, chave) => adicionar({ chave, data: chave, linhas }));
+    } else {
+      regs.forEach(r => adicionar({ chave: r.id, data: r.data, linhas: [r] }));
+    }
+  });
+  tarefasFaturacao.sort((a, b) => a.data < b.data ? 1 : a.data > b.data ? -1 : 0);
+  return tarefasFaturacao;
+}
+
 function buildDashboardRendimentosHTML(ctx) {
   const {
     entidades, registosFiltrados, entClinicasTodas, clinicPricesByClinicId,
@@ -1426,55 +1480,7 @@ function buildDashboardRendimentosHTML(ctx) {
      entidade na BD: avenças/mensal, Athletix/dia, Web/registo. A ausência
      de uma linha em controlo_faturacao significa "por enviar"; não altera
      financial_status nem qualquer cálculo de rendimentos. */
-  const controloPorChave = new Map((controloFaturacao || []).map(x => [`${x.entidade_id}|${x.granularidade}|${x.chave}`, x]));
-  const tarefasFaturacao = [];
-  entidades.forEach(e => {
-    const granularidade = e.faturacao_granularidade || ({acto:"dia",avenca:"mensal"})[e.tipo];
-    if (!granularidade) return;
-    const regs = registosFiltrados.filter(r => {
-      if (r.entidade_id !== e.id) return false;
-      if (granularidade === "mensal") {
-        return r.tipo_acto === "Avença mensal" && contaParaTotal(r.appt_status,r.financial_status);
-      }
-      return r.tipo_acto !== "Avença mensal" && !r.web_preco_pendente && !r.web_preco_confirmado_at &&
-        contaParaTotal(r.appt_status, r.financial_status) && Number(r.valor || 0) > 0;
-    });
-    const adicionar = ({ chave, data, linhas }) => {
-      const lookup = `${e.id}|${granularidade}|${chave}`;
-      const guardado = controloPorChave.get(lookup);
-      tarefasFaturacao.push({
-        entidade: e, granularidade: granularidade, chave, data,
-        linhas, estado: guardado?.estado || "por_enviar",
-        enviadoEm: guardado?.enviado_contabilista_at || null,
-        reciboEmitido: Boolean(guardado?.recibo_emitido_at || guardado?.estado === "recibo_emitido"),
-        registoId: granularidade === "registo" ? linhas[0]?.id || null : null,
-        valor: linhas.reduce((s, r) => s + Number(r.valor || 0), 0),
-        valorFaturado: linhas.reduce((s, r) => {
-          const cp = e.clinic_id ? clinicPricesByClinicId[e.clinic_id] : null;
-          const resolvido = resolveFaturado(r, e, cp);
-          const v = resolvido.valor != null
-            ? resolvido.valor
-            : (e.valor_faturado != null ? e.valor_faturado : r.valor);
-          return s + Number(v || 0);
-        }, 0),
-      });
-    };
-    if (granularidade === "mensal") {
-      const porMes = new Map();
-      regs.filter(r => r.tipo_acto === "Avença mensal").forEach(r => {
-        const k = String(r.data || "").slice(0, 7);
-        if (k) porMes.set(k, [...(porMes.get(k) || []), r]);
-      });
-      porMes.forEach((linhas, chave) => adicionar({ chave, data: `${chave}-01`, linhas }));
-    } else if (granularidade === "dia") {
-      const porDia = new Map();
-      regs.forEach(r => porDia.set(r.data, [...(porDia.get(r.data) || []), r]));
-      porDia.forEach((linhas, chave) => adicionar({ chave, data: chave, linhas }));
-    } else {
-      regs.forEach(r => adicionar({ chave: r.id, data: r.data, linhas: [r] }));
-    }
-  });
-  tarefasFaturacao.sort((a, b) => a.data < b.data ? 1 : a.data > b.data ? -1 : 0);
+  const tarefasFaturacao = buildTarefasFaturacao({entidades,registosFiltrados,controloFaturacao,clinicPricesByClinicId});
   const fatContagens = { por_enviar: 0, enviado_contabilista: 0, recibo_emitido: 0, pago: 0 };
   tarefasFaturacao.forEach(t => { if (fatContagens[t.estado] != null) fatContagens[t.estado]++; });
   const fatEstadoLabel = {
@@ -1548,6 +1554,7 @@ function buildDashboardRendimentosHTML(ctx) {
     clinicas: porClinica, entidades, registos: registosFiltrados,
     tarefas: tarefasFaturacao, consultasAgenda: ctx.consultasAgenda, presencas, entidadesAtividade: ctx.externalBilling, reconciliacao: ctx.reconciliacao, periodoHTML: periodBarHTML, periodoLabel: navLabel,
     eur: pgEur, escape: escapeHtml, contaParaTotal, selecao: selecaoDashboard, mes, ano, anoAnalise: modoAtivo==="ano" ? Number(periodoIni.slice(0,4)) : null, classificarAto, faturacaoWeb: canViewAgendaFinance(G.role),
+    todasEntidades: ctx.dashboard && canViewAgendaFinance(G.role), fechoAnterior: ctx.fechoAnterior || null,
   });
 }
 
@@ -2503,7 +2510,34 @@ ${pendVencidos.length > 0 ? `
     const anterior = new Date(Date.UTC(yearNow,monthNow-2,1));
     const mesAnterior = anterior.getUTCMonth()+1;
     const anoAnterior = anterior.getUTCFullYear();
-    const avisoFecho = vistaDashboard === "dashboard" && !selecaoDashboard.entidadeId
+    // O fecho usa uma consulta independente. Nunca misturar os registos do
+    // mês anterior com a fonte de cálculo dos honorários do período selecionado.
+    let fechoAnterior = null;
+    if (vistaGeral === "novo" && vistaDashboard === "dashboard" && !selecaoDashboard.entidadeId
+        && modoAtivo === "mes" && canViewAgendaFinance(G.role)) {
+      const d = new Date(Date.UTC(ano,mes-2,1));
+      const anoFecho = d.getUTCFullYear(), mesFecho = d.getUTCMonth()+1;
+      const key = d.toISOString().slice(0,7);
+      const nowKey = String(yearNow)+"-"+String(monthNow).padStart(2,"0");
+      if (key < nowKey) {
+        const label = mesLabel(anoFecho,mesFecho);
+        try {
+          const p = {ano:anoFecho,mes:mesFecho,allPages:true};
+          const [anteriores,presencasAnteriores,historico] = await Promise.all([
+            loadRegistos(p),loadPresencas(p),loadControloFaturacao(p)
+          ]);
+          fechoAnterior = {
+            label,key,registos:anteriores,presencas:presencasAnteriores,historico,
+            clinicas:entClinicasTodas.map(e=>({id:e.id,regs:computeClinicMetrics(e.id,entidades,anteriores).regs})),
+            tarefas:buildTarefasFaturacao({entidades,registosFiltrados:anteriores,controloFaturacao:historico,clinicPricesByClinicId})
+          };
+        } catch (error) {
+          console.error("Falha ao carregar o fecho administrativo do mês anterior:",error);
+          fechoAnterior = {label,key,erro:true};
+        }
+      }
+    }
+    const avisoFecho = vistaDashboard === "dashboard" && !selecaoDashboard.entidadeId && (!fechoAnterior || fechoAnterior.erro)
       ? `<div class="rd-note" style="border-radius:8px;margin-bottom:12px">
         <button type="button" class="gc-btn" id="btnFechoAnterior">Conferir recebimentos de ${escapeHtml(mesLabel(anoAnterior,mesAnterior))}</button>
       </div>` : "";
@@ -2533,6 +2567,7 @@ ${pendVencidos.length > 0 ? `
           entidades, registosFiltrados: registos, entClinicasTodas, clinicPricesByClinicId,
           controloFaturacao, presencas, mes, ano, modoAtivo, navLabel, periodoIni, periodoFim, selecaoDashboard,
           consultasAgenda, conferencia: vistaDashboard === "faturacao", externalBilling, externalBillingId, reconciliacao: vistaDashboard === "reconciliacao", entidadesExternasHTML,
+          dashboard: vistaDashboard === "dashboard", fechoAnterior,
         })
       : "";
 
@@ -2815,7 +2850,8 @@ ${pendVencidos.length > 0 ? `
         w.document.body.textContent = "A preparar o resumo mensal...";
         try {
           const periodo = {mes:mesDoc, ano:anoDoc};
-          const [todos,dias] = await Promise.all([loadRegistos(periodo),loadPresencas(periodo)]);
+          const opts = btn.hasAttribute("data-rd-fecho-monthly") ? {...periodo,allPages:true} : periodo;
+           const [todos,dias] = await Promise.all([loadRegistos(opts),loadPresencas(opts)]);
           const nomes = new Map(entidades.map(e=>[e.id,e.nome]));
           const {regs:linhas} = ent.tipo==="avenca"
             ? {regs:todos.filter(r=>r.entidade_id===ent.id)}
@@ -2832,6 +2868,43 @@ ${pendVencidos.length > 0 ? `
         }
       });
     });
+
+    // Ações do mês anterior: nunca utilizar o array de registos do mês atual.
+    content.querySelectorAll("[data-rd-fecho-pdf-dia]").forEach(btn=>{
+      btn.addEventListener("click",()=>{
+        if (!fechoAnterior || fechoAnterior.erro || !canViewAgendaFinance(G.role)) return;
+        const id=btn.dataset.rdFechoEntity, day=btn.dataset.rdFechoPdfDia;
+        const ent=entidades.find(e=>e.id===id);
+        if (!ent || !day.startsWith(fechoAnterior.key+"-") || ["João Morais Web","Athletix"].includes(ent.nome)) return;
+        const group=fechoAnterior.clinicas.find(c=>c.id===id);
+        const source=group ? group.regs : fechoAnterior.registos.filter(r=>r.entidade_id===id);
+        const linhas=source.filter(r=>r.data===day && r.tipo_acto!=="Avença mensal" && contaParaTotal(r.appt_status,r.financial_status) && Number(r.valor||0)>0);
+        openPdfContabilista(linhas,ent.nome,new Date(day+"T00:00:00").toLocaleDateString("pt-PT"),{usarValorFaturado:true});
+      });
+    });
+    const closeoutDialog=content.querySelector(".rd-close-dialog");
+    if (closeoutDialog) {
+      closeoutDialog.addEventListener("close",()=>{if(closeoutDialog.isConnected) render();});
+      content.querySelectorAll("[data-rd-fecho-circuito]").forEach(btn=>{
+        btn.addEventListener("click",async()=>{
+          if (!fechoAnterior || fechoAnterior.erro || !canViewAgendaFinance(G.role)) return;
+          const day=btn.dataset.rdFechoDay, clinic=btn.dataset.rdFechoClinic;
+          if (!day.startsWith(fechoAnterior.key+"-") || !["athletix","joao-morais-web"].includes(clinic)) return;
+          const host=closeoutDialog.querySelector("[data-rd-close-host]");
+          host.textContent="A carregar a faturação do dia…";
+          closeoutDialog.showModal();
+          try {
+            const {renderFaturacao}=await import("./faturacao-web.js");
+            if (closeoutDialog.isConnected && closeoutDialog.open) renderFaturacao(host,null,{
+              day,dailyClinic:btn.dataset.rdFechoCircuito==="movements"?"":clinic
+            });
+          } catch(error) {
+            console.error(error);
+            if(closeoutDialog.isConnected) host.textContent="Não foi possível abrir o circuito de faturação.";
+          }
+        });
+      });
+    }
 
     /* PDF da linha: diário para Athletix, individual para Web e mensal
        para avenças. A linha determina exactamente os registos incluídos. */
@@ -2865,6 +2938,7 @@ ${pendVencidos.length > 0 ? `
        registos_financeiros.financial_status nem nos valores do Dashboard. */
     content.querySelectorAll(".dash-fat-btn").forEach(btn => {
       btn.addEventListener("click", async () => {
+        if (btn.dataset.rdFechoConfirm && (!canViewAgendaFinance(G.role) || !window.confirm(btn.dataset.rdFechoConfirm+"?"))) return;
         btn.disabled = true;
         try {
           await gravarEstadoFaturacao({
@@ -3187,6 +3261,7 @@ ${pendVencidos.length > 0 ? `
     /* Estado presenças — recibo */
     content.querySelectorAll(".btnPresEstado").forEach(btn => {
       btn.addEventListener("click", async () => {
+        if (btn.dataset.rdFechoConfirm && (!canViewAgendaFinance(G.role) || !window.confirm(btn.dataset.rdFechoConfirm+"?"))) return;
         const pid = btn.dataset.pid;
         const fs  = btn.dataset.fs;
         const next = fs === "normal" ? "recibo_enviado" : "recibo_enviado";
@@ -3199,6 +3274,7 @@ ${pendVencidos.length > 0 ? `
     /* Estado presenças — pago */
     content.querySelectorAll(".btnPresEstado2").forEach(btn => {
       btn.addEventListener("click", async () => {
+        if (btn.dataset.rdFechoConfirm && (!canViewAgendaFinance(G.role) || !window.confirm(btn.dataset.rdFechoConfirm+"?"))) return;
         const pid = btn.dataset.pid;
         const fs  = btn.dataset.fs;
         const next = fs === "pago" ? "pago" : "pago";
