@@ -1,3 +1,4 @@
+import { emissaoMensalEmAtraso } from './faturacao-mensal.js';
 import { escapeHtml as e } from './helpers.js';
 import { emailURL } from './agenda-contactos.js';
 import { loadFinanceForAgenda } from './financas.js';
@@ -276,8 +277,11 @@ ${dailyBilling ? '' : `      <div class="gc-fat-counts" aria-label="Consultas ne
           const estadoLabel = {realizada:'Realizada',falta:'Falta',dispensa:'Dispensa de honorários',rever:'Por verificar',cancelada:'Cancelada'};
           const pdfManual = dailyBilling && ato==='realizada' && (isAthletixDay || (!consultaNova(row) && row.valor_faturado==null));
           const foraPedido = ['dispensa','falta','cancelada'].includes(ato);
+          const emAtraso = acoesNaClinica && emissaoMensalEmAtraso([{
+            enviadoEm:sent?.enviado_contabilista_at,reciboEmitido:Boolean(sent?.recibo_emitido_at),
+          }]);
           const rowStatus = foraPedido ? 'Fora do pedido' :
-            sent ? (sent.recibo_emitido_at ? '✓ EMITIDA' : isSent(sent) ? 'Envio confirmado' : 'Pedido preparado') :
+            sent ? (sent.recibo_emitido_at ? '✓ EMITIDA' : isSent(sent) ? (emAtraso ? 'Em atraso · Emissão por confirmar' : acoesNaClinica ? 'Envio confirmado · Emissão por confirmar' : 'Envio confirmado') : 'Pedido preparado') :
               historical(row) ? 'Pedido anterior' : isAthletixDay ? (precoDocumento(row) > 0 ? 'Por preparar' : 'Preço por indicar') : beforeStart ? 'Anterior ao início do circuito' : !eligible(row) ? 'Rever registo' :
                 (dailyBilling ? precoDocumento(row) : price(row)) == null ? 'Preço por indicar' : 'Por preparar';
           return `<tr data-row="${e(row.id)}" data-history="${Boolean(sent || historical(row) || beforeStart)}"

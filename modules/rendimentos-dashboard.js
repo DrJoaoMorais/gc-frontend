@@ -233,8 +233,8 @@ function renderFechoAnterior({rows, fecho, eur, escape, honorario, valorAtividad
     const pendingIssue = ts.filter(t=>sent(t)&&!t.reciboEmitido).length;
     const missingSent = ts.some(t=>t.reciboEmitido&&!sent(t)) || externalUnknown;
     const has = positivos.length>0 || ps.length>0;
-    const atrasoEmissao = /^alfraclinic$/i.test(nome.trim()) && !pendingDocs && emissaoMensalEmAtraso(ts);
-    let doc = !has ? sem() : incompleto || missingSent ? estado("Por verificar") : pendingDocs ? estado(pendingDocs===1?"Por enviar":`${pendingDocs} por enviar`) : pendingIssue ? (atrasoEmissao ? estado("Em atraso","late") : estado("Enviado · emissão por confirmar")) : estado(ps.length?"Envio confirmado":"Emissão confirmada","ok",true);
+    const atrasoEmissao = ts.some(t=>emissaoMensalEmAtraso([t]));
+    let doc = !has ? sem() : incompleto || missingSent ? estado("Por verificar") : atrasoEmissao ? estado("Em atraso","late") : pendingDocs ? estado(pendingDocs===1?"Por enviar":`${pendingDocs} por enviar`) : pendingIssue ? estado("Enviado · emissão por confirmar") : estado(ps.length?"Envio confirmado":"Emissão confirmada","ok",true);
     let docOptions = ts.map(t=>`<div class="rd-close-item"><strong>${escape(itemLabel(t))} · ${eur(t.valor)}</strong><small>${sent(t)?"Pedido enviado":t.reciboEmitido?"Envio sem registo":"Pedido por enviar"} · ${t.reciboEmitido?"Emissão confirmada":"Emissão por confirmar"}</small>${t.estado==="por_enviar"&&!sent(t)&&!t.reciboEmitido?action(t,"enviado_contabilista","Marcar pedido enviado"):""}${!t.reciboEmitido?action(t,t.estado==="pago"?"pago":"recibo_emitido","Confirmar emissão",true):""}</div>`).join("");
     docOptions += ps.map(p=>`<div class="rd-close-item"><strong>${escape(p.data_inicio)} · ${eur(valorAtividade(p))}</strong><small>${p.financial_status==="recibo_enviado"?"Recibo enviado":p.financial_status==="pago"?"Pago · envio sem registo separado":"Envio por confirmar"}</small>${!["recibo_enviado","pago"].includes(p.financial_status)?presenceAction(p,false):""}</div>`).join("");
     if (incompleto) docOptions += '<small>Existem honorários sem movimento documental associado. Conferir antes de fechar.</small>';
@@ -261,10 +261,14 @@ function renderFechoAnterior({rows, fecho, eur, escape, honorario, valorAtividad
     const dias = [...dates.entries()].sort(([a],[b])=>b.localeCompare(a));
     if (special) {
       const relevant = realizados.filter(r=>r.tipo_acto!=="Avença mensal");
-      const snapshots = new Map(historico.filter(h=>h.envio_snapshot?.circuito==="web_novo_cuidar" && h.registo_financeiro_id).map(h=>[h.registo_financeiro_id,h]));
+      const snapshots = new Map(historico.filter(h=>(h.web_pedido || h.envio_snapshot?.circuito==="web_novo_cuidar") && h.registo_financeiro_id).map(h=>[h.registo_financeiro_id,h]));
       const enviados = relevant.filter(r=>{const h=snapshots.get(r.id);return h&&(h.enviado_contabilista_at||h.estado==="enviado_contabilista");});
       const emitidos = relevant.filter(r=>snapshots.get(r.id)?.recibo_emitido_at);
-      doc = !relevant.length&&!has ? sem() : emitidos.length===relevant.length&&relevant.length ? estado("Emissão confirmada (Novo Cuidar)","ok",true) : enviados.length===relevant.length&&relevant.length ? estado("Pedido enviado (Novo Cuidar)") : estado("Conferir circuito Novo Cuidar");
+      const pedidos = [...snapshots.values()].filter(h=>relevant.some(r=>r.id===h.registo_financeiro_id));
+      const atrasoNovoCuidar = pedidos.some(h=>emissaoMensalEmAtraso([{enviadoEm:h.enviado_contabilista_at,reciboEmitido:Boolean(h.recibo_emitido_at)}]));
+      doc = !relevant.length&&!has ? sem() : emitidos.length===relevant.length&&relevant.length ? estado("Emissão confirmada (Novo Cuidar)","ok",true)
+        : atrasoNovoCuidar || (!web && atrasoEmissao) ? estado("Em atraso","late")
+        : enviados.length===relevant.length&&relevant.length ? estado("Pedido enviado · emissão por confirmar (Novo Cuidar)") : estado("Conferir circuito Novo Cuidar");
       docOptions = `<small>Pedido de faturação à Novo Cuidar; não comprova envio à contabilista.</small>`+dias.map(([d])=>`<div class="rd-close-item"><strong>${escape(d.split("-").reverse().join("-"))}</strong>${circuito(row,d)}</div>`).join("");
       if (web) {
         const paid = relevant.filter(r=>r.web_honorarios_recebidos_at).length;
@@ -507,14 +511,16 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
             const labels = [];
             if (tarefa.enviadoEm || tarefa.estado==='enviado_contabilista') labels.push('Pedido enviado');
             if (tarefa.reciboEmitido) labels.push('Emissão confirmada');
+            const emAtraso = clinicaFaturacaoDia!=='joao-morais-web' && emissaoMensalEmAtraso([tarefa]);
             if (tarefa.estado==='pago' && (!circuitoDiario || clinicaFaturacaoDia==='athletix')) labels.push('Recebido');
             const envioAthletix = clinicaFaturacaoDia==='athletix' && tarefa.granularidade==='dia' && !tarefa.enviadoEm && tarefa.estado==='por_enviar'
               ? `<button type="button" class="dash-fat-btn" ${attrs(tarefa)} data-estado="enviado_contabilista">Marcar pedido enviado</button>` : '';
             const recebimentoAthletix = clinicaFaturacaoDia==='athletix' && tarefa.granularidade==='dia' && tarefa.estado!=='pago'
               ? `<button type="button" class="dash-fat-btn" ${attrs(tarefa)} data-estado="pago">Marcar como recebido</button>` : '';
-            if (circuitoDiario && !labels.length && !envioAthletix && !recebimentoAthletix) continue;
+            if (circuitoDiario && !labels.length && !emAtraso && !envioAthletix && !recebimentoAthletix) continue;
             const html = `<div class="rd-year-movement">
               ${fixa ? `<strong>${escape(tarefa.entidade.nome)} · ${eur(tarefa.valor)}</strong>` : ''}
+              ${emAtraso ? '<span class="rd-badge rd-emissao-atraso">Em atraso</span>' : ''}
               ${labels.length ? `<div>${labels.map(label=>`<span class="rd-badge pago">${label}</span>`).join(' ')}</div>` : ''}
               ${circuitoDiario ? `<div class="rd-actions">${envioAthletix}${recebimentoAthletix}</div>` : acoes(tarefa,false)}
             </div>`;

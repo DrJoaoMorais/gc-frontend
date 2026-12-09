@@ -3006,10 +3006,19 @@ ${pendVencidos.length > 0 ? `
           const admin = body.closest(".rd-year-admin");
           admin?.querySelector("[data-rd-monthly-feedback]").replaceChildren(...body.querySelectorAll("p"));
           const confirmations = admin?.querySelector("[data-rd-monthly-confirmations]");
+          const movimentos = special ? [] : buildTarefasFaturacao({
+            entidades,registosFiltrados:source.registos,controloFaturacao:f.historico,clinicPricesByClinicId,
+          }).filter(t=>t.valor>0);
+          if (!confirmations && movimentos.length) {
+            const enviados = movimentos.every(t=>t.enviadoEm || t.estado==="enviado_contabilista");
+            const emitidos = movimentos.every(t=>t.reciboEmitido);
+            const atraso = movimentos.some(t=>emissaoMensalEmAtraso([t]));
+            const estado = emitidos ? "Emissão confirmada" : atraso ? "Em atraso · Emissão por confirmar"
+              : enviados ? "Enviado à contabilista · Por confirmar (emissão)"
+              : hasHistory ? "Conferir histórico" : "Por enviar";
+            message.insertAdjacentHTML("afterend",`<p class="rd-year-notice${atraso ? " rd-emissao-atraso" : ""}">${estado}</p>`);
+          }
           if (confirmations) {
-            const movimentos = buildTarefasFaturacao({
-              entidades,registosFiltrados:source.registos,controloFaturacao:f.historico,clinicPricesByClinicId,
-            }).filter(t=>t.valor>0);
             const etapas = [
               ["sent","Marcar pedido enviado",t=>t.enviadoEm || t.estado==="enviado_contabilista"],
               ["issued","Confirmar emissão",t=>t.reciboEmitido],
