@@ -629,7 +629,9 @@ function dashboardStyles(){ return `<style>
 [data-rd-monthly-feedback]:empty{display:none}
 [data-rd-monthly-feedback] p{margin:4px 0}
 [data-rd-monthly-confirmations] button:disabled{cursor:default}
-.rd-year-documents>button[aria-expanded=true]{background:#eaf1f8;border-color:#7893ad}
+.rd-dashboard .rd-year-documents button:is([data-unified-pdf],[data-rd-unified="activity"]){background:transparent;border-color:transparent;color:var(--clinic-blue);text-decoration:underline;text-underline-offset:3px}
+.rd-dashboard .rd-year-documents button:is([data-unified-pdf],[data-rd-unified="activity"]):not(:disabled):hover,
+.rd-dashboard .rd-year-documents button[aria-expanded=true]{background:#eaf1f8;border-color:#7893ad;text-decoration:none}
 .rd-year-documents .rd-monthly-email{display:inline-flex;align-items:center;padding:7px 10px;border:1px solid var(--clinic-blue);border-radius:7px;background:var(--clinic-blue);color:white;text-decoration:none}
 .rd-year-documents .rd-monthly-email:hover{background:var(--clinic-blue-dark);border-color:var(--clinic-blue-dark)}
 .rd-year-documents .rd-monthly-email:focus-visible{outline:2px solid var(--clinic-blue-dark);outline-offset:2px}
