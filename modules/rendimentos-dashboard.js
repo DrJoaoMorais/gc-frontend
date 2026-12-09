@@ -196,6 +196,12 @@ function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtivid
 
 }
 
+const ICONE_FATURACAO = {ok:"✓",pending:"◷",late:"×",neutral:"—"};
+
+export function renderEstadoFaturacao(label,tom,escape) {
+  return `<span class="rd-close-state rd-close-${tom}"><span class="rd-close-state-icon" aria-hidden="true">${ICONE_FATURACAO[tom]}</span><span>${escape(label)}</span></span>`;
+}
+
 function renderFechoAnterior({rows, fecho, eur, escape, honorario, valorAtividade, attrs, contaParaTotal, emailURL, accountant}) {
   const periodo = escape(fecho.label);
   const chave = escape(fecho.key);
@@ -205,7 +211,7 @@ function renderFechoAnterior({rows, fecho, eur, escape, honorario, valorAtividad
   const historico = fecho.historico || [];
   const estado = (text, tone="pending", done=false, applicable=true) => ({text,tone,done,applicable});
   const sem = () => estado("Sem registos","neutral",true,false);
-  const badge = s => `<span class="rd-close-state rd-close-${s.tone}"><span class="rd-close-state-icon" aria-hidden="true">${s.tone==="ok"?"✓":s.tone==="neutral"?"—":s.tone==="late"?"×":"◷"}</span><span>${escape(s.text)}</span></span>`;
+  const badge = s => renderEstadoFaturacao(s.text,s.tone,escape);
   const floating = (id, label, title, html, kind="state") => `<button type="button" class="rd-close-trigger rd-close-trigger-${kind}" popovertarget="${id}" aria-label="${escape(title)}">${label}<span class="rd-close-chevron" aria-hidden="true"></span></button><div id="${id}" class="rd-close-options" popover="auto" aria-label="${escape(title)}"><div class="rd-close-pophead">${escape(title)}</div><div class="rd-close-popbody">${html}</div></div>`;
   const menu = (s, html, id, title) => html ? floating(id,badge(s),title+" · "+s.text,html) : badge(s);
   const confirmar = label => `data-rd-fecho-confirm="${escape(label)}"`;
@@ -236,7 +242,16 @@ function renderFechoAnterior({rows, fecho, eur, escape, honorario, valorAtividad
     const has = positivos.length>0 || ps.length>0;
     const atrasoEmissao = [...ts,...pedidosExternos].some(t=>emissaoMensalEmAtraso([t]));
     let doc = !has ? sem() : incompleto || missingSent ? estado("Por verificar") : atrasoEmissao ? estado("Em atraso","late") : pendingDocs ? estado(pendingDocs===1?"Por enviar":`${pendingDocs} por enviar`) : pendingIssue ? estado("Enviado · emissão por confirmar") : estado(ps.length?"Envio confirmado":"Emissão confirmada","ok",true);
-    let docOptions = ts.map(t=>`<div class="rd-close-item"><strong>${escape(itemLabel(t))} · ${eur(t.valor)}</strong><small>${sent(t)?"Pedido enviado":t.reciboEmitido?"Envio sem registo":"Pedido por enviar"} · ${t.reciboEmitido?"Emissão confirmada":"Emissão por confirmar"}</small>${t.estado==="por_enviar"&&!sent(t)&&!t.reciboEmitido?action(t,"enviado_contabilista","Marcar pedido enviado"):""}${!t.reciboEmitido?action(t,t.estado==="pago"?"pago":"recibo_emitido","Confirmar emissão",true):""}</div>`).join("");
+    let docOptions = ts.map(t=>{
+      const envio = sent(t) ? badge(estado("Enviado à contabilista","ok")) : t.reciboEmitido
+        ? badge(estado("Envio sem registo","neutral")) : badge(estado("Por enviar"));
+      const emissao = t.reciboEmitido ? badge(estado("Emissão confirmada","ok"))
+        : sent(t) ? (emissaoMensalEmAtraso([t]) ? badge(estado("Em atraso","late")) : badge(estado("Por confirmar (emissão)"))) : "";
+      return `<div class="rd-close-item"><strong>${escape(itemLabel(t))} · ${eur(t.valor)}</strong>
+        <div class="rd-faturacao-estados">${envio}${emissao}</div>
+        ${t.estado==="por_enviar"&&!sent(t)&&!t.reciboEmitido?action(t,"enviado_contabilista","Marcar pedido enviado"):""}
+        ${!t.reciboEmitido?action(t,t.estado==="pago"?"pago":"recibo_emitido","Confirmar emissão",true):""}</div>`;
+    }).join("");
     docOptions += ps.map(p=>`<div class="rd-close-item"><strong>${escape(p.data_inicio)} · ${eur(valorAtividade(p))}</strong><small>${p.financial_status==="recibo_enviado"?"Recibo enviado":p.faturacao_emitida_at?"Emissão confirmada":p.faturacao_pedido_enviado_at?"Pedido enviado · emissão por confirmar":p.financial_status==="pago"?"Pago · envio sem registo separado":"Envio por confirmar"}</small>${!["recibo_enviado","pago"].includes(p.financial_status)?presenceAction(p,false):""}</div>`).join("");
     if (incompleto) docOptions += '<small>Existem honorários sem movimento documental associado. Conferir antes de fechar.</small>';
     if (has && !special) {
@@ -711,7 +726,13 @@ function dashboardStyles(){ return `<style>
 .rd-close-table th.rd-close-income-head{background:#e8f1fb}.rd-close-table th.rd-close-admin-head{background:#fff4e3}
 .rd-close-border{border-inline-start:2px solid #e4d7c3}
 .rd-close-table td{vertical-align:top}
-.rd-close-state{display:inline-block;font-size:12px;font-weight:600;white-space:normal}
+.rd-close-state{display:inline-flex;align-items:center;gap:6px;font-size:12px;font-weight:600;white-space:normal}
+.rd-faturacao-estados{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px}
+.rd-close-state-icon{display:inline-grid;place-items:center;flex:0 0 18px;width:18px;height:18px;border-radius:50%;font-size:14px;line-height:1}
+.rd-close-ok .rd-close-state-icon{background:#e2f5e8;color:#177047}
+.rd-close-pending .rd-close-state-icon{background:#fff0d1;color:#9b6208}
+.rd-close-neutral .rd-close-state-icon{background:#eaf0f6;color:#657589}
+
 .rd-dashboard .rd-emissao-atraso,.rd-dashboard .rd-close-late{color:#a52a21;font-weight:650}.rd-dashboard .rd-close-late .rd-close-state-icon{background:#fce7e3;color:#a52a21}
 .rd-close-ok{color:#087044}.rd-close-pending{color:#9a5d00}.rd-close-neutral{color:#64748b}
 .rd-close-menu{min-width:110px}.rd-close-menu summary{cursor:pointer;list-style:none;padding:6px;border:1px solid #dbe5ef;border-radius:7px;background:#fff;font-size:12px}

@@ -36,7 +36,7 @@ import { bindExternalClinic, openExternalAgendaImages } from "./rendimentos-exte
 import { emailURL } from "./agenda-contactos.js";
 import { lisbonDay, monthBounds, ACCOUNTANT } from "./agenda-fecho-model.js";
 import { buildMonthlyInvoice, monthlyInvoiceText, monthlyInvoiceHTML, internalActivityBody, emissaoMensalEmAtraso } from "./faturacao-mensal.js";
-import { renderRendimentosDashboard, buildReciboMensalHTML } from "./rendimentos-dashboard.js";
+import { renderRendimentosDashboard, buildReciboMensalHTML, renderEstadoFaturacao } from "./rendimentos-dashboard.js";
 import { escapeHtml } from "./helpers.js";
 import { canViewAgendaFinance } from "./agenda-permissoes.js";
 
@@ -3031,12 +3031,12 @@ ${pendVencidos.length > 0 ? `
               && f.key<=lisbonDay(new Date()).slice(0,7);
             const [enviado,emitido,recebido] = etapas.map(([,,confirmado])=>movimentos.length>0 && movimentos.every(confirmado));
             const emAtraso = enviado && !emitido && emissaoMensalEmAtraso(movimentos);
-            const estadoMes = recebido ? "Recebido" : emitido ? "Emissão confirmada"
-              : emAtraso ? "Em atraso · Emissão por confirmar"
-              : enviado ? "Enviado à contabilista · Por confirmar (emissão)"
-              : hasHistory ? "Conferir histórico" : "Por enviar";
+            const estadosMes = recebido ? [["Recebido","ok"]] : emitido ? [["Emissão confirmada","ok"]]
+              : enviado ? [["Enviado à contabilista","ok"],emAtraso ? ["Em atraso","late"] : ["Por confirmar (emissão)","pending"]]
+              : hasHistory ? [["Conferir histórico","pending"]] : [["Por enviar","pending"]];
+            const estadosVisiveis = disponivel ? estadosMes : model.total>0 ? [["Por verificar","pending"]] : [["Não aplicável","neutral"]];
             confirmations.innerHTML = `
-              ${disponivel ? `<p class="rd-year-notice${emAtraso && !recebido ? " rd-emissao-atraso" : ""}" data-rd-monthly-state>${estadoMes}</p>` : ""}
+              <div class="rd-faturacao-estados" data-rd-monthly-state>${estadosVisiveis.map(([label,tom])=>renderEstadoFaturacao(label,tom,e)).join("")}</div>
               <div class="rd-actions" data-rd-monthly-options role="group" aria-label="Confirmações do mês" ${mailto && !hasHistory ? "hidden" : ""}>
               ${etapas.map(([etapa,label,confirmado])=>movimentos.every(confirmado) ? "" :
                 `<button type="button" data-rd-confirm-month="${etapa}" ${!disponivel || (etapa!=="sent" && !enviado && !hasHistory) ? "disabled" : ""}>${label}</button>`
