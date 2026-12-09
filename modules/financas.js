@@ -2998,7 +2998,7 @@ ${pendVencidos.length > 0 ? `
           const request=monthlyInvoiceText(model,f.label,pgEur),subject="Pedido de faturação · "+ent.nome+" · "+f.label;
           const mailto = !special && !hasHistory && model.total>0 ? emailURL(ACCOUNTANT,subject,request) : "";
           body.innerHTML = `<div class="rd-unified-actions">
-            ${mailto ? `<a class="rd-monthly-email" data-unified-email href="${e(mailto)}">Abrir email</a>` : ""}
+            ${mailto ? `<a class="rd-monthly-email" data-unified-email href="${e(mailto)}">Pedir fatura à contabilista</a>` : ""}
             <button type="button" data-unified-pdf ${model.total<=0?"disabled":""}>${special?"PDF mensal de honorários":"Descarregar PDF"}</button>
           </div><p role="status" data-unified-message></p>
           ${!special&&hasHistory?'<p class="rd-year-notice">Há registos de envio, emissão ou pagamento. O PDF está disponível para conferência.</p>':""}`;
@@ -3011,9 +3011,9 @@ ${pendVencidos.length > 0 ? `
               entidades,registosFiltrados:source.registos,controloFaturacao:f.historico,clinicPricesByClinicId,
             }).filter(t=>t.valor>0);
             const etapas = [
-              ["sent","Marcar pedido enviado","Pedido enviado",t=>t.enviadoEm || t.estado==="enviado_contabilista"],
-              ["issued","Confirmar emissão","Emissão confirmada",t=>t.reciboEmitido],
-              ["paid","Marcar como recebido","Recebido",t=>t.estado==="pago"],
+              ["sent","Marcar pedido enviado",t=>t.enviadoEm || t.estado==="enviado_contabilista"],
+              ["issued","Confirmar emissão",t=>t.reciboEmitido],
+              ["paid","Marcar como recebido",t=>t.estado==="pago"],
             ];
             const registos = Object.fromEntries(source.registos
               .filter(r=>contaParaTotal(r.appt_status,r.financial_status)&&Number(r.valor)!==0)
@@ -3021,11 +3021,16 @@ ${pendVencidos.length > 0 ? `
             const totalRegistos = Object.values(registos).reduce((sum,value)=>sum+value,0);
             const disponivel = movimentos.length>0 && model.total===totalRegistos
               && f.key<=lisbonDay(new Date()).slice(0,7);
-            confirmations.innerHTML = `<p class="rd-year-notice">Confirmações do mês</p><div class="rd-actions" role="group" aria-label="Confirmações do mês">
-              ${etapas.map(([etapa,label,feito,confirmado])=>{
-                const concluido = movimentos.length>0 && movimentos.every(confirmado);
-                return `<button type="button" data-rd-confirm-month="${etapa}" ${concluido || !disponivel ? "disabled" : ""}>${concluido ? feito : label}</button>`;
-              }).join("")}</div>`;
+            const [enviado,emitido,recebido] = etapas.map(([,,confirmado])=>movimentos.length>0 && movimentos.every(confirmado));
+            const estadoMes = recebido ? "Recebido" : emitido ? "Emissão confirmada"
+              : enviado ? "Enviado à contabilista · Por confirmar (emissão)"
+              : hasHistory ? "Conferir histórico" : "Por enviar";
+            confirmations.innerHTML = `
+              ${disponivel ? `<p class="rd-year-notice" data-rd-monthly-state>${estadoMes}</p>` : ""}
+              <div class="rd-actions" data-rd-monthly-options role="group" aria-label="Confirmações do mês" ${mailto && !hasHistory ? "hidden" : ""}>
+              ${etapas.map(([etapa,label,confirmado])=>movimentos.every(confirmado) ? "" :
+                `<button type="button" data-rd-confirm-month="${etapa}" ${!disponivel || (etapa!=="sent" && !enviado && !hasHistory) ? "disabled" : ""}>${label}</button>`
+              ).join("")}</div>`;
             confirmations.querySelectorAll("[data-rd-confirm-month]").forEach(button=>{
               button.onclick = async () => {
                 if (!alive() || button.disabled || !window.confirm(`${button.textContent} · ${ent.nome} · ${f.label} · ${pgEur(model.total/100)} (consultas, atos e direção clínica)?`)) return;
@@ -3046,7 +3051,11 @@ ${pendVencidos.length > 0 ? `
           }
           const pdf = body.querySelector("[data-unified-pdf]");
           body.querySelector("[data-unified-email]")?.addEventListener("click",()=>{
-            message.textContent = "Anexa ao email o ficheiro obtido em «Descarregar PDF».";
+            const options = confirmations?.querySelector("[data-rd-monthly-options]");
+            if (options) options.hidden = false;
+            message.textContent = options
+              ? "Anexa o PDF e envia o email. Depois, carrega em «Marcar pedido enviado»."
+              : "Anexa ao email o ficheiro obtido em «Descarregar PDF».";
           });
           pdf.onclick = async () => {
             if (!alive() || pdf.disabled || model.total<=0) return;
