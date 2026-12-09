@@ -387,12 +387,17 @@ ${dailyBilling ? '' : `      ${start === end && visible.some(row => available(ro
       };
     });
     const review = result.querySelector('[data-review-day]');
-    if (review) review.onclick = () => {
-      const table = result.querySelector('table')?.parentElement;
-      if (!table) return;
-      table.hidden = !table.hidden;
-      review.setAttribute('aria-expanded',String(!table.hidden));
-    };
+    const dayPanel = dayTools && content.closest('.rd-year-daily');
+    if (review) {
+      const table = result.querySelector('table').parentElement;
+      const showReview = open => {
+        table.hidden = !open;
+        review.setAttribute('aria-expanded',String(open));
+        dayPanel?.toggleAttribute('data-review-open',open);
+      };
+      showReview(!dayPanel || dayPanel.hasAttribute('data-review-open'));
+      review.onclick = () => showReview(table.hidden);
+    }
     const mailLink = result.querySelector('[data-open-day-email]');
     if (mailLink) mailLink.onclick = event => {
       if (busy) {

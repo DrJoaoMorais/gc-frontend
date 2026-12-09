@@ -2972,7 +2972,7 @@ ${pendVencidos.length > 0 ? `
             if(!dates.length){body.innerHTML='<p class="rd-muted">Sem dias de faturação registados neste mês.</p>';return;}
             body.innerHTML=`<div class="rd-unified-daypick"><label>Faturação do dia <select data-unified-day>${dates.map(d=>`<option value="${e(d)}">${e(d.split("-").reverse().join("-"))}</option>`).join("")}</select></label></div><div data-unified-daily></div>`;
             const select=body.querySelector("[data-unified-day]"),daily=body.querySelector("[data-unified-daily]");
-            const toolbar = body.closest(".rd-year-admin").querySelector(".rd-year-day-toolbar");
+            const toolbar = body.closest(".rd-year-admin");
             toolbar.querySelector("[data-rd-daily-picker]").replaceChildren(select.closest(".rd-unified-daypick"));
             const dayTools = toolbar.querySelector("[data-rd-daily-tools]");
             const dayActions = toolbar.querySelector("[data-rd-daily-confirmations]");
@@ -3136,15 +3136,13 @@ ${pendVencidos.length > 0 ? `
             closeInline();
             const select = month?.querySelector("[data-unified-day]");
             if (select && [...select.options].some(option=>option.value===day)) {
+              const card = month.querySelector(".rd-year-daily");
               if (select.value!==day) {
+                card.dataset.reviewOpen = "";
                 select.value = day;
                 select.dispatchEvent(new Event("change"));
-              }
-              const card = month.querySelector(".rd-year-daily");
-              const list = month.querySelector(".rd-year-daily-list");
-              if (card.getBoundingClientRect().left <= list.getBoundingClientRect().left + 1) {
-                select.scrollIntoView({block:"nearest"});
-                select.focus({preventScroll:true});
+              } else {
+                month.querySelector("[data-review-day]")?.click();
               }
             }
             return;
