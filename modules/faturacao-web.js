@@ -249,7 +249,7 @@ export function renderFaturacao(content, back, {day, dailyClinic = '', acoesNaCl
     result.innerHTML = `
       ${dailyBilling && start===end && podePrepararDia ? `<div class="gc-fat-footer gc-fat-day-actions">
         <button type="button" class="gc-btn-primary" data-download-day>Descarregar PDF</button>
-        ${acoesNaClinica ? '<button type="button" class="gc-btn-primary" data-email-dia>Preparar email com PDF</button>' : '<a href="#" class="gc-btn-primary" data-open-day-email>Abrir na aplicação de email</a>'}
+        <a href="#" class="gc-btn-primary" data-open-day-email>${acoesNaClinica ? 'Abrir email' : 'Abrir na aplicação de email'}</a>
       </div>` : ''}
 ${dailyBilling ? '' : `      <div class="gc-fat-counts" aria-label="Consultas neste período">
         <div><b>${visible.filter(available).length}</b><span>Sem pedido</span></div>
@@ -339,35 +339,23 @@ ${dailyBilling ? '' : `      ${start === end && visible.some(row => available(ro
       }
     };
     const pdfButton = result.querySelector('[data-download-day]');
-    const emailButton = result.querySelector('[data-email-dia]');
-    async function prepararDocumentoDia(comEmail) {
+    if (pdfButton) pdfButton.onclick = async () => {
       const pedido = pedidoDia();
       if (!pedido) return;
-      if (comEmail && !billingEmailURL(pedido.recipient)) {
-        status.textContent = 'Configura os destinatários da Novo Cuidar para preparar o email.';
-        return;
-      }
-      const buttons = [pdfButton,emailButton].filter(Boolean);
-      buttons.forEach(button=>button.disabled=true);
+      pdfButton.disabled = true;
       status.textContent = 'A gerar PDF…';
       try {
         const ficheiro = await gerarPdfPedido(pedido);
         if (!pdfButton.isConnected) return;
-        if (comEmail) {
-          downloadFile(attachmentEmail(pedido.recipient,pedido.body,[ficheiro],{subject:pedido.subject}),ficheiro.name.replace(/\.pdf$/i,'.eml'));
-        } else {
-          downloadFile(new Blob([ficheiro.bytes],{type:'application/pdf'}),ficheiro.name);
-        }
-        status.textContent = comEmail ? 'Rascunho com PDF preparado.' : 'PDF pronto. Podes anexá-lo ao email.';
+        downloadFile(new Blob([ficheiro.bytes],{type:'application/pdf'}),ficheiro.name);
+        status.textContent = 'PDF pronto. Podes anexá-lo ao email.';
       } catch (error) {
         console.error(error);
         status.textContent = 'Não foi possível gerar o PDF. Tenta novamente.';
       } finally {
-        buttons.forEach(button=>button.disabled=false);
+        pdfButton.disabled = false;
       }
-    }
-    if (pdfButton) pdfButton.onclick = () => prepararDocumentoDia(false);
-    if (emailButton) emailButton.onclick = () => prepararDocumentoDia(true);
+    };
     const selection = new Set();
     const draft = result.querySelector('[data-draft]');
     const preview = result.querySelector('[data-preview]');

@@ -33,6 +33,7 @@
 
 import { G } from "./state.js";
 import { bindExternalClinic, openExternalAgendaImages } from "./rendimentos-externas.js";
+import { emailURL } from "./agenda-contactos.js";
 import { lisbonDay, monthBounds, ACCOUNTANT } from "./agenda-fecho-model.js";
 import { buildMonthlyInvoice, monthlyInvoiceText, monthlyInvoiceHTML, internalActivityBody } from "./faturacao-mensal.js";
 import { renderRendimentosDashboard, buildReciboMensalHTML } from "./rendimentos-dashboard.js";
@@ -2995,9 +2996,10 @@ ${pendVencidos.length > 0 ? `
           const hasHistory=history.some(h=>h.estado!=="por_enviar"||h.envio_id||h.enviado_contabilista_at||h.recibo_emitido_at||h.pago_at)
             ||source.presencas.some(p=>["recibo_enviado","pago"].includes(p.financial_status));
           const request=monthlyInvoiceText(model,f.label,pgEur),subject="Pedido de faturação · "+ent.nome+" · "+f.label;
+          const mailto = !special && !hasHistory && model.total>0 ? emailURL(ACCOUNTANT,subject,request) : "";
           body.innerHTML = `<div class="rd-unified-actions">
+            ${mailto ? `<a class="rd-monthly-email" data-unified-email href="${e(mailto)}">Abrir email</a>` : ""}
             <button type="button" data-unified-pdf ${model.total<=0?"disabled":""}>${special?"PDF mensal de honorários":"Descarregar PDF"}</button>
-            ${!special&&!hasHistory&&model.total>0?'<button type="button" class="rd-primary" data-unified-eml>Preparar email com PDF</button>':""}
           </div><p role="status" data-unified-message></p>
           ${!special&&hasHistory?'<p class="rd-year-notice">Há registos de envio, emissão ou pagamento. O PDF está disponível para conferência.</p>':""}`;
           const message=body.querySelector("[data-unified-message]");
@@ -3042,13 +3044,16 @@ ${pendVencidos.length > 0 ? `
               };
             });
           }
-          const prepare=async(kind,button)=>{
-            if(!alive()||button.disabled||model.total<=0||(kind==="eml"&&(special||hasHistory)))return;
-            const buttons=[...body.querySelectorAll("[data-unified-pdf],[data-unified-eml]")];
-            buttons.forEach(b=>b.disabled=true);
+          const pdf = body.querySelector("[data-unified-pdf]");
+          body.querySelector("[data-unified-email]")?.addEventListener("click",()=>{
+            message.textContent = "Anexa ao email o ficheiro obtido em «Descarregar PDF».";
+          });
+          pdf.onclick = async () => {
+            if (!alive() || pdf.disabled || model.total<=0) return;
+            pdf.disabled = true;
             message.textContent="A preparar documento…";
             try{
-              const [{fetchPrivatePdf},{downloadFile,attachmentEmail}]=await Promise.all([import("./relatorios/_shared/doctor-signature.js"),import("./agenda-documentos-envio.js")]);
+              const [{fetchPrivatePdf},{downloadFile}]=await Promise.all([import("./relatorios/_shared/doctor-signature.js"),import("./agenda-documentos-envio.js")]);
               if(!alive())return;
               const response=await fetchPrivatePdf("https://gc-pdf-proxy.dr-joao-morais.workers.dev/pdf",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({html:monthlyInvoiceHTML(model,f.label,pgEur,e,{resumo:special}),media:"print"})});
               if(!response.ok)throw Error("Não foi possível gerar o PDF.");
@@ -3056,15 +3061,11 @@ ${pendVencidos.length > 0 ? `
               if(new TextDecoder().decode(bytes.subarray(0,5))!=="%PDF-")throw Error("O serviço não devolveu um PDF válido.");
               if(!alive())return;
               const name="faturacao-"+ent.nome.normalize("NFD").replace(/[\\u0300-\\u036f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g,"-")+"-"+f.key;
-              if(kind==="eml")downloadFile(attachmentEmail(ACCOUNTANT,request,[{name:name+".pdf",bytes}],{subject}),name+".eml");
-              else downloadFile(new Blob([bytes],{type:"application/pdf"}),name+".pdf");
-              message.textContent=kind==="eml"?"Rascunho com PDF preparado. Abre-o e confirma o envio na aplicação de email.":"PDF preparado. Gerar o PDF não confirma envio.";
+              downloadFile(new Blob([bytes],{type:"application/pdf"}),name+".pdf");
+              message.textContent="PDF preparado. Podes anexá-lo ao email.";
             }catch(error){if(alive())message.textContent=error.message||"Não foi possível preparar o documento.";}
-            finally{if(alive())buttons.forEach(b=>b.disabled=false);}
+            finally{if(alive())pdf.disabled=false;}
           };
-          const pdf=body.querySelector("[data-unified-pdf]"),eml=body.querySelector("[data-unified-eml]");
-          pdf.onclick=()=>prepare("pdf",pdf);
-          if(eml)eml.onclick=()=>prepare("eml",eml);
         }catch(error){console.error(error);if(alive())body.textContent="Não foi possível carregar os dados. Confere os registos do mês.";}
       }
       const mesDaClinica = key => {
