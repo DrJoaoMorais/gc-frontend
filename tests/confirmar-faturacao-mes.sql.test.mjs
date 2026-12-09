@@ -24,7 +24,7 @@ grant usage on schema auth to authenticated;
 grant select on all tables in schema public to authenticated;
 grant insert,update on controlo_faturacao,presencas to authenticated;
 `);
-await db.exec(await readFile(new URL("../supabase/migrations/20261209101912_confirmar_faturacao_mes.sql",import.meta.url),'utf8'));
+await db.exec(await readFile(new URL("../supabase/migrations/20261209102313_confirmar_faturacao_mes.sql",import.meta.url),'utf8'));
 await db.exec('set role authenticated');
 const rpc=(stage,snapshot={[r1]:24600,[r2]:50000})=>db.query('select public.confirmar_faturacao_mes($1, $2, $3, $4, $5)',[e,'2026-11-01',stage,snapshot,{}]);
 await assert.rejects(rpc('sent',{[r1]:1,[r2]:50000}),/valores do mês mudaram/);
