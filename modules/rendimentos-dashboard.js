@@ -624,7 +624,8 @@ function dashboardStyles(){ return `<style>
   .rd-year-admin>header{display:grid;grid-template-columns:minmax(16rem,2fr) minmax(0,3fr)}
 }
 .rd-year-month-bar:has([data-rd-monthly-confirmations]){padding-bottom:10px;border-bottom:1px solid #dcded6}
-[data-rd-monthly-confirmations] .rd-year-notice{margin:0 0 4px}
+[data-rd-monthly-confirmations]{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px}
+[data-rd-monthly-confirmations] [data-rd-monthly-options]{margin-inline-start:auto}
 [data-rd-monthly-feedback]:empty{display:none}
 [data-rd-monthly-feedback] p{margin:4px 0}
 [data-rd-monthly-confirmations] button:disabled{cursor:default}
