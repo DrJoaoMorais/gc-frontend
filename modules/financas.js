@@ -35,7 +35,7 @@ import { G } from "./state.js";
 import { bindExternalClinic, openExternalAgendaImages } from "./rendimentos-externas.js";
 import { emailURL } from "./agenda-contactos.js";
 import { lisbonDay, monthBounds, ACCOUNTANT } from "./agenda-fecho-model.js";
-import { buildMonthlyInvoice, monthlyInvoiceText, monthlyInvoiceHTML, internalActivityBody } from "./faturacao-mensal.js";
+import { buildMonthlyInvoice, monthlyInvoiceText, monthlyInvoiceHTML, internalActivityBody, emissaoMensalEmAtraso } from "./faturacao-mensal.js";
 import { renderRendimentosDashboard, buildReciboMensalHTML } from "./rendimentos-dashboard.js";
 import { escapeHtml } from "./helpers.js";
 import { canViewAgendaFinance } from "./agenda-permissoes.js";
@@ -3022,11 +3022,13 @@ ${pendVencidos.length > 0 ? `
             const disponivel = movimentos.length>0 && model.total===totalRegistos
               && f.key<=lisbonDay(new Date()).slice(0,7);
             const [enviado,emitido,recebido] = etapas.map(([,,confirmado])=>movimentos.length>0 && movimentos.every(confirmado));
+            const emAtraso = enviado && !emitido && emissaoMensalEmAtraso(movimentos);
             const estadoMes = recebido ? "Recebido" : emitido ? "Emissão confirmada"
+              : emAtraso ? "Em atraso · Emissão por confirmar"
               : enviado ? "Enviado à contabilista · Por confirmar (emissão)"
               : hasHistory ? "Conferir histórico" : "Por enviar";
             confirmations.innerHTML = `
-              ${disponivel ? `<p class="rd-year-notice" data-rd-monthly-state>${estadoMes}</p>` : ""}
+              ${disponivel ? `<p class="rd-year-notice${emAtraso && !recebido ? " rd-emissao-atraso" : ""}" data-rd-monthly-state>${estadoMes}</p>` : ""}
               <div class="rd-actions" data-rd-monthly-options role="group" aria-label="Confirmações do mês" ${mailto && !hasHistory ? "hidden" : ""}>
               ${etapas.map(([etapa,label,confirmado])=>movimentos.every(confirmado) ? "" :
                 `<button type="button" data-rd-confirm-month="${etapa}" ${!disponivel || (etapa!=="sent" && !enviado && !hasHistory) ? "disabled" : ""}>${label}</button>`

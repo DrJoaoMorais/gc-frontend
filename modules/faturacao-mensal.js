@@ -1,3 +1,14 @@
+import { lisbonDay } from './agenda-fecho-model.js';
+
+export function emissaoMensalEmAtraso(movimentos, agora = new Date()) {
+  const porEmitir = movimentos.filter(movimento=>!movimento.reciboEmitido);
+  if (!porEmitir.length || porEmitir.some(movimento=>!movimento.enviadoEm || !Number.isFinite(Date.parse(movimento.enviadoEm)))) return false;
+  const ultimoEnvio = Math.max(...porEmitir.map(movimento=>Date.parse(movimento.enviadoEm)));
+  const limite = new Date(lisbonDay(ultimoEnvio)+'T00:00:00Z');
+  limite.setUTCDate(limite.getUTCDate()+5);
+  return lisbonDay(agora) >= limite.toISOString().slice(0,10);
+}
+
 export function buildMonthlyInvoice({entidade,registos,presencas,entidades,mes,contaParaTotal,classificarAto}) {
   const unique = rows => [...new Map(rows.map(r=>[r.id,r])).values()];
   const rows = unique(registos).filter(r=>r.data?.startsWith(mes+"-")&&contaParaTotal(r.appt_status,r.financial_status));
