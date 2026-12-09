@@ -2994,7 +2994,7 @@ ${pendVencidos.length > 0 ? `
           const ids=new Set([ent.id,...source.registos.map(r=>r.entidade_id),...entidades.filter(x=>ent.clinic_id&&x.clinic_id===ent.clinic_id&&x.tipo==="avenca").map(x=>x.id)]);
           const history=f.historico.filter(h=>ids.has(h.entidade_id)&&h.data_referencia?.startsWith(f.key+"-"));
           const hasHistory=history.some(h=>h.estado!=="por_enviar"||h.envio_id||h.enviado_contabilista_at||h.recibo_emitido_at||h.pago_at)
-            ||source.presencas.some(p=>["recibo_enviado","pago"].includes(p.financial_status));
+            ||source.presencas.some(p=>p.faturacao_pedido_enviado_at || p.faturacao_emitida_at || ["recibo_enviado","pago"].includes(p.financial_status));
           const request=monthlyInvoiceText(model,f.label,pgEur),subject="Pedido de faturação · "+ent.nome+" · "+f.label;
           const mailto = !special && !hasHistory && model.total>0 ? emailURL(ACCOUNTANT,subject,request) : "";
           body.innerHTML = `<div class="rd-unified-actions">
@@ -3006,19 +3006,17 @@ ${pendVencidos.length > 0 ? `
           const admin = body.closest(".rd-year-admin");
           admin?.querySelector("[data-rd-monthly-feedback]").replaceChildren(...body.querySelectorAll("p"));
           const confirmations = admin?.querySelector("[data-rd-monthly-confirmations]");
-          const movimentos = special ? [] : buildTarefasFaturacao({
-            entidades,registosFiltrados:source.registos,controloFaturacao:f.historico,clinicPricesByClinicId,
-          }).filter(t=>t.valor>0);
-          if (!confirmations && movimentos.length) {
-            const enviados = movimentos.every(t=>t.enviadoEm || t.estado==="enviado_contabilista");
-            const emitidos = movimentos.every(t=>t.reciboEmitido);
-            const atraso = movimentos.some(t=>emissaoMensalEmAtraso([t]));
-            const estado = emitidos ? "Emissão confirmada" : atraso ? "Em atraso · Emissão por confirmar"
-              : enviados ? "Enviado à contabilista · Por confirmar (emissão)"
-              : hasHistory ? "Conferir histórico" : "Por enviar";
-            message.insertAdjacentHTML("afterend",`<p class="rd-year-notice${atraso ? " rd-emissao-atraso" : ""}">${estado}</p>`);
-          }
           if (confirmations) {
+            const presencasFaturaveis = source.presencas.filter(p=>p.financial_status!=="honorarios_dispensados" && Number(p.valor_calculado)!==0);
+            const movimentos = [
+              ...buildTarefasFaturacao({
+                entidades,registosFiltrados:source.registos,controloFaturacao:f.historico,clinicPricesByClinicId,
+              }).filter(t=>t.valor>0),
+              ...presencasFaturaveis.map(p=>({
+                enviadoEm:p.faturacao_pedido_enviado_at,reciboEmitido:Boolean(p.faturacao_emitida_at || p.financial_status==="recibo_enviado"),
+                estado:p.financial_status,
+              })),
+            ];
             const etapas = [
               ["sent","Marcar pedido enviado",t=>t.enviadoEm || t.estado==="enviado_contabilista"],
               ["issued","Confirmar emissão",t=>t.reciboEmitido],
@@ -3027,7 +3025,8 @@ ${pendVencidos.length > 0 ? `
             const registos = Object.fromEntries(source.registos
               .filter(r=>contaParaTotal(r.appt_status,r.financial_status)&&Number(r.valor)!==0)
               .map(r=>[r.id,Math.round(Number(r.valor)*100)]));
-            const totalRegistos = Object.values(registos).reduce((sum,value)=>sum+value,0);
+            const presencasDoMes = Object.fromEntries(presencasFaturaveis.map(p=>[p.id,Math.round(Number(p.valor_calculado)*100)]));
+            const totalRegistos = [...Object.values(registos),...Object.values(presencasDoMes)].reduce((sum,value)=>sum+value,0);
             const disponivel = movimentos.length>0 && model.total===totalRegistos
               && f.key<=lisbonDay(new Date()).slice(0,7);
             const [enviado,emitido,recebido] = etapas.map(([,,confirmado])=>movimentos.length>0 && movimentos.every(confirmado));
@@ -3044,12 +3043,12 @@ ${pendVencidos.length > 0 ? `
               ).join("")}</div>`;
             confirmations.querySelectorAll("[data-rd-confirm-month]").forEach(button=>{
               button.onclick = async () => {
-                if (!alive() || button.disabled || !window.confirm(`${button.textContent} · ${ent.nome} · ${f.label} · ${pgEur(model.total/100)} (consultas, atos e direção clínica)?`)) return;
+                if (!alive() || button.disabled || !window.confirm(`${button.textContent} · ${ent.nome} · ${f.label} · ${pgEur(model.total/100)}?`)) return;
                 const ativos = [...confirmations.querySelectorAll("button:not(:disabled)")];
                 ativos.forEach(action=>action.disabled=true);
                 try {
-                  const {error} = await window.sb.rpc("confirmar_mes_alfraclinic",{
-                    p_entidade:ent.id,p_mes:f.key+"-01",p_etapa:button.dataset.rdConfirmMonth,p_registos:registos,
+                  const {error} = await window.sb.rpc("confirmar_faturacao_mes",{
+                    p_entidade:ent.id,p_mes:f.key+"-01",p_etapa:button.dataset.rdConfirmMonth,p_registos:registos,p_presencas:presencasDoMes,
                   });
                   if (error) throw error;
                   if (body.isConnected) await render();

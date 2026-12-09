@@ -157,7 +157,7 @@ function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtivid
           ${mes.registos.length ? `<span>Outra atividade <strong>${eur(mes.atividade)}</strong></span>` : ''}
           <span>Total <strong>${eur(totais[i])}</strong></span>
         </div>
-        ${acessoAdministrativo && /^alfraclinic$/i.test(row.entidade.nome.trim()) ? '<div data-rd-monthly-confirmations></div>' : ''}
+        ${acessoAdministrativo && !faturacaoDiaria ? '<div data-rd-monthly-confirmations></div>' : ''}
         </div>
         <div data-rd-monthly-feedback></div>
         ${fixos}
@@ -228,15 +228,16 @@ function renderFechoAnterior({rows, fecho, eur, escape, honorario, valorAtividad
     const covered = new Set(ts.flatMap(t=>t.linhas.map(r=>r.id)));
     const incompleto = positivos.some(r=>!covered.has(r.id));
     const sent = t=>Boolean(t.enviadoEm || t.estado==="enviado_contabilista");
-    const externalUnknown = ps.some(p=>p.financial_status==="pago");
-    const pendingDocs = ts.filter(t=>!sent(t)&&!t.reciboEmitido).length + ps.filter(p=>!["recibo_enviado","pago"].includes(p.financial_status)).length;
-    const pendingIssue = ts.filter(t=>sent(t)&&!t.reciboEmitido).length;
+    const pedidosExternos = ps.map(p=>({enviadoEm:p.faturacao_pedido_enviado_at,reciboEmitido:Boolean(p.faturacao_emitida_at || p.financial_status==="recibo_enviado")}));
+    const externalUnknown = ps.some(p=>p.financial_status==="pago" && !p.faturacao_pedido_enviado_at && !p.faturacao_emitida_at);
+    const pendingDocs = ts.filter(t=>!sent(t)&&!t.reciboEmitido).length + ps.filter(p=>!p.faturacao_pedido_enviado_at && !p.faturacao_emitida_at && !["recibo_enviado","pago"].includes(p.financial_status)).length;
+    const pendingIssue = ts.filter(t=>sent(t)&&!t.reciboEmitido).length + pedidosExternos.filter(t=>t.enviadoEm&&!t.reciboEmitido).length;
     const missingSent = ts.some(t=>t.reciboEmitido&&!sent(t)) || externalUnknown;
     const has = positivos.length>0 || ps.length>0;
-    const atrasoEmissao = ts.some(t=>emissaoMensalEmAtraso([t]));
+    const atrasoEmissao = [...ts,...pedidosExternos].some(t=>emissaoMensalEmAtraso([t]));
     let doc = !has ? sem() : incompleto || missingSent ? estado("Por verificar") : atrasoEmissao ? estado("Em atraso","late") : pendingDocs ? estado(pendingDocs===1?"Por enviar":`${pendingDocs} por enviar`) : pendingIssue ? estado("Enviado · emissão por confirmar") : estado(ps.length?"Envio confirmado":"Emissão confirmada","ok",true);
     let docOptions = ts.map(t=>`<div class="rd-close-item"><strong>${escape(itemLabel(t))} · ${eur(t.valor)}</strong><small>${sent(t)?"Pedido enviado":t.reciboEmitido?"Envio sem registo":"Pedido por enviar"} · ${t.reciboEmitido?"Emissão confirmada":"Emissão por confirmar"}</small>${t.estado==="por_enviar"&&!sent(t)&&!t.reciboEmitido?action(t,"enviado_contabilista","Marcar pedido enviado"):""}${!t.reciboEmitido?action(t,t.estado==="pago"?"pago":"recibo_emitido","Confirmar emissão",true):""}</div>`).join("");
-    docOptions += ps.map(p=>`<div class="rd-close-item"><strong>${escape(p.data_inicio)} · ${eur(valorAtividade(p))}</strong><small>${p.financial_status==="recibo_enviado"?"Recibo enviado":p.financial_status==="pago"?"Pago · envio sem registo separado":"Envio por confirmar"}</small>${!["recibo_enviado","pago"].includes(p.financial_status)?presenceAction(p,false):""}</div>`).join("");
+    docOptions += ps.map(p=>`<div class="rd-close-item"><strong>${escape(p.data_inicio)} · ${eur(valorAtividade(p))}</strong><small>${p.financial_status==="recibo_enviado"?"Recibo enviado":p.faturacao_emitida_at?"Emissão confirmada":p.faturacao_pedido_enviado_at?"Pedido enviado · emissão por confirmar":p.financial_status==="pago"?"Pago · envio sem registo separado":"Envio por confirmar"}</small>${!["recibo_enviado","pago"].includes(p.financial_status)?presenceAction(p,false):""}</div>`).join("");
     if (incompleto) docOptions += '<small>Existem honorários sem movimento documental associado. Conferir antes de fechar.</small>';
     if (has && !special) {
       const url = emailURL(accountant,`Faturação · ${nome} · ${fecho.label}`,`Olá,\r\n\r\nSegue a documentação referente a ${nome} — ${fecho.label}.\r\n\r\nObrigado,\r\nJoão Morais`);
@@ -477,6 +478,7 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
           <td>${escape(item.descricao || '—')}</td><td class="rd-num">${eur(valorAtividade(item))}</td>
           <td>${state==='honorarios_dispensados' ? 'Dispensa de honorários' : `<span class="rd-badge ${state==='recibo_enviado'?'pago':''}">${state==='recibo_enviado'?'Recibo enviado':pago?'Envio de recibo sem registo separado':'Envio de recibo por confirmar'}</span>
             <span class="rd-badge ${pago?'pago':''}">${pago?'Pagamento recebido':'Pagamento por confirmar'}</span>
+            ${item.faturacao_emitida_at ? '<span class="rd-badge pago">Emissão confirmada</span>' : item.faturacao_pedido_enviado_at ? '<span class="rd-badge">Pedido enviado · emissão por confirmar</span>' : ''}
             <div class="rd-actions">${state==='normal'?`<button class="btnPresEstado" data-pid="${escape(item.id)}" data-fs="normal">Confirmar envio do recibo</button>`:''}
             ${pago?'':`<button class="btnPresEstado2" data-pid="${escape(item.id)}" data-fs="${escape(state)}">Marcar como recebido</button>`}</div>`}</td></tr>`;
       }).join('')}</tbody></table></div></section>` : '';
