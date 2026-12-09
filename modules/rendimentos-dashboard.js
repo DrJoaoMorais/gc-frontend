@@ -148,7 +148,7 @@ function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtivid
       <section class="rd-year-admin">
         <header><h3>Faturação · ${escape(nome)} ${ano}</h3>
           <div class="rd-year-documents">
-          ${acessoAdministrativo ? `<div data-rd-monthly-actions="${chave}"></div>${acao(chave,'activity','Conferir mês')}` : `<button type="button" class="rd-recibo-mensal rd-primary" data-entidade="${escape(row.entidade.id)}" data-mes="${chave}">PDF mensal</button>`}
+          ${acessoAdministrativo ? `${acao(chave,'activity','Conferir mês')}<div data-rd-monthly-actions="${chave}"></div>` : `<button type="button" class="rd-recibo-mensal rd-primary" data-entidade="${escape(row.entidade.id)}" data-mes="${chave}">PDF mensal</button>`}
           </div>
         </header>
         <div class="rd-year-month-bar"><div class="rd-year-month-values">
@@ -625,16 +625,16 @@ function dashboardStyles(){ return `<style>
 }
 .rd-year-month-bar:has([data-rd-monthly-confirmations]){padding-bottom:10px;border-bottom:1px solid #dcded6}
 [data-rd-monthly-confirmations]{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px 16px}
-[data-rd-monthly-confirmations] [data-rd-monthly-options]{margin-inline-start:auto}
+[data-rd-monthly-confirmations] .rd-actions{margin-inline-start:auto;align-items:center}
 [data-rd-monthly-feedback]:empty{display:none}
 [data-rd-monthly-feedback] p{margin:4px 0}
 [data-rd-monthly-confirmations] button:disabled{cursor:default}
 .rd-dashboard .rd-year-documents button:is([data-unified-pdf],[data-rd-unified="activity"]){background:transparent;border-color:transparent;color:var(--clinic-blue);text-decoration:underline;text-underline-offset:3px}
 .rd-dashboard .rd-year-documents button:is([data-unified-pdf],[data-rd-unified="activity"]):not(:disabled):hover,
 .rd-dashboard .rd-year-documents button[aria-expanded=true]{background:#eaf1f8;border-color:#7893ad;text-decoration:none}
-.rd-year-documents .rd-monthly-email{display:inline-flex;align-items:center;padding:7px 10px;border:1px solid var(--clinic-blue);border-radius:7px;background:var(--clinic-blue);color:white;text-decoration:none}
-.rd-year-documents .rd-monthly-email:hover{background:var(--clinic-blue-dark);border-color:var(--clinic-blue-dark)}
-.rd-year-documents .rd-monthly-email:focus-visible{outline:2px solid var(--clinic-blue-dark);outline-offset:2px}
+[data-rd-monthly-confirmations] .rd-monthly-email{display:inline-flex;align-items:center;padding:7px 10px;border:1px solid var(--clinic-blue);border-radius:7px;background:var(--clinic-blue);color:white;text-decoration:none}
+[data-rd-monthly-confirmations] .rd-monthly-email:hover{background:var(--clinic-blue-dark);border-color:var(--clinic-blue-dark)}
+[data-rd-monthly-confirmations] .rd-monthly-email:focus-visible{outline:2px solid var(--clinic-blue-dark);outline-offset:2px}
 .rd-year-admin [data-unified-message]:empty{display:none}
 .rd-year-days,.rd-year-daily{margin-top:12px}
 .rd-year-movement,.rd-year-day-heading{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap}

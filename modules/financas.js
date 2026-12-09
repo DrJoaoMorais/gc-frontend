@@ -2998,7 +2998,6 @@ ${pendVencidos.length > 0 ? `
           const request=monthlyInvoiceText(model,f.label,pgEur),subject="Pedido de faturação · "+ent.nome+" · "+f.label;
           const mailto = !special && !hasHistory && model.total>0 ? emailURL(ACCOUNTANT,subject,request) : "";
           body.innerHTML = `<div class="rd-unified-actions">
-            ${mailto ? `<a class="rd-monthly-email" data-unified-email href="${e(mailto)}">Pedir fatura à contabilista</a>` : ""}
             <button type="button" data-unified-pdf ${model.total<=0?"disabled":""}>${special?"PDF mensal de honorários":"Descarregar PDF"}</button>
           </div><p role="status" data-unified-message></p>
           ${!special&&hasHistory?'<p class="rd-year-notice">Há registos de envio, emissão ou pagamento. O PDF está disponível para conferência.</p>':""}`;
@@ -3037,36 +3036,47 @@ ${pendVencidos.length > 0 ? `
             const estadosVisiveis = disponivel ? estadosMes : model.total>0 ? [["Por verificar","pending"]] : [["Não aplicável","neutral"]];
             confirmations.innerHTML = `
               <div class="rd-faturacao-estados" data-rd-monthly-state>${estadosVisiveis.map(([label,tom])=>renderEstadoFaturacao(label,tom,e)).join("")}</div>
-              <div class="rd-actions" data-rd-monthly-options role="group" aria-label="Confirmações do mês" ${mailto && !hasHistory ? "hidden" : ""}>
-              ${etapas.map(([etapa,label,confirmado])=>movimentos.every(confirmado) ? "" :
-                `<button type="button" data-rd-confirm-month="${etapa}" ${!disponivel || (etapa!=="sent" && !enviado && !hasHistory) ? "disabled" : ""}>${label}</button>`
-              ).join("")}</div>`;
+              <div class="rd-actions" role="group" aria-label="Faturação do mês">
+                ${mailto && disponivel ? `<a class="rd-monthly-email" data-unified-email href="${e(mailto)}">Pedir fatura à contabilista</a>` : '<button type="button" disabled>Pedir fatura à contabilista</button>'}
+                ${etapas.map(([etapa,label,confirmado]) =>
+                  `<button type="button" data-rd-confirm-month="${etapa}" ${!disponivel || movimentos.every(confirmado)
+                    || (etapa==="sent" ? Boolean(mailto) : !enviado && !hasHistory) ? "disabled" : ""}>${label}</button>`
+                ).join("")}
+              </div>`;
+            let saving = false;
+            const confirmMonth = async etapa => {
+              if (saving || !alive()) return;
+              saving = true;
+              const ativos = [...confirmations.querySelectorAll("button:not(:disabled)")];
+              ativos.forEach(action=>action.disabled=true);
+              try {
+                const {error} = await window.sb.rpc("confirmar_faturacao_mes",{
+                  p_entidade:ent.id,p_mes:f.key+"-01",p_etapa:etapa,p_registos:registos,p_presencas:presencasDoMes,
+                });
+                if (error) throw error;
+                if (body.isConnected) await render();
+              } catch (error) {
+                if (alive()) message.textContent = error.message || "Não foi possível confirmar o mês.";
+                ativos.forEach(action=>action.disabled=false);
+              } finally {
+                saving = false;
+              }
+            };
+            confirmations.querySelector("[data-unified-email]")?.addEventListener("click", event => {
+              if (saving || !alive()) {
+                event.preventDefault();
+                return;
+              }
+              void confirmMonth("sent");
+            });
             confirmations.querySelectorAll("[data-rd-confirm-month]").forEach(button=>{
-              button.onclick = async () => {
-                if (!alive() || button.disabled || !window.confirm(`${button.textContent} · ${ent.nome} · ${f.label} · ${pgEur(model.total/100)}?`)) return;
-                const ativos = [...confirmations.querySelectorAll("button:not(:disabled)")];
-                ativos.forEach(action=>action.disabled=true);
-                try {
-                  const {error} = await window.sb.rpc("confirmar_faturacao_mes",{
-                    p_entidade:ent.id,p_mes:f.key+"-01",p_etapa:button.dataset.rdConfirmMonth,p_registos:registos,p_presencas:presencasDoMes,
-                  });
-                  if (error) throw error;
-                  if (body.isConnected) await render();
-                } catch (error) {
-                  if (alive()) message.textContent = error.message || "Não foi possível confirmar o mês.";
-                  ativos.forEach(action=>action.disabled=false);
-                }
+              button.onclick = () => {
+                if (saving || !alive() || button.disabled || !window.confirm(`${button.textContent} · ${ent.nome} · ${f.label} · ${pgEur(model.total/100)}?`)) return;
+                void confirmMonth(button.dataset.rdConfirmMonth);
               };
             });
           }
           const pdf = body.querySelector("[data-unified-pdf]");
-          body.querySelector("[data-unified-email]")?.addEventListener("click",()=>{
-            const options = confirmations?.querySelector("[data-rd-monthly-options]");
-            if (options) options.hidden = false;
-            message.textContent = options
-              ? "Anexa o PDF e envia o email. Depois, carrega em «Marcar pedido enviado»."
-              : "Anexa ao email o ficheiro obtido em «Descarregar PDF».";
-          });
           pdf.onclick = async () => {
             if (!alive() || pdf.disabled || model.total<=0) return;
             pdf.disabled = true;
