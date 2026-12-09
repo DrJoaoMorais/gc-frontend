@@ -103,7 +103,7 @@ async function abrirPdfPedido(popup, pedido) {
   }
 }
 
-export function renderFaturacao(content, back, {day, dailyClinic = '', acoesNaClinica = false} = {}) {
+export function renderFaturacao(content, back, {day, dailyClinic = '', acoesNaClinica = false, dayTools, dayActions} = {}) {
   const dailyBilling = Boolean(dailyClinic);
   const mostrarMovimentos = !dailyBilling || acoesNaClinica && dailyClinic === "joao-morais-web";
   const isAthletixDay = dailyClinic === 'athletix';
@@ -362,7 +362,7 @@ ${dailyBilling ? '' : `      ${start === end && visible.some(row => available(ro
     async function confirmarDia(etapa) {
       if (busy) return;
       busy = true;
-      const controls = [...result.querySelectorAll('[data-confirm-day]:not(:disabled)')];
+      const controls = [...(dayActions || result).querySelectorAll('[data-confirm-day]:not(:disabled)')];
       controls.forEach(button => { button.disabled = true; });
       try {
         const {error} = await window.sb.rpc('confirmar_faturacao_dia_novo_cuidar',{
@@ -428,6 +428,10 @@ ${dailyBilling ? '' : `      ${start === end && visible.some(row => available(ro
         pdfButton.disabled = false;
       }
     };
+    if (cartaoDia && dayTools && dayActions) {
+      dayTools.replaceChildren(result.querySelector('.gc-fat-day-tools'));
+      dayActions.replaceChildren(result.querySelector('.gc-fat-day-controls'));
+    }
     const selection = new Set();
     const draft = result.querySelector('[data-draft]');
     const preview = result.querySelector('[data-preview]');

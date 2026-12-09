@@ -2970,8 +2970,12 @@ ${pendVencidos.length > 0 ? `
               .forEach(b=>days.add(lisbonDay(b.start_at)));
             const dates=[...days].filter(d=>d.startsWith(f.key+"-")&&d<=lisbonDay(new Date())).sort().reverse();
             if(!dates.length){body.innerHTML='<p class="rd-muted">Sem dias de faturação registados neste mês.</p>';return;}
-            body.innerHTML=`<p class="rd-muted">Um PDF e um email por dia, com faturação individual por doente.</p><div class="rd-unified-daypick"><label>Dia <select data-unified-day>${dates.map(d=>`<option value="${e(d)}">${e(d.split("-").reverse().join("-"))}</option>`).join("")}</select></label></div><div data-unified-daily></div>`;
+            body.innerHTML=`<div class="rd-unified-daypick"><label>Faturação do dia <select data-unified-day>${dates.map(d=>`<option value="${e(d)}">${e(d.split("-").reverse().join("-"))}</option>`).join("")}</select></label></div><div data-unified-daily></div>`;
             const select=body.querySelector("[data-unified-day]"),daily=body.querySelector("[data-unified-daily]");
+            const toolbar = body.closest(".rd-year-admin").querySelector(".rd-year-day-toolbar");
+            toolbar.querySelector("[data-rd-daily-picker]").replaceChildren(select.closest(".rd-unified-daypick"));
+            const dayTools = toolbar.querySelector("[data-rd-daily-tools]");
+            const dayActions = toolbar.querySelector("[data-rd-daily-confirmations]");
             if(dates.includes(day)) select.value=day;
             let dayVersion=0;
             const openDay=async()=>{
@@ -2980,10 +2984,12 @@ ${pendVencidos.length > 0 ? `
               body.closest(".rd-year-month").querySelectorAll('[data-rd-unified="billing"]').forEach(button=>{
                 button.setAttribute("aria-pressed",String(button.dataset.rdUnifiedDay===selected));
               });
+              dayTools.replaceChildren();
+              dayActions.replaceChildren();
               daily.textContent="A carregar…";
               try{
                 const {renderFaturacao}=await import("./faturacao-web.js");
-                if(alive()&&run===dayVersion)renderFaturacao(daily,null,{day:selected,dailyClinic:ent.nome==="Athletix"?"athletix":"joao-morais-web",acoesNaClinica:true});
+                if(alive()&&run===dayVersion)renderFaturacao(daily,null,{day:selected,dailyClinic:ent.nome==="Athletix"?"athletix":"joao-morais-web",acoesNaClinica:true,dayTools,dayActions});
               }catch(error){if(alive()&&run===dayVersion)daily.textContent="Não foi possível abrir o circuito de faturação.";}
             };
             select.onchange=openDay;
@@ -3111,7 +3117,10 @@ ${pendVencidos.length > 0 ? `
           } else if (!slot.firstChild) openUnified(entidadeDia,"monthly",mesDaClinica(slot.dataset.rdMonthlyActions),"",slot);
         });
         yearChart.querySelectorAll("[data-rd-daily-actions]").forEach(slot => {
-          if (slot.closest("[hidden]")) slot.replaceChildren();
+          if (slot.closest("[hidden]")) {
+            slot.replaceChildren();
+            slot.closest(".rd-year-admin").querySelectorAll("[data-rd-daily-picker],[data-rd-daily-tools],[data-rd-daily-confirmations]").forEach(host=>host.replaceChildren());
+          }
           else if (!slot.firstChild) openUnified(entidadeDia,"billing",mesDaClinica(slot.dataset.rdDailyActions),"",slot);
         });
       };
@@ -3131,7 +3140,7 @@ ${pendVencidos.length > 0 ? `
                 select.value = day;
                 select.dispatchEvent(new Event("change"));
               }
-              const card = select.closest(".rd-year-daily");
+              const card = month.querySelector(".rd-year-daily");
               const list = month.querySelector(".rd-year-daily-list");
               if (card.getBoundingClientRect().left <= list.getBoundingClientRect().left + 1) {
                 select.scrollIntoView({block:"nearest"});

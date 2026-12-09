@@ -161,6 +161,10 @@ function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtivid
         </div>
         <div data-rd-monthly-feedback></div>
         ${fixos}
+        ${faturacaoDiaria ? `<section class="rd-year-day-toolbar" aria-label="Faturação diária">
+          <div class="rd-year-day-toolbar-header"><div data-rd-daily-picker></div><div data-rd-daily-tools></div></div>
+          <div data-rd-daily-confirmations></div>
+        </section>` : ''}
         <div class="rd-year-daily-layout${faturacaoDiaria ? ' rd-year-has-daily' : ''}"><div class="rd-year-daily-list">
         ${mes.dias.size ? `<section class="rd-year-days"><h3>Dias e honorários · ${escape(nome)}</h3>
           <ul>${[...mes.dias].sort(([a],[b])=>b.localeCompare(a)).map(([dia,valor])=>`<li>
@@ -172,7 +176,7 @@ function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtivid
         </div><div class="rd-year-side">
         <div data-rd-inline-activity></div>
         ${faturacaoDiaria ? `<section class="rd-year-daily" id="rd-daily-${chave}" aria-labelledby="rd-daily-title-${chave}">
-          <h3 id="rd-daily-title-${chave}">Atividade e faturação do dia</h3><div data-rd-daily-actions="${chave}"></div>
+          <h3 id="rd-daily-title-${chave}">Atividade do dia</h3><div data-rd-daily-actions="${chave}"></div>
         </section>` : ''}
         </div></div>
       </section>
@@ -530,16 +534,14 @@ export function renderRendimentosDashboard({ clinicas, entidades, registos, tare
             if (tarefa.reciboEmitido) labels.push('Emissão confirmada');
             const emAtraso = clinicaFaturacaoDia!=='joao-morais-web' && emissaoMensalEmAtraso([tarefa]);
             if (tarefa.estado==='pago' && (!circuitoDiario || clinicaFaturacaoDia==='athletix')) labels.push('Recebido');
-            const envioAthletix = clinicaFaturacaoDia==='athletix' && tarefa.granularidade==='dia' && !tarefa.enviadoEm && tarefa.estado==='por_enviar'
-              ? `<button type="button" class="dash-fat-btn" ${attrs(tarefa)} data-estado="enviado_contabilista">Marcar pedido enviado</button>` : '';
-            const recebimentoAthletix = clinicaFaturacaoDia==='athletix' && tarefa.granularidade==='dia' && tarefa.estado!=='pago'
+            const recebimentoAthletix = clinicaFaturacaoDia==='athletix' && tarefa.granularidade==='dia' && Boolean(tarefa.enviadoEm || tarefa.reciboEmitido || tarefa.estado==='enviado_contabilista') && tarefa.estado!=='pago'
               ? `<button type="button" class="dash-fat-btn" ${attrs(tarefa)} data-estado="pago">Marcar como recebido</button>` : '';
-            if (circuitoDiario && !labels.length && !emAtraso && !envioAthletix && !recebimentoAthletix) continue;
+            if (circuitoDiario && !labels.length && !emAtraso && !recebimentoAthletix) continue;
             const html = `<div class="rd-year-movement">
               ${fixa ? `<strong>${escape(tarefa.entidade.nome)} · ${eur(tarefa.valor)}</strong>` : ''}
               ${emAtraso ? '<span class="rd-badge rd-emissao-atraso">Em atraso</span>' : ''}
               ${labels.length ? `<div>${labels.map(label=>`<span class="rd-badge pago">${label}</span>`).join(' ')}</div>` : ''}
-              ${circuitoDiario ? `<div class="rd-actions">${envioAthletix}${recebimentoAthletix}</div>` : acoes(tarefa,false)}
+              ${circuitoDiario ? `<div class="rd-actions">${recebimentoAthletix}</div>` : acoes(tarefa,false)}
             </div>`;
             if (fixa) fixos.push(html);
             else porDia.set(tarefa.data,(porDia.get(tarefa.data) || '') + html);
@@ -636,6 +638,13 @@ function dashboardStyles(){ return `<style>
 [data-rd-monthly-confirmations] .rd-monthly-email:hover{background:var(--clinic-blue-dark);border-color:var(--clinic-blue-dark)}
 [data-rd-monthly-confirmations] .rd-monthly-email:focus-visible{outline:2px solid var(--clinic-blue-dark);outline-offset:2px}
 .rd-year-admin [data-unified-message]:empty{display:none}
+.rd-year-day-toolbar{--navy:var(--clinic-blue);margin-block:12px 0;padding-block:10px;border-block:1px solid #dcded6}
+.rd-year-day-toolbar:has([data-rd-daily-picker]:empty){display:none}
+.rd-year-day-toolbar-header{display:flex;align-items:center;justify-content:space-between;gap:8px 14px;flex-wrap:wrap}
+.rd-year-day-toolbar [data-rd-daily-confirmations]:not(:empty){margin-top:8px}
+.rd-year-day-toolbar .gc-fat-day-controls{justify-content:flex-end}
+.rd-year-day-toolbar .gc-fat-day-state{margin-right:8px}
+.rd-year-day-toolbar .rd-unified-daypick select{padding:7px;border:1px solid #cbd5e1;border-radius:7px;background:white}
 .rd-year-days,.rd-year-daily{margin-top:12px}
 .rd-year-movement,.rd-year-day-heading{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap}
 .rd-year-movement .rd-actions{margin-inline-start:auto}
