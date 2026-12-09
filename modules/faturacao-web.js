@@ -1,3 +1,4 @@
+import { renderEstadoFaturacao } from './rendimentos-dashboard.js';
 import { emissaoMensalEmAtraso } from './faturacao-mensal.js';
 import { escapeHtml as e } from './helpers.js';
 import { emailURL } from './agenda-contactos.js';
@@ -247,11 +248,38 @@ export function renderFaturacao(content, back, {day, dailyClinic = '', acoesNaCl
         recipient:email,day:start,clinicSlug:dailyClinic,
       };
     };
+    const cartaoDia = dailyBilling && acoesNaClinica && start === end;
+    const historicoDia = linhasPdf.map(row => ownHistory.get(row.id) || historical(row));
+    const todos = predicate => historicoDia.length > 0 && historicoDia.every(predicate);
+    const enviado = todos(item => isSent(item) || item?.recibo_emitido_at || item?.pago_at || item?.estado === 'pago');
+    const emitido = todos(item => item?.recibo_emitido_at || item?.estado === 'recibo_emitido' || item?.estado === 'pago');
+    const recebido = todos(item => item?.pago_at || item?.estado === 'pago');
+    const historicoAgregado = historicoDia.some(item => item && item.granularidade !== 'registo');
+    const podePedir = linhasPdf.length > 0 && podePrepararDia && !historicoDia.some(Boolean) && !linhasPdf.some(row => row.web_pedido_id);
+    const emAtraso = enviado && !emitido && emissaoMensalEmAtraso(historicoDia.map(item=>({
+      enviadoEm:item?.enviado_contabilista_at,reciboEmitido:Boolean(item?.recibo_emitido_at),
+    })));
+    const estadosDia = recebido ? [['Recebido','ok']] : emitido ? [['Emissão confirmada','ok']]
+      : enviado ? [['Enviado à Novo Cuidar','ok'],emAtraso ? ['Em atraso','late'] : ['Por confirmar (emissão)','pending']]
+      : historicoDia.some(Boolean) ? [['Conferir histórico','pending']]
+      : linhasPdf.length ? [['Por enviar','pending']] : [['Não aplicável','neutral']];
     result.innerHTML = `
-      ${dailyBilling && start===end && podePrepararDia ? `<div class="gc-fat-footer gc-fat-day-actions">
+      ${cartaoDia ? `<div class="gc-fat-day-tools" role="group" aria-label="Consulta do dia">
+        <button type="button" data-review-day aria-expanded="true">Conferir dia</button>
+        <button type="button" data-download-day ${podePrepararDia ? '' : 'disabled'}>Descarregar PDF</button>
+      </div>
+      <div class="gc-fat-day-controls" role="group" aria-label="Faturação do dia">
+        <div class="gc-fat-day-state">${estadosDia.map(([label,tom])=>renderEstadoFaturacao(label,tom,e)).join('')}</div>
+        ${podePedir ? '<a href="#" class="gc-btn-primary" data-open-day-email>Pedir fatura à Novo Cuidar</a>'
+          : '<button type="button" class="gc-btn" disabled>Pedir fatura à Novo Cuidar</button>'}
+        <button type="button" class="gc-btn" disabled>Marcar pedido enviado</button>
+        <button type="button" class="gc-btn" data-confirm-day="issued" ${!enviado || emitido || historicoAgregado ? 'disabled' : ''}>Confirmar emissão</button>
+        <button type="button" class="gc-btn" data-confirm-day="paid" ${!emitido || recebido || historicoAgregado ? 'disabled' : ''}>Marcar como recebido</button>
+      </div>` : dailyBilling && start===end && podePrepararDia ? `<div class="gc-fat-footer gc-fat-day-actions">
         <button type="button" class="gc-btn-primary" data-download-day>Descarregar PDF</button>
-        <a href="#" class="gc-btn-primary" data-open-day-email>${acoesNaClinica ? 'Abrir email' : 'Abrir na aplicação de email'}</a>
+        <a href="#" class="gc-btn-primary" data-open-day-email>Abrir na aplicação de email</a>
       </div>` : ''}
+
 ${dailyBilling ? '' : `      <div class="gc-fat-counts" aria-label="Consultas neste período">
         <div><b>${visible.filter(available).length}</b><span>Sem pedido</span></div>
         ${preparedCount ? `<div><b>${preparedCount}</b><span>Por confirmar envio</span></div>` : ''}
@@ -269,6 +297,7 @@ ${dailyBilling ? '' : `      <div class="gc-fat-counts" aria-label="Consultas ne
         <th scope="col">Pedido</th>${mostrarMovimentos ? '<th scope="col">Recebimentos e transferências</th>' : ''}</tr></thead>
         <tbody>${visible.map(row => {
           const sent = ownHistory.get(row.id);
+          const dailyStatus = cartaoDia ? sent || historical(row) : sent;
           const label = row.patients?.full_name || 'Doente por confirmar';
           const editable = row.agendaClinicId === webId && /(?:^|[^\p{L}])(?:primeira consulta|consulta de reavaliação|teleconsulta|consulta referenciada por ft|consulta|reavaliação)$/iu.test(appts.get(row.appointment_id)?.procedure_type || row.tipo_acto) && available(row) && !row.web_recebido_doente_at;
           const pendingMovement = movements.findIndex(([,field]) => !row[field]);
@@ -278,10 +307,10 @@ ${dailyBilling ? '' : `      <div class="gc-fat-counts" aria-label="Consultas ne
           const pdfManual = dailyBilling && ato==='realizada' && (isAthletixDay || (!consultaNova(row) && row.valor_faturado==null));
           const foraPedido = ['dispensa','falta','cancelada'].includes(ato);
           const emAtraso = acoesNaClinica && emissaoMensalEmAtraso([{
-            enviadoEm:sent?.enviado_contabilista_at,reciboEmitido:Boolean(sent?.recibo_emitido_at),
+            enviadoEm:dailyStatus?.enviado_contabilista_at,reciboEmitido:Boolean(dailyStatus?.recibo_emitido_at),
           }]);
           const rowStatus = foraPedido ? 'Fora do pedido' :
-            sent ? (sent.recibo_emitido_at ? '✓ EMITIDA' : isSent(sent) ? (emAtraso ? 'Em atraso · Emissão por confirmar' : acoesNaClinica ? 'Envio confirmado · Emissão por confirmar' : 'Envio confirmado') : 'Pedido preparado') :
+            dailyStatus ? (dailyStatus.estado === 'pago' ? 'Recebido' : dailyStatus.recibo_emitido_at ? '✓ EMITIDA' : isSent(dailyStatus) ? (emAtraso ? 'Em atraso · Emissão por confirmar' : acoesNaClinica ? 'Envio confirmado · Emissão por confirmar' : 'Envio confirmado') : 'Pedido preparado') :
               historical(row) ? 'Pedido anterior' : isAthletixDay ? (precoDocumento(row) > 0 ? 'Por preparar' : 'Preço por indicar') : beforeStart ? 'Anterior ao início do circuito' : !eligible(row) ? 'Rever registo' :
                 (dailyBilling ? precoDocumento(row) : price(row)) == null ? 'Preço por indicar' : 'Por preparar';
           return `<tr data-row="${e(row.id)}" data-history="${Boolean(sent || historical(row) || beforeStart)}"
@@ -330,13 +359,52 @@ ${dailyBilling ? '' : `      ${start === end && visible.some(row => available(ro
       <button class="gc-btn-primary" data-preview disabled>Pré-visualizar pedido</button></div><details class="gc-fat-ledger"><summary>Ver totais financeiros do período</summary><p>Preço confirmado ${e(sum(confirmed))} · Recebido do doente ${e(sum(confirmed.filter(r => r.web_recebido_doente_at)))}
         · Transferido ${e(sum(confirmed.filter(r => r.web_transferido_at)))}
         · Honorários recebidos ${e(sum(confirmed.filter(r => r.web_honorarios_recebidos_at)))}</p></details>`}<div data-draft></div>`;
+    async function confirmarDia(etapa) {
+      if (busy) return;
+      busy = true;
+      const controls = [...result.querySelectorAll('[data-confirm-day]:not(:disabled)')];
+      controls.forEach(button => { button.disabled = true; });
+      try {
+        const {error} = await window.sb.rpc('confirmar_faturacao_dia_novo_cuidar',{
+          p_clinica:dailyClinic,p_dia:start,p_etapa:etapa,
+          p_registos:Object.fromEntries(linhasPdf.map(row=>[row.id,row.updated_at])),
+        });
+        if (error) throw error;
+        if (page.isConnected) await load();
+      } catch (error) {
+        if (page.isConnected) status.textContent = error.message || 'Não foi possível registar a ação do dia.';
+        controls.forEach(button => { button.disabled = false; });
+      } finally {
+        busy = false;
+      }
+    }
+
+    result.querySelectorAll('[data-confirm-day]').forEach(button => {
+      button.onclick = () => {
+        if (!busy && window.confirm(`${button.textContent} · ${start.split('-').reverse().join('/')}?`)) {
+          void confirmarDia(button.dataset.confirmDay);
+        }
+      };
+    });
+    const review = result.querySelector('[data-review-day]');
+    if (review) review.onclick = () => {
+      const table = result.querySelector('table')?.parentElement;
+      if (!table) return;
+      table.hidden = !table.hidden;
+      review.setAttribute('aria-expanded',String(!table.hidden));
+    };
     const mailLink = result.querySelector('[data-open-day-email]');
     if (mailLink) mailLink.onclick = event => {
+      if (busy) {
+        event.preventDefault();
+        return;
+      }
       const pedido = pedidoDia();
       const href = pedido && billingEmailURL(pedido.recipient,pedido.subject,pedido.body);
       if (href) {
         mailLink.href = href;
         status.textContent = 'Anexa ao email o ficheiro obtido em «Descarregar PDF».';
+        if (cartaoDia) void confirmarDia('sent');
       } else {
         event.preventDefault();
         if (pedido) status.textContent = 'Configura os destinatários da Novo Cuidar para abrir o email.';

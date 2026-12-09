@@ -143,3 +143,12 @@
 .rd-external-month{display:inline-flex;align-items:center;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#0f2d52}
 .rd-external-month .gc-btn{border:0;background:transparent;color:inherit;font-size:18px;padding:5px 11px}
 .rd-external-month span{min-width:118px;text-align:center;text-transform:capitalize;font-weight:600}
+.gc-fat-day-tools{display:flex;justify-content:flex-end;align-items:center;gap:12px;flex-wrap:wrap}
+.gc-fat-day-tools button{border:0;background:transparent;color:var(--ink);font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer;padding:6px}
+.gc-fat-day-tools button:disabled{opacity:.55;cursor:default}
+.gc-fat-day-state{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.gc-fat-day-tools [data-review-day],.gc-fat-day-tools [data-download-day]{background:transparent;border:0;color:var(--navy);box-shadow:none}
+.gc-fat-day-controls{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.gc-fat-day-controls button,.gc-fat-day-controls a{font:inherit;font-size:13px;border:1px solid #cbd9e1;border-radius:7px;padding:8px 10px;background:white;color:var(--navy);text-decoration:none}
+.gc-fat-day-controls button:disabled{opacity:.55}
+.gc-fat-day-controls a{background:var(--navy);color:white}

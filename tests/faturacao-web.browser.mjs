@@ -44,6 +44,10 @@ try {
       entidades_financeiras:[{id:'e-web',clinic_id:'web',ativa:true,tipo:'acto',nome:'João Morais Web'},{id:'e-ath',clinic_id:'ath',ativa:true,tipo:'acto',nome:'Athletix'}],
       presencas:[],registos_financeiros:records,appointments,clinic_prices:[],controlo_faturacao:[]
     };
+    window.resetDayHistory = () => {
+      tables.controlo_faturacao.length = 0;
+      for (const row of records) row.web_pedido_id = null;
+    };
     window.testPrices = ['65','53,25','0','65.555',''].map(parseWebPrice);
     window.addExcludedAppointments = () => {
       records[1].valor_faturado = 53.25;
@@ -93,6 +97,22 @@ try {
         return query;
       },
       async rpc(name,args) {
+        if (name==='confirmar_faturacao_dia_novo_cuidar') {
+          window.calls.push({name,args});
+          for (const id of Object.keys(args.p_registos)) {
+            const row = records.find(r=>r.id===id);
+            let item = tables.controlo_faturacao.find(h=>h.chave===id);
+            if (!item) {
+              item = {id:'h'+id,entidade_id:row.entidade_id,granularidade:'registo',chave:id,data_referencia:day};
+              tables.controlo_faturacao.push(item);
+            }
+            const stamp = new Date().toISOString();
+            if (args.p_etapa==='sent') Object.assign(item,{estado:'enviado_contabilista',enviado_contabilista_at:stamp});
+            if (args.p_etapa==='issued') Object.assign(item,{estado:'recibo_emitido',recibo_emitido_at:stamp});
+            if (args.p_etapa==='paid') Object.assign(item,{estado:'pago',pago_at:stamp});
+          }
+          return {data:1};
+        }
         const {p_acao:action,p_itens:items} = args;
         window.calls.push({name,args});
         const row = records.find(r=>r.id===items[0].id);
@@ -251,6 +271,40 @@ try {
   assert.match(decodeURIComponent(emailAthletix),/^mailto:beatriz@example.invalid,eduardo@example.invalid\?/);
   assert.match(new URL(emailAthletix).searchParams.get('body'),/Athletix[\s\S]*Doente C/);
   assert.doesNotMatch(new URL(emailAthletix).searchParams.get('body'),/Doente A|Doente B/);
+  await page.setViewportSize({width:840,height:600});
+  for (const [clinic,ids] of [['athletix',['r3']],['joao-morais-web',['r1','r2']]]) {
+    await page.evaluate(async dailyClinic => {
+      window.resetDayHistory();
+      const {renderFaturacao} = await import('/modules/faturacao-web.js');
+      const {lisbonDay} = await import('/modules/agenda-fecho-model.js');
+      renderFaturacao(document.querySelector('.gc-content'),null,{day:lisbonDay(new Date()),dailyClinic,acoesNaClinica:true});
+    },clinic);
+    const doc = page.getByRole('group',{name:'Consulta do dia'});
+    const review = doc.getByRole('button',{name:'Conferir dia'});
+    await review.waitFor();
+    assert.equal(await doc.getByRole('button').count(),2);
+    await review.click();
+    assert.equal(await page.getByRole('table').count(),0);
+    await review.click();
+    const dayActions = page.getByRole('group',{name:'Faturação do dia'});
+    if (process.env.GC_DAILY_PREVIEW && clinic==='athletix') {
+      await page.locator('.gc-faturacao').screenshot({path:process.env.GC_DAILY_PREVIEW+'/GC-diario-antes.png'});
+    }
+    await dayActions.getByRole('link',{name:'Pedir fatura à Novo Cuidar'}).evaluate(link=>{
+      link.addEventListener('click',event=>event.preventDefault(),{once:true});
+      link.click();
+    });
+    await dayActions.getByText('Por confirmar (emissão)',{exact:true}).waitFor();
+    if (process.env.GC_DAILY_PREVIEW && clinic==='athletix') {
+      await page.locator('.gc-faturacao').screenshot({path:process.env.GC_DAILY_PREVIEW+'/GC-diario-enviado.png'});
+    }
+    for (const [label,state] of [['Confirmar emissão','Emissão confirmada'],['Marcar como recebido','Recebido']]) {
+      await dayActions.getByRole('button',{name:label}).click();
+      await dayActions.getByText(state,{exact:true}).waitFor();
+    }
+    assert.deepEqual(await page.evaluate(()=>window.calls.slice(-3).map(({args})=>[args.p_etapa,Object.keys(args.p_registos)])),
+      [['sent',ids],['issued',ids],['paid',ids]]);
+  }
   console.log('PASS: Faturação em Chrome, seleção, preços, destinatário em falta, pré-visualização, histórico e confirmação de movimentos.');
 } finally {
   await browser.close();
