@@ -197,7 +197,8 @@ export function renderFaturacao(content, back, {day, dailyClinic = '', acoesNaCl
     const consultasSemRegisto = bookings.filter(booking => !byAppointment.has(booking.id) &&
       (temDispensa(booking) || dailyBilling && (booking.status === 'done' ||
         acoesNaClinica && ['cancelled','no_show'].includes(booking.status))));
-    const atosSemMarcacao = acoesNaClinica ? records.filter(row=>!row.appointment_id && row.tipo_acto!=='Avença mensal') : [];
+    const atosSemMarcacao = records.filter(row=>!row.appointment_id && row.tipo_acto!=='Avença mensal' &&
+      (acoesNaClinica || row.financial_status==='honorarios_dispensados'));
     const missing = bookings.filter(booking => booking.status === 'done'
       && !temDispensa(booking) && !byAppointment.has(booking.id)).length;
     const price = row => {
@@ -352,11 +353,14 @@ ${!mostrarMovimentos ? '' : `            <td>${row.agendaClinicId !== webId || (
             <small>${e(booking.procedure_type || '')}</small></td>
           <td><span class="gc-fat-tag">${e(estadoAgenda)}</span></td>
           <td>${excluida ? e(euro(0)) : "—"}</td><td><span class="gc-fat-tag">${excluida ? "Fora do pedido" : "Sem registo financeiro"}</span></td>${mostrarMovimentos ? "<td>—</td>" : ""}
-        </tr>`; }).join('')}${atosSemMarcacao.map(row=>`<tr>
+        </tr>`; }).join('')}${atosSemMarcacao.map(row=>{
+          const dispensado = row.financial_status==='honorarios_dispensados';
+          return `<tr data-row>
+          ${dailyBilling ? '' : '<td>—</td>'}
           <td><strong>${e(row.patients?.full_name || 'Doente não identificado')}</strong><small>${e(row.tipo_acto || 'Ato não identificado')}</small></td>
-          <td>${row.appt_status==='no_show'?'Falta':row.appt_status==='cancelled'?'Cancelada':row.financial_status==='honorarios_dispensados'?'Dispensa de honorários':row.agendaCounts?'Realizada':'Por verificar'}</td>
-          <td><small>Honorários registados · ${e(euro(row.agendaFee))}</small></td><td>Sem marcação associada</td>${mostrarMovimentos?"<td>—</td>":""}
-        </tr>`).join('')}</tbody>
+          <td>${dispensado?'Dispensa de honorários':row.appt_status==='no_show'?'Falta':row.appt_status==='cancelled'?'Cancelada':row.agendaCounts?'Realizada':'Por verificar'}</td>
+          <td><small>Honorários registados · ${e(euro(dispensado ? 0 : row.agendaFee))}</small></td><td>${dispensado?'Fora do pedido':'Sem marcação associada'}</td>${mostrarMovimentos?"<td>—</td>":""}
+        </tr>`; }).join('')}</tbody>
       </table></div>
       ${visible.length || consultasSemRegisto.length || atosSemMarcacao.length ? '' : '<p>Sem consultas neste período.</p>'}
 ${dailyBilling ? '' : `      ${start === end && visible.some(row => available(row) && price(row) > 0) ? '<button type="button" class="gc-btn" data-select-day>Selecionar consultas do dia</button>' : ''}

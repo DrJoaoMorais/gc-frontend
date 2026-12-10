@@ -51,6 +51,9 @@ try {
     window.testPrices = ['65','53,25','0','65.555',''].map(parseWebPrice);
     window.addExcludedAppointments = () => {
       records[1].valor_faturado = 53.25;
+      records.push({...record('dispensa-sem-marcacao',appointments[0],'Exemplo dispensado sem marcação'),
+        appointment_id:null,appt_status:'cancelled',financial_status:'honorarios_dispensados',valor:70});
+
       appointments.push({...appointment('dispensa-agenda','dispensa-agenda'),
         financial_status:'honorarios_dispensados',procedure_type:'Teleconsulta',
         patients:{full_name:'Exemplo apenas na Agenda'}});
@@ -228,7 +231,7 @@ try {
     const {lisbonDay} = await import('/modules/agenda-fecho-model.js');
     renderFaturacao(document.querySelector('.gc-content'),null,{day:lisbonDay(new Date()),dailyClinic:'joao-morais-web'});
   });
-  const dispensado = page.getByRole('row').filter({hasText:'Exemplo dispensado'});
+  const dispensado = page.getByRole('row').filter({has:page.getByText('Exemplo dispensado',{exact:true})});
   await dispensado.getByText('Dispensa de honorários').waitFor();
   await dispensado.getByText('Teleconsulta').waitFor();
   await page.getByRole('row').filter({hasText:'Exemplo apenas na Agenda'}).getByText('Dispensa de honorários').waitFor();
@@ -315,6 +318,10 @@ try {
   await agendaWaiver.getByText('Fora do pedido').waitFor();
   assert.match(await agendaWaiver.innerText(),/0,00/);
   assert.equal(await agendaWaiver.getByRole('checkbox').count(),0);
+  const manualWaiver = page.getByRole('row').filter({hasText:'Exemplo dispensado sem marcação'});
+  await manualWaiver.getByText('Dispensa de honorários').waitFor();
+  await manualWaiver.getByText('Fora do pedido').waitFor();
+  assert.match(await manualWaiver.innerText(),/0,00/);
   console.log('PASS: Faturação em Chrome, seleção, preços, destinatário em falta, pré-visualização, histórico e confirmação de movimentos.');
 } finally {
   await browser.close();
