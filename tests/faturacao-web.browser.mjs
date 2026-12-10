@@ -305,6 +305,16 @@ try {
     assert.deepEqual(await page.evaluate(()=>window.calls.slice(-3).map(({args})=>[args.p_etapa,Object.keys(args.p_registos)])),
       [['sent',ids],['issued',ids],['paid',ids]]);
   }
+  await page.evaluate(async () => {
+    const {renderFaturacao} = await import('/modules/faturacao-web.js');
+    const {lisbonDay} = await import('/modules/agenda-fecho-model.js');
+    renderFaturacao(document.querySelector('.gc-content'),null,{day:lisbonDay(new Date())});
+  });
+  const agendaWaiver = page.getByRole('row').filter({hasText:'Exemplo apenas na Agenda'});
+  await agendaWaiver.getByText('Dispensa de honorários').waitFor();
+  await agendaWaiver.getByText('Fora do pedido').waitFor();
+  assert.match(await agendaWaiver.innerText(),/0,00/);
+  assert.equal(await agendaWaiver.getByRole('checkbox').count(),0);
   console.log('PASS: Faturação em Chrome, seleção, preços, destinatário em falta, pré-visualização, histórico e confirmação de movimentos.');
 } finally {
   await browser.close();

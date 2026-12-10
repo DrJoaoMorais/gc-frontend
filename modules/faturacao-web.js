@@ -34,9 +34,13 @@ export function eligibleWebRecord(row, booking, start, today) {
     row.data >= start && row.data <= today);
 }
 
+function temDispensa(booking) {
+  return booking?.financial_status === 'honorarios_dispensados' || booking?.status === 'honorarios_dispensados';
+}
+
 function estadoAto(row, booking) {
   if ([row.appt_status,booking?.status].includes('no_show')) return 'falta';
-  if ([row.financial_status,booking?.financial_status].includes('honorarios_dispensados')) return 'dispensa';
+  if (row.financial_status === 'honorarios_dispensados' || temDispensa(booking)) return 'dispensa';
   if (!booking || row.appt_status !== booking.status || row.patient_id !== booking.patient_id
       || row.agendaClinicId !== booking.clinic_id || row.data !== lisbonDay(booking.start_at)) return 'rever';
   return row.appt_status === 'done' ? 'realizada' : 'pendente';
@@ -164,7 +168,7 @@ export function renderFaturacao(content, back, {day, dailyClinic = '', acoesNaCl
       const sources = (dailyBilling ? [clinic] : [web, athletix]).filter(Boolean);
       const [finances, bookings] = await Promise.all([
         Promise.all(sources.map(clinic => loadFinanceForAgenda({day: today, start, end, clinicId: clinic.id}))),
-        appointmentsFor(start, end, sources.map(clinic => clinic.id), {includePatientName:dailyBilling}),
+        appointmentsFor(start, end, sources.map(clinic => clinic.id), {includePatientName:true}),
       ]);
       const history = await historyFor(finances.flatMap(finance => finance.entities));
       if (run !== revision || !page.isConnected) return;
@@ -190,12 +194,12 @@ export function renderFaturacao(content, back, {day, dailyClinic = '', acoesNaCl
       return estadoAto(row,booking);
     };
     const visible = records.filter(row => row.appointment_id && estado(row)!=='pendente');
-    const consultasSemRegisto = dailyBilling ? bookings.filter(booking =>
-      (booking.status === 'done' || booking.financial_status === 'honorarios_dispensados' ||
-        acoesNaClinica && ['cancelled','no_show','honorarios_dispensados'].includes(booking.status)) && !byAppointment.has(booking.id)) : [];
+    const consultasSemRegisto = bookings.filter(booking => !byAppointment.has(booking.id) &&
+      (temDispensa(booking) || dailyBilling && (booking.status === 'done' ||
+        acoesNaClinica && ['cancelled','no_show'].includes(booking.status))));
     const atosSemMarcacao = acoesNaClinica ? records.filter(row=>!row.appointment_id && row.tipo_acto!=='Avença mensal') : [];
     const missing = bookings.filter(booking => booking.status === 'done'
-      && booking.financial_status !== 'honorarios_dispensados' && !byAppointment.has(booking.id)).length;
+      && !temDispensa(booking) && !byAppointment.has(booking.id)).length;
     const price = row => {
       if (['dispensa','falta'].includes(estado(row))) return 0;
       if (estado(row)!=='realizada') return null;
@@ -338,12 +342,13 @@ ${!mostrarMovimentos ? '' : `            <td>${row.agendaClinicId !== webId || (
                 ? `<button class="gc-btn" data-action="${action}">Confirmar: ${e(label.toLowerCase())}</button>`
                 : `<div>${e(label)} · Por confirmar</div>`).join('')}</details>`}</td>`}</tr>`;
         }).join('')}${consultasSemRegisto.map(booking => {
-          const dispensa = booking.financial_status === 'honorarios_dispensados' || booking.status === 'honorarios_dispensados';
+          const dispensa = temDispensa(booking);
           const estadoAgenda = booking.status === 'cancelled' ? 'Cancelada' : booking.status === 'no_show' ? 'Falta' : dispensa ? 'Dispensa de honorários' : 'Realizada';
           const excluida = estadoAgenda !== 'Realizada';
-          return `<tr>
+          return `<tr data-row>
+          ${dailyBilling ? '' : '<td>—</td>'}
           <td><strong>${e(booking.patients?.full_name || 'Doente por confirmar')}</strong>
-            <small>${e(clinicName)} · ${e(lisbonDay(booking.start_at).split('-').reverse().join('/'))}</small>
+            <small>${e(booking.clinic_id === webId ? 'João Morais Web' : 'Athletix')} · ${e(lisbonDay(booking.start_at).split('-').reverse().join('/'))}</small>
             <small>${e(booking.procedure_type || '')}</small></td>
           <td><span class="gc-fat-tag">${e(estadoAgenda)}</span></td>
           <td>${excluida ? e(euro(0)) : "—"}</td><td><span class="gc-fat-tag">${excluida ? "Fora do pedido" : "Sem registo financeiro"}</span></td>${mostrarMovimentos ? "<td>—</td>" : ""}
