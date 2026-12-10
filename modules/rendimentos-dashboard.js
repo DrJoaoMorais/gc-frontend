@@ -176,10 +176,6 @@ function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtivid
           <h3 id="rd-daily-title-${chave}">Atividade do dia</h3><div data-rd-daily-actions="${chave}"></div>
         </section>` : ''}
         </div></div>
-        ${faturacaoDiaria ? `<details class="rd-year-month-documents">
-          <summary>Documentos do mês</summary>
-          <div class="rd-year-documents">${acao(chave,'activity','Conferir mês')}<div data-rd-monthly-actions="${chave}"></div></div>
-        </details>` : ''}
       </section>
       <div class="rd-year-breakdown">
         <section class="rd-year-types"><h3>Tipos de ato · ${escape(nome)}</h3>
@@ -644,7 +640,6 @@ function dashboardStyles(){ return `<style>
 [data-rd-daily-confirmations] .gc-fat-day-controls{justify-content:flex-end}
 [data-rd-daily-confirmations] .gc-fat-day-state{margin-right:8px}
 [data-rd-daily-picker] select{font:inherit;color:inherit;padding:5px 8px;border:1px solid #cbd5e1;border-radius:6px;background:white}
-.rd-year-month-documents{margin-top:12px}
 .rd-year-days,.rd-year-daily{margin-top:12px}
 .rd-year-movement,.rd-year-day-heading{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap}
 .rd-year-movement .rd-actions{margin-inline-start:auto}
