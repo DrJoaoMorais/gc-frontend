@@ -67,7 +67,7 @@ function ensureCatalogoCss() {
   if (document.querySelector('link[data-gcwo-catalogo]')) return;
   const lnk = document.createElement('link');
   lnk.rel = 'stylesheet';
-  lnk.href = new URL('./catalogo.css?v=20261212-visual', import.meta.url).href;
+  lnk.href = new URL('./catalogo.css?v=20261212-compacto', import.meta.url).href;
   lnk.dataset.gcwoCatalogo = '1';
   document.head.appendChild(lnk);
 }
@@ -159,33 +159,35 @@ async function loadExercicios() {
 function renderShell() {
   const root = document.getElementById('gcwoPrescricaoRoot');
   root.innerHTML = `
-    <div class="gc-page-header">
-      <div><div class="gc-page-title">Catálogo de Exercícios</div><div class="gc-page-sub">Global a todas as clínicas</div></div>
-      <div class="gcwo-headeractions">
-        <button type="button" class="gcBtnGhost" id="gcwoBtnVoltarPrescricao">‹ Voltar à prescrição</button>
+    <div class="gcwo-cat-header">
+      <div class="gcwo-cat-heading">
+        <div><div class="gc-page-title">Catálogo de Exercícios</div><div class="gc-page-sub">Global a todas as clínicas</div></div>
+        <div class="gcwo-cat-tabs">
+          <button type="button" class="gcwo-cat-tab" data-tab="ativos">Ativos <span class="n" id="gcwoCatCountAtivos"></span></button>
+          <button type="button" class="gcwo-cat-tab" data-tab="inativos">Desativados <span class="n" id="gcwoCatCountInativos"></span></button>
+        </div>
+      </div>
+      <div id="gcwoCatFiltros" class="gcwo-cat-filters" aria-label="Pesquisar e filtrar exercícios">
+        <div class="gcwo-cat-searchrow">
+          <label class="gcwo-cat-field gcwo-cat-search"><span class="gcwo-cat-sr-only">Pesquisar exercício</span><div class="gcwo-cat-searchbox"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input type="search" id="gcwoCatBusca" placeholder="Pesquisar exercício: anca, abdução, elástico…" autocomplete="off"></div></label>
+          <button type="button" class="gcBtnGhost" id="gcwoCatLimparFiltros">Limpar</button>
+        </div>
+        <div class="gcwo-cat-filtergrid">
+          ${FILTROS_CATALOGO.map(([key, titulo]) => `<label class="gcwo-cat-field"><span>${titulo}</span><select data-cat-filtro="${key}"><option value="">Todos</option></select></label>`).join('')}
+        </div>
+        <div class="gcwo-cat-filterfooter">
+          <label class="gcwo-cat-favorites"><input type="checkbox" id="gcwoCatSoFavoritos"> Apenas favoritos</label>
+          <span id="gcwoCatResultados" role="status" aria-live="polite"></span>
+        </div>
+      </div>
+      <div class="gcwo-headeractions gcwo-cat-actions">
         <button type="button" class="gcBtnPrimary" id="gcwoCatNovo">+ Novo exercício</button>
+        <button type="button" class="gcBtnGhost" id="gcwoBtnVoltarPrescricao">‹ Voltar à prescrição</button>
       </div>
     </div>
 
     <div class="gcwo-cat-body">
       <main class="gcwo-cat-main">
-        <div class="gcwo-cat-tabs">
-          <button type="button" class="gcwo-cat-tab" data-tab="ativos">Ativos <span class="n" id="gcwoCatCountAtivos"></span></button>
-          <button type="button" class="gcwo-cat-tab" data-tab="inativos">Desativados <span class="n" id="gcwoCatCountInativos"></span></button>
-        </div>
-        <div id="gcwoCatFiltros" class="gcwo-cat-filters" aria-label="Pesquisar e filtrar exercícios">
-          <div class="gcwo-cat-searchrow">
-            <label class="gcwo-cat-field gcwo-cat-search"><span>Pesquisar exercício</span><div class="gcwo-cat-searchbox"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input type="search" id="gcwoCatBusca" placeholder="Ex.: anca, abdução, elástico" autocomplete="off"></div></label>
-            <button type="button" class="gcBtnGhost" id="gcwoCatLimparFiltros">Limpar filtros</button>
-          </div>
-          <div class="gcwo-cat-filtergrid">
-            ${FILTROS_CATALOGO.map(([key, titulo]) => `<label class="gcwo-cat-field"><span>${titulo}</span><select data-cat-filtro="${key}"><option value="">Todos</option></select></label>`).join('')}
-          </div>
-          <div class="gcwo-cat-filterfooter">
-            <label class="gcwo-cat-favorites"><input type="checkbox" id="gcwoCatSoFavoritos"> Apenas favoritos</label>
-            <span id="gcwoCatResultados" role="status" aria-live="polite"></span>
-          </div>
-        </div>
         <div class="gcwo-cat-grid" id="gcwoCatGrid"></div>
       </main>
       <aside class="gcwo-cat-panel empty" id="gcwoCatPanel">Seleciona "Editar" num exercício, ou "+ Novo exercício".</aside>
@@ -280,10 +282,18 @@ function renderGrid() {
   const totalTab = _state.tab === 'ativos' ? ativos : inativos;
   const list = totalTab.filter(ex => correspondeFiltro(ex, _state.filtros));
   const resultado = document.getElementById('gcwoCatResultados');
-  if (resultado) resultado.textContent = _state.loaded ? `${list.length} de ${totalTab.length} exercícios` : 'A carregar…';
+  const filtrosAtivos = Number(Boolean(normalizarBusca(_state.filtros.busca))) + Number(_state.filtros.favorito) + FILTROS_CATALOGO.filter(([key]) => Boolean(_state.filtros[key])).length;
+  if (resultado) {
+    resultado.textContent = !_state.loaded ? 'A carregar…' : filtrosAtivos ? `${list.length} de ${totalTab.length} exercícios · ${filtrosAtivos} filtro${filtrosAtivos === 1 ? '' : 's'} ativo${filtrosAtivos === 1 ? '' : 's'}` : `${totalTab.length} exercício${totalTab.length === 1 ? '' : 's'}`;
+    resultado.classList.toggle('is-filtered', filtrosAtivos > 0);
+  }
+  const limpar = document.getElementById('gcwoCatLimparFiltros');
+  if (limpar) limpar.disabled = filtrosAtivos === 0 && !_state.filtros.busca;
   const grid = document.getElementById('gcwoCatGrid');
   if (!grid) return;
-  document.getElementById('gcwoCatFiltros')?.querySelectorAll('[data-cat-filtro]').forEach(sel => sel.classList.toggle('has-filter', Boolean(sel.value)));
+  const filtrosHost = document.getElementById('gcwoCatFiltros');
+  filtrosHost?.querySelectorAll('[data-cat-filtro]').forEach(sel => sel.classList.toggle('has-filter', Boolean(sel.value)));
+  document.getElementById('gcwoCatBusca')?.classList.toggle('has-filter', Boolean(normalizarBusca(_state.filtros.busca)));
 
   if (!_state.loaded) {
     grid.innerHTML = `<div class="gcwo-cat-empty">A carregar…</div>`;
