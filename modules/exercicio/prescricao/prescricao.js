@@ -7612,7 +7612,10 @@ const CATALOGO_VISUAL_PATOLOGIA = [
       { nome: 'Entorse do Tornozelo', img: 'c-pe-entorse', match: ['entorse do tornozelo', 'entorse tibiotarsica'] },
     ] },
     { area: 'Coluna / Outros', itens: [
-      { nome: 'Lombalgia', img: 'c-coluna-lombalgia' },
+      { nome: 'Lombalgia', img: 'c-coluna-lombalgia', match: [
+        { q: 'lombalgia - doente ativo', rotulo: 'Doente ativo' },
+        { q: 'lombalgia - mobilidade reduzida', rotulo: 'Mobilidade reduzida' },
+      ] },
       { nome: 'Cervicalgia', img: 'c-coluna-cervicalgia' },
       { nome: 'Paresia Facial Periférica', img: 'c-coluna-paresia-facial' },
       { nome: 'Incontinência Urinária', img: 'c-coluna-incontinencia' },
