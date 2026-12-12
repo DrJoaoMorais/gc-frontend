@@ -1,9 +1,9 @@
-import { cadenciaForca, tempoForca, tempoExercicioForca } from './forca-blocos.js?v=2026-11-08-tempo-misto';
+import { cadenciaForca, tempoForca, tempoExercicioForca } from './forca-blocos.js?v=2026-12-12-cadencia-lombalgia';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]));
-const duration = seconds => Math.floor(seconds / 60) + ' min ' + Math.round(seconds % 60) + ' s';
+const duration = seconds => Math.floor(Math.round(seconds) / 60) + ' min ' + Math.round(seconds) % 60 + ' s';
 export function textoTempoForca(timing) {
-  const text = duration(timing.seconds);
+  const text = duration(timing.seconds) + (timing.maxSeconds > timing.seconds ? ' a ' + duration(timing.maxSeconds) : '');
   return timing.incomplete ? text + ' · estimativa parcial; falta: ' + timing.pending.map(entry => entry.name + ' (' + entry.reason + ')').join('; ') : text;
 }
 export function textoTempoExercicioForca(item, block) {
@@ -30,9 +30,31 @@ function machineInput(item, key, label, placeholder) {
   return '<label class="gcwo-field"><span>' + label + '</span><input type="text" maxlength="250" data-field="' + key + '" value="' + esc(item[key] || '') + '" placeholder="' + placeholder + '"></label>';
 }
 
+function camposRitmoSerie(item, set, i) {
+  const campo = (key, label) => numberInput(set[key], 'data-set="' + i + '" data-set-field="' + key + '"', label);
+  const max = item.dose_flexivel ? campo('pausa_superior_max_s', 'Limite da pausa superior (s)') : '';
+  return '<details><summary>Definir ritmo desta série</summary><div class="gcwo-row2">' +
+    campo('tempo_concentrico_s', 'Concêntrica (s)') + campo('tempo_excentrico_s', 'Excêntrica (s)') +
+    campo('pausa_superior_s', 'Pausa superior (s)') + campo('pausa_inferior_s', 'Pausa inferior (s)') + max +
+    '</div><p class="gcwo-muted">Campos vazios usam o ritmo do exercício.</p></details>';
+}
+
+function tecnicaExercicio(item) {
+  const entries = [['posicao_inicial','Posição inicial'],['execucao','Execução'],['pontos_chave','Pontos-chave'],
+    ['erros_comuns','Erros comuns'],['dicas','Dicas']];
+  const sections = entries.map(([key,label]) => {
+    const lines = item.tecnica_info?.[key];
+    return Array.isArray(lines) && lines.length
+      ? '<h5>' + label + '</h5><ul>' + lines.map(line => '<li>' + esc(line) + '</li>').join('') + '</ul>'
+      : '';
+  }).join('');
+  if (!sections && !item.tecnica_notas) return '';
+  return '<details><summary>Execução correta</summary>' + (sections || '<p>' + esc(item.tecnica_notas) + '</p>') + '</details>';
+}
+
 function itemHTML(item, index, block, blockIndex, blocks) {
   const last = index === block.items.length - 1;
-  const doseLabel = item.dose_unit === 'time' ? 'Segundos' : 'Repetições';
+  const doseLabel = (item.dose_unit === 'time' ? 'Segundos' : 'Repetições') + (item.dose_por_lado ? item.direcoes ? ' por direção' : ' por lado' : '');
   const rest = !last ? restInput(item.rest_next, 'rest_next', 'Descanso entre exercícios (s)')
     : blockIndex < blocks.length - 1 ? restInput(item.rest_next, 'rest_next', 'Descanso antes do próximo bloco (s)')
     : '<p class="gcwo-muted">' + (block.type === 'circuit' ? 'No fim da volta aplica-se o descanso entre voltas do bloco.' : 'Último exercício: sem descanso final.') + '</p>';
@@ -51,13 +73,15 @@ function itemHTML(item, index, block, blockIndex, blocks) {
       const restSet = i < item.strength_series.length - 1 ? quickValue(Object.hasOwn(set, 'rest_after_s') ? set.rest_after_s : item.rest_set, 'type="number" min="0" step="0.5" data-set="' + i + '" data-set-field="rest_after_s"', [30,45,60], 'Descanso após a série ' + (i+1), ' s') : '<span class="gcwo-strength-no-rest" aria-label="Sem descanso entre séries após a última série">—</span>';
       return '<div class="gcwo-strength-series-row"><b class="gcwo-strength-set-number">' + (i+1) + '</b>' + dose +
         '<label class="gcwo-strength-load"><span>Carga (kg)</span><input type="number" min="0" step="0.5" data-set="' + i + '" data-set-field="load" value="' + esc(set.load ?? '') + '" aria-label="Carga da série ' + (i+1) + '"></label>' + restSet +
-        '<button type="button" class="gcBtnGhost gcBtnSm" data-delete-set="' + i + '" ' + (item.strength_series.length === 1 ? 'disabled' : '') + ' aria-label="Remover série ' + (i+1) + '">×</button></div>';
+        '<button type="button" class="gcBtnGhost gcBtnSm" data-delete-set="' + i + '" ' + (item.strength_series.length === 1 ? 'disabled' : '') + ' aria-label="Remover série ' + (i+1) + '">×</button></div>' +
+        (item.dose_unit === 'reps' ? camposRitmoSerie(item, set, i) :
+          item.dose_flexivel ? numberInput(set.duration_max_s, 'data-set="' + i + '" data-set-field="duration_max_s"', 'Limite de segundos da série ' + (i+1), 0.5) : '');
     }).join('') +
     '</div><div class="gcwo-strength-rests">' + rest + '</div><p class="gcwo-muted" data-strength-item-time aria-live="polite">' + esc(textoTempoExercicioForca(item, block)) + '</p>' +
     '<details class="gcwo-strength-details" data-details><summary>Instruções, cadência e ajustes da máquina' + (item.dose_unit === 'reps' ? seconds == null ? ' · tempo por definir' : ' · ' + seconds + ' s por repetição' : '') + '</summary><label class="gcwo-field"><span>Instrução para o doente</span><input data-field="prescription_note" value="' + esc(item.prescription_note || '') + '"></label>' +
     '<div class="gcwo-row2">' + numberInput(item.tempo_concentrico_s, 'data-field="tempo_concentrico_s"', 'Concêntrico (s)') + numberInput(item.tempo_excentrico_s, 'data-field="tempo_excentrico_s"', 'Excêntrico (s)') +
     numberInput(item.pausa_superior_s, 'data-field="pausa_superior_s"', 'Pausa superior (s)') + numberInput(item.pausa_inferior_s, 'data-field="pausa_inferior_s"', 'Pausa inferior (s)') + '</div>' +
-    (item.dose_unit === 'reps' && seconds == null ? '<p class="gcwo-muted">Sem cadência definida, o doente conclui as repetições manualmente. O tempo de execução fica por calcular.</p>' : '') + '<fieldset class="gcwo-strength-machine"><legend>Ajustes da máquina · opcional</legend><div>' + machineInput(item, 'machine_position', 'Posição da máquina', 'N.º / referência') + machineInput(item, 'machine_seat_height', 'Altura do banco', 'N.º / altura') + machineInput(item, 'machine_other', 'Outras regulações', 'Encosto, apoios, amplitude…') + '</div><p class="gcwo-muted">Preencher apenas quando aplicável. Os ajustes ficam associados à prescrição do doente.</p></fieldset></details></div></article>';
+    (item.dose_unit === 'reps' && seconds == null ? '<p class="gcwo-muted">Sem cadência definida, o doente conclui as repetições manualmente. O tempo de execução fica por calcular.</p>' : '') + '<fieldset class="gcwo-strength-machine"><legend>Ajustes da máquina · opcional</legend><div>' + machineInput(item, 'machine_position', 'Posição da máquina', 'N.º / referência') + machineInput(item, 'machine_seat_height', 'Altura do banco', 'N.º / altura') + machineInput(item, 'machine_other', 'Outras regulações', 'Encosto, apoios, amplitude…') + '</div><p class="gcwo-muted">Preencher apenas quando aplicável. Os ajustes ficam associados à prescrição do doente.</p></fieldset></details>' + tecnicaExercicio(item) + '</div></article>';
 }
 
 export function renderItemsForca(block, blockIndex, blocks) {
@@ -72,7 +96,8 @@ export function renderBlocosForca(blocks, target) {
       '<div class="gcwo-chips gcwo-strength-mode">' + [['series','Por séries'],['circuit','Em circuito']].map(([type,label])=>'<button type="button" class="gcwo-chip' + (block.type === type ? ' on' : '') + '" data-block-type="' + type + '">' + label + '</button>').join('') +
       '</div><button type="button" class="gcBtnGhost gcBtnSm" data-delete-block aria-label="Remover bloco">×</button></div>' +
       '<p class="gcwo-muted">' + (block.type === 'circuit' ? 'Percorrer a lista e repetir por voltas.' : 'Completar as séries de cada exercício antes de avançar.') + '</p>' +
-      (block.type === 'circuit' ? '<div class="gcwo-strength-settings">' + selector(block.rounds,'data-preset="rounds"',[1,3,5],'Voltas') + selector(block.rest_between_rounds_s,'data-preset="rest_between_rounds_s"',[20,30,45],'Entre voltas (s)') + '</div>' : '') +
+      (block.type === 'circuit' ? '<div class="gcwo-strength-settings">' + selector(block.rounds,'data-preset="rounds"',[1,3,5],'Voltas') + selector(block.rest_between_rounds_s,'data-preset="rest_between_rounds_s"',[20,30,45],'Entre voltas (s)') +
+        (Object.hasOwn(block, 'rest_between_rounds_max_s') ? numberInput(block.rest_between_rounds_max_s, 'data-config="rest_between_rounds_max_s"', 'Limite do descanso entre voltas (s)') : '') + '</div>' : '') +
       '<div data-block-catalog></div><div data-block-items>' + renderItemsForca(block,index,blocks) + '</div>' +
       '<p class="gcwo-muted" data-block-empty ' + (block.items.length?'hidden':'') + '>Este bloco ainda não tem exercícios.</p>' +
       '<div class="gcwo-strength-block-foot"><button type="button" class="gcBtnGhost" data-target-block aria-expanded="false" aria-controls="gcwoStrengthCatalog">Adicionar exercícios</button><span data-strength-block-time>' + esc(textoTempoForca(timing)) + '</span></div></section>';
@@ -108,8 +133,9 @@ export function wireBlocosForca(root, blocks, options, onlyBlockId = null) {
         [block.items[from],block.items[to]]=[block.items[to],block.items[from]];options.render();
       });
       row.querySelectorAll('[data-dose-unit]').forEach(button=>button.onclick=()=>{
+        if (item.dose_unit === button.dataset.doseUnit) return;
         item.dose_unit=button.dataset.doseUnit;
-        item.strength_series.forEach(set=>{set.value=null;delete set.reps_min;delete set.reps_max;});
+        item.strength_series.forEach(set=>{set.value=null;delete set.reps_min;delete set.reps_max;delete set.duration_max_s;});
         options.render();
       });
       row.querySelector('[data-add-set]').onclick=()=>{

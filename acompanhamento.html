@@ -57,6 +57,18 @@
   </main>
   <div class="watermark" id="watermark" hidden></div>
   <section class="plan" id="planView" hidden><div class="plan-head"><button id="planBack">← Menu</button><h2>Plano de exercício</h2></div><div class="week-nav"><button id="prevWeek">‹ Anterior</button><div class="week-label" id="weekLabel"></div><button id="nextWeek">Seguinte ›</button></div><div class="path-calendar" id="pathCalendar"></div><div id="sessions"></div></section>
+  <style>
+    #nextActions button { min-height: 44px; }
+    #nextActions form { display: grid; gap: .75rem; }
+    #nextActions form label { display: grid; gap: .25rem; }
+    #nextActions select { min-height: 44px; width: 100%; font: inherit; }
+    #nextActions summary { padding: .5rem 0; cursor: pointer; }
+  </style>
+  <script type="module">
+    import { mostrarLombalgia } from '/modules/exercicio/acompanhamento/lombalgia-pt.mjs?v=20261212';
+    window.gcMostrarLombalgia = mostrarLombalgia;
+    if (typeof renderNextActions === 'function') renderNextActions();
+  </script>
   <script>
     const portalParams=new URLSearchParams(location.search),token=portalParams.get('t')||'',requestedView=portalParams.get('open')||'';
     const deviceCookie='__Host-gc_portal_device';
@@ -116,7 +128,26 @@
       const query=new URLSearchParams({return:returnUrl,scope:isPathologySession(session)?'pathology':'activity',date:session.date});
       return window.gcPatientAccess.exerciseUrl(`https://treino.joaomorais.pt/t/${encodeURIComponent(exerciseToken)}?${query}`);
     }
-    function renderNextActions(){} // As ações estão integradas nos cartões do dia.
+    function renderNextActions(){
+      if (!window.gcMostrarLombalgia || !exerciseToken || !selectedHomeDate) return;
+      window.gcMostrarLombalgia(document.getElementById('nextActions'), {
+        plan, date:selectedHomeDate, today:new Intl.DateTimeFormat('sv-SE',{timeZone:'Europe/Lisbon'}).format(new Date()),
+        iniciar:session=>{ location.href=exerciseUrl(session); },
+        atualizar:async (de, para)=>{
+          const {data,error}=await window.sb.rpc('gc_agendar_pt_lombalgia',{
+            p_portal_token:token,p_plan_token:exerciseToken,p_circuit_id:de?.session_id||null,
+            p_destination_id:para.session_id,p_destination_date:para.date,p_circuit_date:de?.date||null,
+          });
+          if(error||!data?.ok) throw new Error(data?.reason==='sessao_iniciada'
+            ? 'Este circuito já tem um registo de início ou conclusão. Escolha outro dia.'
+            : 'Não foi possível confirmar a troca. Atualize a página e tente novamente.');
+          const updated=await window.sb.rpc('get_acompanhamento_exercise',{p_token:token});
+          if(!updated.data?.ok) throw new Error('O dia foi guardado. Atualize a página para ver o calendário.');
+          plan=updated.data.plan;exerciseToken=updated.data.plan_token;selectedHomeDate=para.date;
+          renderHomeCalendar();
+        },
+      });
+    }
     function groupInactiveAreas(){} // Os módulos indisponíveis ficam ocultos.
     const compactStateIcon=pending=>pending?'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>':'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>';
     function showCompactDetails(title,body){const host=document.getElementById('compactDetails');host.hidden=false;host.innerHTML=`<h2>${esc(title)}</h2>${body}<button type="button">Voltar ao resumo</button>`;const close=host.querySelector('button');close.onclick=()=>{host.hidden=true;document.getElementById('medCard').focus()};host.scrollIntoView({block:'nearest',behavior:'smooth'});close.focus()}
@@ -135,7 +166,7 @@
         if(!card.querySelector('.compact-chevron'))card.insertAdjacentHTML('beforeend','<span class="compact-chevron" aria-hidden="true">›</span>');
         const text=document.getElementById(textId);
         if(key==='activity'||key==='pathology'){
-          text.textContent=scheduled.length?`${label}: `+scheduled.map(s=>s.title||s.name||s.modality||(key==='pathology'?'Exercícios em casa':'Exercício')).join(' · '):'Sem sessão neste dia · ver programa';
+          text.textContent=scheduled.length?`${label}: `+scheduled.map(s=>s.training_block?.name||s.title||s.name||s.modality||(key==='pathology'?'Exercícios em casa':'Exercício')).join(' · '):'Sem sessão neste dia · ver programa';
           activate(card,()=>{if(scheduled.length===1&&exerciseToken){location.href=exerciseUrl(scheduled[0]);return}if(key==='pathology')pathologySelectedDate=selectedHomeDate;openPlan(key==='pathology'?'pathology':'activity')});
         }else if(key==='diary'){text.textContent=diaryActiveOn(selectedHomeDate)?'Registar como se sente · diário disponível':'Fora do período do diário · ver diário'}
         else if(key==='med'){const events=medicationEvents.filter(e=>e.date===selectedHomeDate);text.textContent=events.length?`${label}: ${events.length} ${events.length===1?'indicação':'indicações'} · ver esquema`:'Ver esquema de medicação';activate(card,showMedication)}
@@ -144,8 +175,8 @@
       const discover=document.getElementById('compactDiscover'),onlyPath=rows.filter(r=>r[4]).map(r=>r[0]).join(',')==='pathology';discover.hidden=!onlyPath;
       discover.innerHTML=onlyPath?'<h2>Também podemos acompanhá-lo entre consultas</h2><p>Conheça o exercício individualizado e o diário de sintomas e hábitos.</p><details><summary>Saber mais sobre o acompanhamento</summary><p>Exercício individualizado: um plano adaptado aos seus objetivos.</p><p>Diário: registe sintomas e hábitos para discutir na consulta.</p><p>Fale com o seu médico. A disponibilização depende de avaliação clínica.</p></details>':'';
     }
-    function itemsForDate(dateIso){const items=[];if(diaryActiveOn(dateIso))items.push(['📓','Diário disponível','Registe o que considerar útil neste dia.']);for(const s of (plan?.sessions||[]).filter(row=>row.date===dateIso)){const pathology=isPathologySession(s),place=pathology?pathologyPlace(s)[1]:'',label=s.title||s.name||s.modality||(pathology?'Patologias/Protocolos':'Atividade programada');items.push([activityIcon(s),pathology?'Patologias/Protocolos':'Atividade programada',[label,place].filter(Boolean).join(' · ')])}for(const event of medicationEvents.filter(row=>row.date===dateIso)){const title={toma:'Tomar medicação',alteracao_dose:'Alterar dose',suspensao:'Suspender medicação',nota:'Indicação sobre a medicação'}[event.type]||'Medicação';items.push(['💊',title,[event.medication,event.dose,event.instructions].filter(Boolean).join(' · ')])}if(questionActiveOn(dateIso))items.push(['📋',home.questionario.status==='in_progress'?'Questionário por completar':'Questionário pendente',`Disponível até ${new Date(home.questionario.expires_at||home.questionario.respond_by||home.questionario.due_date||dateIso).toLocaleDateString('pt-PT')}.`]);return items}
-    function renderSelectedDay(){const date=new Date(selectedHomeDate+'T12:00:00');document.getElementById('selectedDayTitle').textContent=(selectedHomeDate===localIso(new Date())?'Hoje · ':'')+date.toLocaleDateString('pt-PT',{weekday:'long',day:'numeric',month:'long'});document.getElementById('compactDetails').hidden=true;renderCompactCards()}
+    function itemsForDate(dateIso){const items=[];if(diaryActiveOn(dateIso))items.push(['📓','Diário disponível','Registe o que considerar útil neste dia.']);for(const s of (plan?.sessions||[]).filter(row=>row.date===dateIso)){const pathology=isPathologySession(s),place=pathology?pathologyPlace(s)[1]:'',label=s.training_block?.name||s.title||s.name||s.modality||(pathology?'Patologias/Protocolos':'Atividade programada');items.push([activityIcon(s),pathology?'Patologias/Protocolos':'Atividade programada',[label,place].filter(Boolean).join(' · ')])}for(const event of medicationEvents.filter(row=>row.date===dateIso)){const title={toma:'Tomar medicação',alteracao_dose:'Alterar dose',suspensao:'Suspender medicação',nota:'Indicação sobre a medicação'}[event.type]||'Medicação';items.push(['💊',title,[event.medication,event.dose,event.instructions].filter(Boolean).join(' · ')])}if(questionActiveOn(dateIso))items.push(['📋',home.questionario.status==='in_progress'?'Questionário por completar':'Questionário pendente',`Disponível até ${new Date(home.questionario.expires_at||home.questionario.respond_by||home.questionario.due_date||dateIso).toLocaleDateString('pt-PT')}.`]);return items}
+    function renderSelectedDay(){const date=new Date(selectedHomeDate+'T12:00:00');document.getElementById('selectedDayTitle').textContent=(selectedHomeDate===localIso(new Date())?'Hoje · ':'')+date.toLocaleDateString('pt-PT',{weekday:'long',day:'numeric',month:'long'});document.getElementById('compactDetails').hidden=true;renderCompactCards();renderNextActions()}
     function renderHomeCalendar(){const start=monday(new Date());start.setDate(start.getDate()+homeCalendarOffset*14);const end=new Date(start);end.setDate(start.getDate()+13);if(!selectedHomeDate||selectedHomeDate<localIso(start)||selectedHomeDate>localIso(end)){const today=localIso(new Date());selectedHomeDate=today>=localIso(start)&&today<=localIso(end)?today:localIso(start)}document.getElementById('homeRange').textContent=`${start.toLocaleDateString('pt-PT',{day:'2-digit',month:'2-digit'})} – ${end.toLocaleDateString('pt-PT',{day:'2-digit',month:'2-digit'})}`;const host=document.getElementById('homeWeeks');host.innerHTML='';for(let row=0;row<2;row++){const week=document.createElement('div');week.className='home-week';for(let day=0;day<7;day++){const date=new Date(start);date.setDate(start.getDate()+row*7+day);const dateIso=localIso(date),icons=[...new Set(itemsForDate(dateIso).map(item=>item[0]))],button=document.createElement('button');button.type='button';button.className='home-day'+(dateIso===selectedHomeDate?' selected':'');button.setAttribute('aria-pressed',String(dateIso===selectedHomeDate));button.setAttribute('aria-label',`${date.toLocaleDateString('pt-PT',{weekday:'long',day:'numeric',month:'long'})}. ${icons.length?icons.join(' '):'Sem ações'}`);button.innerHTML=`<span class="dow">${date.toLocaleDateString('pt-PT',{weekday:'short'}).replace('.','').slice(0,3)}</span><span class="num">${date.getDate()}</span><span class="markers">${icons.slice(0,3).join('')}${icons.length>3?`+${icons.length-3}`:''}</span>`;button.onclick=()=>{selectedHomeDate=dateIso;renderHomeCalendar()};week.appendChild(button)}host.appendChild(week)}renderSelectedDay()}
     document.getElementById('homePrev').onclick=()=>{homeCalendarOffset--;selectedHomeDate='';renderHomeCalendar()};document.getElementById('homeNext').onclick=()=>{homeCalendarOffset++;selectedHomeDate='';renderHomeCalendar()};
     document.getElementById('planBack').onclick=()=>{document.getElementById('planView').hidden=true;document.getElementById('app').hidden=false;document.querySelector('.content').hidden=false};document.getElementById('prevWeek').onclick=()=>{weekOffset--;pathologySelectedDate='';renderWeek()};document.getElementById('nextWeek').onclick=()=>{weekOffset++;pathologySelectedDate='';renderWeek()};

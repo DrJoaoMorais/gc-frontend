@@ -1,6 +1,7 @@
+import { PROGRAMA_LOMBALGIA, TITULO_LOMBALGIA, AQUECIMENTO, CIRCUITOS_LOMBALGIA, circuitoLombalgiaNoDia, exerciciosLombalgiaEmFalta, blocosLombalgia } from './lombalgia-desportista.mjs?v=20261212';
 import { listarModelosForca, guardarModeloForca, aplicarModeloForca } from './forca-modelos.js?v=2026-11-08-modelos-ajustes';
-import { prepararForca, itemForca, novoBlocoForca, cadenciaForca, erroForca, compilarForca, tempoForca, sessaoForcaGuardada } from './forca-blocos.js?v=2026-11-08-tempo-misto';
-import { renderBlocosForca, renderItemsForca, wireBlocosForca, textoTempoForca, textoTempoExercicioForca } from './forca-editor.js?v=2026-11-08-tempo-misto';
+import { prepararForca, itemForca, novoBlocoForca, cadenciaForca, erroForca, compilarForca, tempoForca, sessaoForcaGuardada } from './forca-blocos.js?v=2026-12-12-cadencia-lombalgia';
+import { renderBlocosForca, renderItemsForca, wireBlocosForca, textoTempoForca, textoTempoExercicioForca } from './forca-editor.js?v=2026-12-12-cadencia-lombalgia';
 import { BLOCOS_EXERCICIO, resolverBloco, exerciciosDaSessao, distribuicaoRegional } from './biblioteca-blocos.js?v=2026-11-05-semana-hoje';
 import { PLANOS_CASA, configuracaoPlanoCasa, preverPlanoCasa, tempoPlanoCasa } from './planos-casa.js?v=2026-11-01-1';
 import { PADROES_CASA, catalogoCasa, sugerirVariantesCasa, semanaCasa, proporProgramaCasa } from './programa-casa.js?v=2026-11-01-1';
@@ -634,12 +635,13 @@ async function carregarDisponibilidadeQuestionario() {
 function scopeCarePrescription(query){return _embeddedCare?.portalLinkId?query.eq('portal_link_id',_embeddedCare.portalLinkId):query;}
 async function carregarPlanoActivoSeExistir() {
   _state.activePrescriptionId = null;
+  _state.activePrescriptionVersion = null;
   _patientHasFeedback = false;
   if (!_state.patient) return;
 
   const { data, error } = await scopeCarePrescription(window.sb
     .from('wo_prescriptions')
-    .select('id,data,expires_at'))
+    .select('id,data,expires_at,content_version'))
     .eq('patient_id', _state.patient.id)
     .eq('clinic_id', _state.clinicId)
     .eq('status', 'active')
@@ -655,6 +657,7 @@ async function carregarPlanoActivoSeExistir() {
   if (!data) return; // sem plano activo — quadro em branco, como sempre foi para doentes novos
 
   _state.activePrescriptionId = data.id;
+  _state.activePrescriptionVersion = data.content_version;
   const { data: feedback } = await window.sb
     .from('wo_session_logs')
     .select('session_id')
@@ -2901,7 +2904,7 @@ async function renovarApenasAcesso() {
   }
   button.disabled = true; _renewingAccess = true;
   try {
-    const { data: saved, error } = await window.sb.from('wo_prescriptions').select('id,data,expires_at')
+    const { data: saved, error } = await window.sb.from('wo_prescriptions').select('id,data,expires_at,content_version')
       .eq('id', prescriptionId).eq('patient_id', patientId).eq('clinic_id', clinicId).eq('status', 'active').single();
     if (error || !saved) throw new Error('Não foi possível confirmar o plano. Reabra a ficha.');
     if (baseline) {
@@ -2911,11 +2914,12 @@ async function renovarApenasAcesso() {
     }
     const data = { ...saved.data, linkExpiryMode: 'selected_date', linkExpiryDate: date };
     const { data: updated, error: updateError } = await window.sb.from('wo_prescriptions').update({ expires_at: expiresAtDeIso(date).toISOString(), data })
-      .eq('id', saved.id).eq('patient_id', patientId).eq('clinic_id', clinicId).eq('status', 'active').eq('expires_at', saved.expires_at)
-      .select('id').single();
+      .eq('id', saved.id).eq('patient_id', patientId).eq('clinic_id', clinicId).eq('status', 'active').eq('expires_at', saved.expires_at).eq('content_version', saved.content_version)
+      .select('id,content_version').single();
     if (updateError || !updated) throw new Error('Não foi possível renovar. O plano pode ter sido alterado; reabra a ficha.');
     if (_state.patient?.id !== patientId || _state.clinicId !== clinicId || _state.activePrescriptionId !== prescriptionId) return;
     _state.linkExpiryMode = 'selected_date'; _state.linkExpiryDate = date;
+    _state.activePrescriptionVersion = updated.content_version;
     _state.savedFingerprint = JSON.stringify(buildFinalData());
     if (_embeddedCare) _embeddedCare.savedFingerprint = _state.savedFingerprint;
     status.textContent = `Validade atualizada até ${fmtDataPtIso(date)}. Mesmo link; programa preservado.`;
@@ -2938,6 +2942,84 @@ function copiarSemanaPrincipal() {
   _calendarFirstMonday = addDiasIso(segunda, 7);
   renderStep2Body();
   updateGerarButtonState();
+}
+
+let abrirPrescricaoLombalgia = false;
+let modeloLombalgiaC = null;
+function modeloLombalgiaDoDoente() {
+  return modeloLombalgiaC?.patient === _state.patient?.id &&
+    modeloLombalgiaC?.clinic === _state.clinicId ? modeloLombalgiaC : null;
+}
+function renderConteudoLombalgia() {
+  const linhas = exercicios => exercicios.map(ex => `<li>${escHtml(ex.name)} · ${escHtml(ex.dose)}</li>`).join('');
+  return `<details><summary>Ver exercícios e doses</summary>
+    <h4>Aquecimento · 2 séries</h4><ol>${linhas(AQUECIMENTO)}</ol>
+    ${Object.entries(CIRCUITOS_LOMBALGIA).map(([nome, ex]) => `<h4>Circuito ${nome} · 3 voltas</h4><ol>${linhas(ex)}</ol>`).join('')}
+    <p>30 s entre exercícios e 60–90 s entre voltas. Aquecimento apenas no início.</p>
+  </details>`;
+}
+
+function renderPrescricaoLombalgia() {
+  const modelo = modeloLombalgiaDoDoente();
+  return `<details id="gcwoLombalgia" class="gcwo-plan-settings-disclosure" ${abrirPrescricaoLombalgia ? 'open' : ''}><summary>${escHtml(TITULO_LOMBALGIA)}</summary>
+    <form id="gcwoLombalgiaForm">
+      ${renderConteudoLombalgia()}
+      <p>A em casa: segunda, quarta e sexta. B em casa: terça, quinta e sábado.</p>
+      <label class="gcwo-field">Circuito C · Ginásio / PT
+        <select name="circuitoC"><option value="">Só circuitos A e B</option>${modelo ? '<option value="C">Circuito C · modelo preparado nesta prescrição</option>' : ''}</select>
+      </label>
+      <p>Para disponibilizar o C, prepare a sessão no editor de força e escolha «Usar como Circuito C».</p>
+      <label><input type="checkbox" name="ptPendente"> PT ainda sem dias marcados</label>
+      <p>Com dias marcados: A à segunda e quinta, B à terça e sábado, C à quarta e sexta.</p>
+      <button type="submit" class="gcBtnSuccess">Colocar no calendário</button>
+      <p role="status" id="gcwoLombalgiaEstado"></p>
+    </form>
+  </details>`;
+}
+
+function colocarLombalgiaNoCalendario(event) {
+  event.preventDefault();
+  const status = document.getElementById('gcwoLombalgiaEstado');
+  const origem = new FormData(event.currentTarget);
+  const cId = origem.get('circuitoC');
+  const modeloC = cId ? modeloLombalgiaDoDoente() : null;
+  const pendente = Boolean(modeloC && origem.has('ptPendente'));
+  const emFalta = exerciciosLombalgiaEmFalta(_state.exercisesCatalog);
+  if (emFalta.length) { status.textContent = 'Exercícios por carregar no catálogo: ' + emFalta.join(', '); return; }
+  const inicio = _state.startDate > isoHoje() ? _state.startDate : isoHoje();
+  if (inicio > _state.endDate) { status.textContent = 'Defina as datas do plano.'; return; }
+  if (_state.sessions.some(s => s.date >= inicio && s.date <= _state.endDate && s.training_block?.category === PROGRAMA_LOMBALGIA)) {
+    status.textContent = 'Já existem circuitos deste protocolo no período. Reveja as sessões no calendário.';
+    return;
+  }
+  const modeloGuardado = modeloC?.blocks || null;
+  const novas = [];
+  let ultimaSemana = null;
+  for (let data = inicio; data <= _state.endDate; data = addDiasIso(data, 1)) {
+    const letra = circuitoLombalgiaNoDia(data, Boolean(modeloC && !pendente));
+    if (!letra) continue;
+    const semana = segundaFeiraDeIso(data);
+    const sessao = novaSessaoSkeleton('Circuito', 'circuit', data);
+    sessao.local = letra === 'C' ? 'Ginásio' : 'Casa';
+    sessao.notes = 'Origem: ' + TITULO_LOMBALGIA;
+    sessao.training_block = { id: letra, name: 'Circuito ' + letra, category: PROGRAMA_LOMBALGIA };
+    if (pendente && semana !== ultimaSemana) {
+      sessao.training_block.pt_template = modeloGuardado;
+      sessao.training_block.pt_strength_blocks = modeloC.strength_blocks;
+    }
+    sessao.strength_blocks = letra === 'C'
+      ? structuredClone(modeloC.strength_blocks)
+      : blocosLombalgia(letra, _state.exercisesCatalog, uuid);
+    sessao.blocks = compilarForca(sessao.strength_blocks);
+    sessao.strength_version = 1;
+    novas.push(sessao);
+    ultimaSemana = semana;
+  }
+  _state.sessions.push(...novas);
+  renderCalGrid();
+  updateGerarButtonState();
+  _embeddedCare?.onChange?.(true);
+  status.textContent = novas.length + ' sessões colocadas. Guarde o plano para as disponibilizar no link.';
 }
 
 function renderCalendarMode(host) {
@@ -2963,6 +3045,7 @@ function renderCalendarMode(host) {
       ${futuro ? `<p>Plano agendado para ${escHtml(fmtDataPtIso(_state.startDate))}. <button type="button" class="gcBtnGhost" id="gcwoPrimeiraSemana">Ver primeira semana do plano</button></p>` : ''}
       ${!terminado && acessoExpirado ? '<p><strong>Acesso expirado.</strong> Pode renovar o acesso nas definições do plano abaixo.</p>' : ''}
     ${_embeddedCare ? `<details id="gcwoPlanSettings" class="gcwo-plan-settings-disclosure" ${_planSettingsExpanded?'open':''}><summary>Definições do plano</summary>${renderDatasPlanoSection()}</details>` : ''}
+    ${!terminado ? renderPrescricaoLombalgia() : ''}
     <div class="gcwo-calendar-card">
       <div class="gcwo-cal-head">
         <div><h2 class="gcwo-section-title">${_embeddedCare ? 'Planeamento semanal' : 'Calendário do plano'}</h2><p>Adicione um treino ou arraste-o para mudar de dia.</p></div>
@@ -2985,6 +3068,11 @@ function renderCalendarMode(host) {
     </section>
   `;
 
+  document.getElementById('gcwoLombalgiaForm')?.addEventListener('submit', colocarLombalgiaNoCalendario);
+  if (abrirPrescricaoLombalgia) {
+    document.getElementById('gcwoLombalgia')?.scrollIntoView({ block: 'nearest' });
+    abrirPrescricaoLombalgia = false;
+  }
   if (!terminado || _embeddedCare) wireDatasPlanoSection();
   document.getElementById('gcwoNovoAposTermino')?.addEventListener('click', e => terminarPlanoActivo(_state.activePrescriptionId, e.currentTarget));
   document.getElementById('gcwoCalHoje')?.addEventListener('click', () => {
@@ -4043,7 +4131,8 @@ let _strengthCatalogOpenBlock = null;
 const _strengthOpenDetails = new Set();
 const modelosForca = new Map();
 function usaEditorForca(s) {
-  return ['list','circuit'].includes(s?.kind) && tipoKey(s) !== 'patologia';
+  return ['list','circuit'].includes(s?.kind) &&
+    (tipoKey(s) !== 'patologia' || s.training_block?.category === PROGRAMA_LOMBALGIA);
 }
 function alvoForca(s) {
   return s.strength_blocks.find(b=>b.block_id === _strengthTarget && b.type !== 'legacy')
@@ -4067,7 +4156,7 @@ function renderPanelForca(s) {
     '<details class="gcwo-strength-models" id="gcwoStrengthModels"><summary>Adicionar bloco · Biblioteca e Os meus modelos</summary><h4>Biblioteca de circuitos</h4><div class="gcwo-bib-grid">' +
     modelosCircuito().map(modelo=>'<button type="button" class="gcBtnGhost" data-strength-model="' + escAttr(modelo.id) + '">' + escHtml(modelo.nome) + '</button>').join('') +
     '</div><h4>Os meus modelos</h4><p class="gcwo-muted">Ordem dos exercícios e número de séries. Defina a dose em cada prescrição.</p><div id="gcwoStrengthOwnModels" aria-live="polite">Abra este menu para carregar os seus modelos.</div><button type="button" class="gcBtnGhost" id="gcwoStrengthReloadModels">Atualizar modelos</button></details><div id="gcwoStrengthBlocks">' + renderBlocosForca(s.strength_blocks, alvoForca(s)?.block_id) + '</div>' +
-    '<div class="gcwo-strength-footer"><strong id="gcwoStrengthTime"></strong><button type="button" class="gcBtnGhost" id="gcwoStrengthSaveModel">Guardar bloco como modelo</button><button type="button" class="gcBtnGhost" id="gcwoStrengthPreview">Pré-visualizar como doente</button></div>' +
+    '<div class="gcwo-strength-footer"><strong id="gcwoStrengthTime"></strong><button type="button" class="gcBtnGhost" id="gcwoStrengthSaveModel">Guardar bloco como modelo</button><button type="button" class="gcBtnGhost" id="gcwoStrengthLombalgiaC">Usar como Circuito C</button><button type="button" class="gcBtnGhost" id="gcwoStrengthPreview">Pré-visualizar como doente</button></div>' +
     '<p class="gcwo-muted">A dose é preenchida uma vez, por série. O doente inicia cada exercício e descanso, ou escolhe avanço automático.</p><p class="gcwo-muted" id="gcwoStrengthStatus" role="status"></p></section>';
 }
 function tempoForcaTexto(seconds) { const total=Math.round(seconds);return Math.floor(total/60)+' min '+(total%60)+' s'; }
@@ -4098,6 +4187,18 @@ function refreshForca(s) {
   _embeddedCare?.onChange?.(true);
 }
 function wirePanelForca(s) {
+  document.getElementById('gcwoStrengthLombalgiaC').onclick = () => {
+    const status = document.getElementById('gcwoStrengthStatus');
+    const erro = erroForca(s.strength_blocks);
+    if (erro) { status.textContent = erro; return; }
+    const { blocks, strength_blocks } = sessaoForcaGuardada(s);
+    if (!blocks.some(b => b.intervals.some(i => i.type === 'trabalho' && i.exercise_id))) {
+      status.textContent = 'Inclua exercícios com dose definida para o Circuito C.';
+      return;
+    }
+    modeloLombalgiaC = { patient: _state.patient?.id, clinic: _state.clinicId, blocks, strength_blocks };
+    status.textContent = 'Circuito C disponível no planeamento semanal de Lombalgia.';
+  };
   const root=document.querySelector('.gcwo-strength-editor');
   const refreshCatalog=()=>{document.getElementById('gcwoPCatGrid').innerHTML=renderForcaCatalogo(s);};
   const refreshFilters=()=>{_panelCatalogPage=0;refreshCatalog();};
@@ -6499,7 +6600,7 @@ function sessaoParaGravarBase(s) {
   };
   if(s.strength_blocks){const compiled=sessaoForcaGuardada(s);return {...base,kind:compiled.kind,modality:compiled.modality,execution_mode:'guided',strength_version:1,strength_blocks:compiled.strength_blocks,blocks:compiled.blocks};}
   if (s.kind === 'walk') return { ...base, walks: s.walks, stairs_flights: s.stairs_flights };
-  if (s.kind === 'circuit') return { ...base, circuit_availability_override: s.circuit_availability_override || null, circuit_config: s.circuit_config || null, circuit_time_limit_min: s._limiteMin ?? s.circuit_time_limit_min ?? null, blocks: flattenBlocosCircuitoParaGravar(s.blocks) };
+  if (s.kind === 'circuit') return { ...base, ...(s.strength_version ? { strength_version: s.strength_version } : {}), circuit_availability_override: s.circuit_availability_override || null, circuit_config: s.circuit_config || null, circuit_time_limit_min: s._limiteMin ?? s.circuit_time_limit_min ?? null, blocks: flattenBlocosCircuitoParaGravar(s.blocks) };
   if (s.kind === 'card' && s.modality === 'Natação') {
     return { ...base, blocks: s.blocks, pool_length_m: s.pool_length_m ?? 25, stroke: s.stroke ?? 'crol' };
   }
@@ -6639,7 +6740,7 @@ async function handleGerar(opcoes = {}) {
     // não há nenhuma activa, ou depois de o Morais revogar a anterior explicitamente.
     const { data: activaExistente, error: erroActiva } = await scopeCarePrescription(window.sb
       .from('wo_prescriptions')
-      .select('id, token, data, expires_at'))
+      .select('id, token, data, expires_at, content_version'))
       .eq('patient_id', _state.patient.id)
       .eq('clinic_id', _state.clinicId)
       .eq('status', 'active')
@@ -6649,6 +6750,10 @@ async function handleGerar(opcoes = {}) {
     if (erroActiva) throw new Error(`Falha ao verificar prescrição activa: ${erroActiva.message || erroActiva}`);
     if (_state.activePrescriptionId && activaExistente?.id !== _state.activePrescriptionId) throw new Error('O plano foi terminado ou substituído. Reabra a ficha antes de guardar.');
 
+    if (_state.activePrescriptionId && _state.activePrescriptionVersion != null &&
+        activaExistente.content_version !== _state.activePrescriptionVersion) {
+      throw new Error('O plano mudou entretanto. Reabra a ficha para rever o calendário antes de guardar.');
+    }
     const novaData = buildFinalData();
     const ultimoTreino = ultimoDiaPrescrito();
     const dataValidade = _state.linkExpiryDate;
@@ -6694,9 +6799,9 @@ async function handleGerar(opcoes = {}) {
           expires_at: expiresAtFinal.toISOString(),
           data: dataFinal,
         })
-        .eq('id', activaExistente.id).eq('patient_id', _state.patient.id).eq('clinic_id', _state.clinicId).eq('status', 'active');
-      const { data: savedRow, error } = await updateQuery.select('id,portal_link_id,status,data,expires_at').single();
-      if (!error && !savedRow) throw new Error('Não foi possível confirmar a gravação do plano.');
+        .eq('id', activaExistente.id).eq('patient_id', _state.patient.id).eq('clinic_id', _state.clinicId).eq('status', 'active').eq('content_version', activaExistente.content_version);
+      const { data: savedRow, error } = await updateQuery.select('id,portal_link_id,status,data,expires_at,content_version').maybeSingle();
+      if (!error && !savedRow) throw new Error('O plano mudou entretanto. Reabra a ficha antes de guardar.');
       savedPrescription = savedRow;
       if (error) throw new Error(`Falha ao actualizar prescrição: ${error.message || error}`);
 
@@ -6713,7 +6818,7 @@ async function handleGerar(opcoes = {}) {
         expires_at: expiresAtNovo.toISOString(),
         data: novaData,
       });
-      const { data: savedRow, error } = await insertQuery.select('id,portal_link_id,status,data,expires_at').single();
+      const { data: savedRow, error } = await insertQuery.select('id,portal_link_id,status,data,expires_at,content_version').single();
       if (!error && !savedRow) throw new Error('Não foi possível confirmar a gravação do plano.');
       savedPrescription = savedRow;
       if (error) throw new Error(`Falha ao gravar prescrição: ${error.message || error}`);
@@ -6723,6 +6828,7 @@ async function handleGerar(opcoes = {}) {
     _state.savedLink = TREINO_BASE_URL + token;
     _state.savedExpiresAt = linkExpiresAt;
     _state.activePrescriptionId = savedPrescription.id;
+    _state.activePrescriptionVersion = savedPrescription.content_version;
     _state.savedFingerprint = JSON.stringify(buildFinalData());
     _state.__ultimoSnapshotGravado = JSON.stringify(_state.sessions);
     if (_embeddedCare) {
@@ -7612,7 +7718,9 @@ const CATALOGO_VISUAL_PATOLOGIA = [
       { nome: 'Entorse do Tornozelo', img: 'c-pe-entorse', match: ['entorse do tornozelo', 'entorse tibiotarsica'] },
     ] },
     { area: 'Coluna / Outros', itens: [
-      { nome: 'Lombalgia', img: 'c-coluna-lombalgia' },
+      { nome: 'Lombalgia — Dor aguda incapacitante', img: 'c-coluna-lombalgia' },
+      { nome: 'Lombalgia — Mobilidade reduzida', img: 'c-coluna-lombalgia' },
+      { nome: TITULO_LOMBALGIA, img: 'c-coluna-lombalgia', programaLombalgia: true },
       { nome: 'Cervicalgia', img: 'c-coluna-cervicalgia' },
       { nome: 'Paresia Facial Periférica', img: 'c-coluna-paresia-facial' },
       { nome: 'Incontinência Urinária', img: 'c-coluna-incontinencia' },
@@ -7633,7 +7741,7 @@ function catalogoVisualResolvidoPatologia() {
         const protocolo = encontrar(q);
         if (protocolo) { usados.add(protocolo.id); opcoes.push({ protocolo, rotulo: typeof m === 'string' ? null : m.rotulo }); }
       });
-      return { nome: item.nome, img: item.img, opcoes };
+      return { nome: item.nome, img: item.img, opcoes, programaLombalgia: item.programaLombalgia };
     }) })),
   }));
   const outros = _patologia.protocolos.filter(p => !usados.has(p.id));
@@ -7649,6 +7757,12 @@ function renderCartaoProtocoloPatologia(item) {
     ? `<img class="gcwo-pat-card-img" src="${escAttr(IMG_PROTOCOLOS_PATOLOGIA + item.img + '.png')}" alt="" loading="lazy">`
     : `<span class="gcwo-pat-card-img vazio" aria-hidden="true"></span>`;
   const on = item.opcoes.some(o => o.protocolo.id === _patologia.protocoloId);
+  if (item.programaLombalgia && !_patologia.biblioteca) {
+    return `<button type="button" class="gcwo-pat-card" data-pat-lombalgia>${img}<span class="gcwo-pat-card-txt"><span class="gcwo-pat-card-nome">${escHtml(item.nome)}</span></span></button>`;
+  }
+  if (item.programaLombalgia) {
+    return `<div class="gcwo-pat-card">${img}<div class="gcwo-pat-card-txt"><span class="gcwo-pat-card-nome">${escHtml(item.nome)}</span>${renderConteudoLombalgia()}</div></div>`;
+  }
   if (!item.opcoes.length) {
     return `<div class="gcwo-pat-card soon" aria-disabled="true" title="Protocolo em preparação">${img}<span class="gcwo-pat-card-txt"><span class="gcwo-pat-card-nome">${escHtml(item.nome)}</span><span class="gcwo-pat-card-estado">Em preparação</span></span></div>`;
   }
@@ -7667,7 +7781,7 @@ function renderGrelhaProtocolosPatologia() {
     .map(sec => {
       const areas = sec.areas.map(a => {
         const itens = a.itens.filter(item => !busca || normalizarPesquisaPatologia([a.area, item.nome, ...item.opcoes.map(o => o.protocolo.name)].join(' ')).includes(busca));
-        total += itens.length; disponiveis += itens.filter(i => i.opcoes.length).length;
+        total += itens.length; disponiveis += itens.filter(i => i.opcoes.length || i.programaLombalgia).length;
         return itens.length ? `<div class="gcwo-pat-area"><div class="gcwo-pat-area-titulo">${escHtml(a.area)}</div><div class="gcwo-pat-area-cards">${itens.map(renderCartaoProtocoloPatologia).join('')}</div></div>` : '';
       }).join('');
       return areas ? `<section class="gcwo-pat-secao ${sec.tipo}"><h3 class="gcwo-pat-secao-titulo">${escHtml(sec.titulo)}</h3><div class="gcwo-pat-areas">${areas}</div></section>` : '';
@@ -8725,6 +8839,14 @@ function renderCatalogoPatologiaOverlay() {
 }
 
 function wireCartoesProtocoloPatologia(scope) {
+  scope.querySelector('[data-pat-lombalgia]')?.addEventListener('click', () => {
+    abrirPrescricaoLombalgia = true;
+    _patologia = null;
+    if (_state.patient) {
+      _patientMainTab = 'prescription';
+      renderStep2();
+    } else renderStep1();
+  });
   scope.querySelectorAll('[data-pat-protocolo]').forEach(btn => btn.addEventListener('click', async () => {
     const id = btn.getAttribute('data-pat-protocolo');
     if (_patologia.protocoloId === id) return;

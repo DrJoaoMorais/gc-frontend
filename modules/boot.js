@@ -54,7 +54,7 @@ import { initGestaoAgenda }               from "./gestaoagenda.js";
 // Import dinâmico e versionado (não estático): evita que o browser/CDN sirva
 // uma cópia antiga de prescricao.js depois de um deploy — mesmo problema que
 // já resolvemos para o CSS, aqui aplicado ao próprio módulo JS.
-const PRESCRICAO_JS_VERSION = '2026-12-04-coifa-autorizacoes';
+const PRESCRICAO_JS_VERSION = '2026-12-12-lombalgia-cadencia';
 
 /* Estado próprio do Home (scope de clínica) — independente de G.activeClinicId.
    Só é seedado a partir de G.activeClinicId uma vez, na primeira vez que a

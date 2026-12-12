@@ -5,8 +5,12 @@ const copy = value => structuredClone(value);
 const finite = (value, minimum = 0) => typeof value === 'number' && Number.isFinite(value) && value >= minimum;
 const cadenceKeys = ['tempo_concentrico_s', 'pausa_superior_s', 'tempo_excentrico_s', 'pausa_inferior_s'];
 
-export function cadenciaForca(item) {
-  const values = cadenceKeys.map(key => item[key]);
+function cadenciaPorFase(item, set = {}) {
+  return Object.fromEntries(cadenceKeys.map(key => [key, set[key] ?? item[key] ?? 0]));
+}
+
+export function cadenciaForca(item, set) {
+  const values = Object.values(cadenciaPorFase(item, set));
   return values.some(value => finite(value, 0) && value > 0)
     ? values.reduce((sum, value) => sum + (finite(value) ? value : 0), 0) : finite(item.tempo_exercicio_s, Number.MIN_VALUE) ? item.tempo_exercicio_s : null;
 }
@@ -83,6 +87,7 @@ export function erroForca(blocks) {
     if (block.type === 'legacy') continue;
     if (!block.items.length) return 'Adicione exercícios ao bloco ' + block.name + '.';
     if (block.type === 'circuit' && (!Number.isInteger(block.rounds) || block.rounds < 1 || block.rounds > 1000 || !finite(block.rest_between_rounds_s))) return 'Defina as voltas e o descanso entre voltas.';
+    if (block.type === 'circuit' && block.rest_between_rounds_max_s != null && !finite(block.rest_between_rounds_max_s, block.rest_between_rounds_s)) return 'Confirme o limite do descanso entre voltas.';
     for (const [itemIndex, item] of block.items.entries()) {
       const label = item.name || 'Exercício';
       if (!item.exercise_id || !item.strength_series.length) return 'Escolha o exercício e pelo menos uma série.';
@@ -91,6 +96,11 @@ export function erroForca(blocks) {
         if (!finite(set.value, Number.MIN_VALUE) && !range) return label + ' — preencha a dose em todas as séries.';
         if (item.dose_unit === 'reps' && !range && !Number.isInteger(set.value)) return label + ' — use repetições inteiras.';
         if (set.load != null && !finite(set.load)) return label + ' — confirme a carga.';
+        if (cadenceKeys.some(key => set[key] != null && !finite(set[key]))) return label + ' — confirme a cadência da série.';
+        if (item.dose_unit === 'time' && set.duration_max_s != null && !finite(set.duration_max_s, set.value)) return label + ' — confirme o limite de segundos.';
+        if (item.dose_unit === 'reps' && set.pausa_superior_max_s != null &&
+            !finite(set.pausa_superior_max_s, set.pausa_superior_s ?? item.pausa_superior_s ?? 0)) return label + ' — confirme o limite da pausa.';
+
       }
       if (item.strength_series.slice(0,-1).some(set => !finite(Object.hasOwn(set, 'rest_after_s') ? set.rest_after_s : item.rest_set))) return label + ' — defina o descanso entre séries (0 para sem descanso).';
       if ((itemIndex < block.items.length - 1 || blockIndex < blocks.length - 1) && !finite(item.rest_next)) return label + ' — defina o descanso entre exercícios (0 para sem descanso).';
@@ -109,8 +119,8 @@ export function compilarForca(blocks) {
     }
     const intervals = [];
     const rounds = block.type === 'circuit' ? block.rounds : 1;
-    const addRest = (seconds, label, context, restKind) => {
-      if (seconds > 0) intervals.push({ ...context, type: 'descanso', label, duration_sec: seconds, rest_kind: restKind });
+    const addRest = (seconds, label, context, restKind, maxSeconds = seconds) => {
+      if (seconds > 0 || maxSeconds > 0) intervals.push({ ...context, type: 'descanso', label, duration_sec: seconds, rest_kind: restKind, ...(maxSeconds > seconds ? { duration_max_s: maxSeconds } : {}) });
     };
     for (let round = 1; round <= rounds; round++) {
       block.items.forEach((item, exerciseIndex) => {
@@ -126,23 +136,46 @@ export function compilarForca(blocks) {
           round_index: round, round_total: rounds,
         };
         item.strength_series.forEach((set, setIndex) => {
-          const repSeconds = cadenciaForca(item);
+          const timed = item.dose_unit === 'time';
+          const cadence = cadenciaPorFase(item, set);
+          const repSeconds = cadenciaForca(item, set);
+          const alternados = !timed && item.movimentos_alternados;
+          const combined = alternados ? 2 : 1;
           const reps = set.value ?? set.reps_max;
-          const seconds = item.dose_unit === 'time' ? set.value : repSeconds == null ? 0 : reps * repSeconds;
+          const previewMin = item.dose_flexivel ? set.value ?? set.reps_min : reps;
+          const seconds = timed ? set.value : repSeconds == null ? 0 : previewMin * repSeconds * combined;
+          const maxHold = Math.max(cadence.pausa_superior_s, set.pausa_superior_max_s ?? 0);
+          const secondsMax = timed ? set.duration_max_s ?? seconds
+            : repSeconds == null ? 0 : reps * (repSeconds + maxHold - cadence.pausa_superior_s) * combined;
           const context = { ...common, set_index: setIndex + 1, set_total: item.strength_series.length };
-          intervals.push({
-            ...context, type: 'trabalho', label: item.name, duration_sec: seconds,
-            prescribed_measure: item.dose_unit, prescribed_value: set.value ?? null,
-            prescribed_reps_min: item.dose_unit === 'reps' ? set.reps_min ?? null : null, prescribed_reps_max: item.dose_unit === 'reps' ? set.reps_max ?? null : null,
-            load: set.load ?? null,
-            cadence: Object.fromEntries(cadenceKeys.map(key => [key, item[key] ?? 0])),
-            manual_reps: item.dose_unit === 'reps' && (repSeconds == null || set.value == null),
-          });
+          const lados = item.dose_por_lado && !alternados
+            ? item.direcoes ? ['primeira direção', 'direção oposta'] : ['lado direito', 'lado esquerdo']
+            : [null];
+          for (const lado of lados) {
+            const ritmo = maxHold > cadence.pausa_superior_s ? 'Pausa de ' + cadence.pausa_superior_s + '–' + maxHold + ' s por repetição.' : '';
+            const dose = set.value ?? (set.reps_min != null ? set.reps_min + '–' + set.reps_max : '');
+            const alternar = alternados ? dose + (timed ? ' s' : ' repetições') + ' por lado. Alterne os lados.' : '';
+            const label = [item.name, lado, timed && secondsMax > seconds ? seconds + '–' + secondsMax + ' s' : null].filter(Boolean).join(' · ');
+            intervals.push({
+              ...context, type: 'trabalho', label, duration_sec: seconds,
+              ...(secondsMax > seconds ? { duration_max_s: secondsMax } : {}),
+              prescribed_measure: item.dose_unit, prescribed_value: set.value == null ? null : set.value * combined,
+              prescribed_reps_min: timed || set.reps_min == null ? null : set.reps_min * combined,
+              prescribed_reps_max: timed || set.reps_max == null ? null : set.reps_max * combined,
+              load: set.load ?? null, cadence,
+              prescription_note: [context.prescription_note, alternar, ritmo].filter(Boolean).join(' ') || null,
+              manual_reps: !timed && (repSeconds == null || set.value == null || maxHold > cadence.pausa_superior_s),
+            });
+          }
           if (setIndex < item.strength_series.length - 1) addRest(set.rest_after_s ?? item.rest_set, 'Descanso entre séries', context, 'set');
         });
         if (exerciseIndex < block.items.length - 1) addRest(item.rest_next, 'Descanso entre exercícios', common, 'exercise');
       });
-      if (round < rounds) addRest(block.rest_between_rounds_s, 'Descanso entre voltas', { round_index: round, round_total: rounds }, 'round');
+      if (round < rounds) {
+        const { rest_between_rounds_s: min, rest_between_rounds_max_s: max } = block;
+        const label = max > min ? 'Descanso entre voltas · ' + min + '–' + max + ' s' : 'Descanso entre voltas';
+        addRest(min, label, { round_index: round, round_total: rounds }, 'round', max);
+      }
     }
     const last = block.items.at(-1);
     if (last && blockIndex < blocks.length - 1) addRest(last.rest_next, 'Descanso entre blocos', {}, 'block');
@@ -176,8 +209,8 @@ export function tempoForca(blocks) {
         } else {
           const range = Number.isInteger(set.reps_min) && set.reps_min > 0 && Number.isInteger(set.reps_max) && set.reps_max >= set.reps_min;
           if (!finite(set.value, Number.MIN_VALUE) && !range) addPending(name, 'repetições por série');
-          if (cadenciaForca(item) == null) addPending(name, 'cadência por repetição');
-          if (set.value == null && range && set.reps_min !== set.reps_max) addPending(name, 'intervalo de repetições');
+          if (cadenciaForca(item, set) == null) addPending(name, 'cadência por repetição');
+          if (!item.dose_flexivel && set.value == null && range && set.reps_min !== set.reps_max) addPending(name, 'intervalo de repetições');
         }
         if (setIndex < item.strength_series.length - 1 && !finite(Object.hasOwn(set, 'rest_after_s') ? set.rest_after_s : item.rest_set)) addPending(name, 'descanso entre séries');
       });
@@ -186,6 +219,7 @@ export function tempoForca(blocks) {
   });
   return {
     seconds: intervals.reduce((sum, interval) => sum + (finite(interval.duration_sec) ? interval.duration_sec : 0), 0),
+    maxSeconds: intervals.reduce((sum, interval) => sum + (interval.duration_max_s ?? (finite(interval.duration_sec) ? interval.duration_sec : 0)), 0),
     incomplete: pending.length > 0,
     pending,
   };
@@ -198,7 +232,7 @@ export function tempoExercicioForca(item) {
 
 export function sessaoForcaGuardada(session) {
   return {
-    ...session, kind: 'circuit', modality: 'Ginásio', execution_mode: 'guided',
+    ...session, kind: 'circuit', modality: session.training_block?.category === 'lombalgia-desportista' ? session.modality : 'Ginásio', execution_mode: 'guided',
     strength_version: 1, strength_blocks: copy(session.strength_blocks),
     blocks: compilarForca(session.strength_blocks),
   };
