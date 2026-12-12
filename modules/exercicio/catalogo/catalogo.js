@@ -24,6 +24,32 @@ const EQUIPAMENTO_OPCOES = ['Máquina', 'TRX', 'Elásticos', 'Halteres', 'Peso C
 const CONTEXTOS_EXERCICIO_OPCOES = ['Reabilitação', 'Treino'];
 const OBJETIVOS_EXERCICIO_OPCOES = ['Mobilidade / Alongamento', 'Fortalecimento', 'Propriocepção / Equilíbrio', 'Cardiovascular'];
 
+const FILTROS_CATALOGO = [
+  ['categoria', 'Categoria', CATEGORIA_OPCOES],
+  ['locais', 'Local', LOCAIS_OPCOES],
+  ['equipamento', 'Equipamento', EQUIPAMENTO_OPCOES],
+  ['contextos_exercicio', 'Contexto', CONTEXTOS_EXERCICIO_OPCOES],
+  ['objetivos_exercicio', 'Objetivo', OBJETIVOS_EXERCICIO_OPCOES],
+];
+const filtrosVazios = () => ({ busca: '', favorito: false, ...Object.fromEntries(FILTROS_CATALOGO.map(([key]) => [key, ''])) });
+const normalizarBusca = valor => String(valor ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('pt').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+const valoresFiltro = (ex, key) => Array.isArray(ex[key]) ? ex[key].filter(v => typeof v === 'string' && v.trim()) : [];
+function correspondeFiltro(ex, filtros) {
+  if (filtros.favorito && !ex.is_favorite) return false;
+  if (!FILTROS_CATALOGO.every(([key]) => !filtros[key] || valoresFiltro(ex, key).some(v => normalizarBusca(v) === normalizarBusca(filtros[key])))) return false;
+  const termos = normalizarBusca(filtros.busca).split(' ').filter(Boolean);
+  const texto = normalizarBusca([ex.name, ...FILTROS_CATALOGO.flatMap(([key]) => valoresFiltro(ex, key))].join(' '));
+  return termos.every(termo => texto.includes(termo));
+}
+function opcoesFiltro(key, base, exercicios, selecionado) {
+  const opcoes = new Map();
+  for (const valor of [...base, ...exercicios.flatMap(ex => valoresFiltro(ex, key)), selecionado].filter(Boolean)) {
+    const normalizado = normalizarBusca(valor);
+    if (!opcoes.has(normalizado)) opcoes.set(normalizado, valor);
+  }
+  return [...opcoes.values()].sort((a, b) => a.localeCompare(b, 'pt'));
+}
+
 function ensureCatalogoCss() {
   if (document.querySelector('link[data-gcwo-catalogo]')) return;
   const lnk = document.createElement('link');
@@ -40,6 +66,7 @@ let _onVoltar = null;
 function freshState() {
   return {
     tab: 'ativos',
+    filtros: filtrosVazios(),
     exercicios: [],
     loaded: false,
     panelExercicio: null,   // null = painel fechado; objeto = a criar/editar
@@ -109,6 +136,7 @@ async function loadExercicios() {
     _state.exercicios = data || [];
   }
   _state.loaded = true;
+  atualizarOpcoesFiltros();
   renderGrid();
 }
 
@@ -132,6 +160,19 @@ function renderShell() {
           <button type="button" class="gcwo-cat-tab" data-tab="ativos">Ativos <span class="n" id="gcwoCatCountAtivos"></span></button>
           <button type="button" class="gcwo-cat-tab" data-tab="inativos">Desativados <span class="n" id="gcwoCatCountInativos"></span></button>
         </div>
+        <div id="gcwoCatFiltros" aria-label="Pesquisar e filtrar exercícios" style="display:grid;gap:10px;padding:12px;margin:0 12px 14px 0;background:#fff;border:1px solid #e2e8f0;border-radius:12px">
+          <div style="display:flex;flex-wrap:wrap;align-items:end;gap:10px">
+            <label class="gcwo-cat-field" style="flex:1 1 240px;min-width:0"><span>Pesquisar exercício</span><input type="search" id="gcwoCatBusca" placeholder="Ex.: anca, abdução, elástico" autocomplete="off"></label>
+            <button type="button" class="gcBtnGhost" id="gcwoCatLimparFiltros">Limpar filtros</button>
+          </div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px">
+            ${FILTROS_CATALOGO.map(([key, titulo]) => `<label class="gcwo-cat-field"><span>${titulo}</span><select data-cat-filtro="${key}"><option value="">Todos</option></select></label>`).join('')}
+          </div>
+          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;color:#64748b;font-size:12px">
+            <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="gcwoCatSoFavoritos"> Apenas favoritos</label>
+            <span id="gcwoCatResultados" role="status" aria-live="polite"></span>
+          </div>
+        </div>
         <div class="gcwo-cat-grid" id="gcwoCatGrid"></div>
       </main>
       <aside class="gcwo-cat-panel empty" id="gcwoCatPanel">Seleciona "Editar" num exercício, ou "+ Novo exercício".</aside>
@@ -142,6 +183,20 @@ function renderShell() {
     if (typeof _onVoltar === 'function') _onVoltar();
   });
   document.getElementById('gcwoCatNovo').addEventListener('click', () => openPanel(null));
+  const filtrosHost = document.getElementById('gcwoCatFiltros');
+  document.getElementById('gcwoCatBusca').addEventListener('input', e => { _state.filtros.busca = e.target.value; renderGrid(); });
+  document.getElementById('gcwoCatSoFavoritos').addEventListener('change', e => { _state.filtros.favorito = e.target.checked; renderGrid(); });
+  filtrosHost.querySelectorAll('[data-cat-filtro]').forEach(sel => sel.addEventListener('change', e => {
+    _state.filtros[sel.dataset.catFiltro] = e.target.value;
+    renderGrid();
+  }));
+  document.getElementById('gcwoCatLimparFiltros').addEventListener('click', () => {
+    _state.filtros = filtrosVazios();
+    atualizarOpcoesFiltros();
+    renderGrid();
+    document.getElementById('gcwoCatBusca').focus();
+  });
+  atualizarOpcoesFiltros();
   document.querySelectorAll('.gcwo-cat-tab').forEach(btn => {
     btn.addEventListener('click', () => { _state.tab = btn.getAttribute('data-tab'); renderGrid(); });
   });
@@ -184,6 +239,20 @@ const ICON_TRASH = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" s
 const ICON_CLOSE = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M5 5l10 10M15 5L5 15"/></svg>`;
 const ICON_STAR = `<svg viewBox="0 0 20 20" fill="currentColor"><path d="M10 2.5l2.35 4.76 5.25.76-3.8 3.7.9 5.23L10 14.5l-4.7 2.45.9-5.23-3.8-3.7 5.25-.76z"/></svg>`;
 
+function atualizarOpcoesFiltros() {
+  const host = document.getElementById('gcwoCatFiltros');
+  if (!host) return;
+  document.getElementById('gcwoCatBusca').value = _state.filtros.busca;
+  document.getElementById('gcwoCatSoFavoritos').checked = _state.filtros.favorito;
+  FILTROS_CATALOGO.forEach(([key, , base]) => {
+    const select = host.querySelector(`[data-cat-filtro="${key}"]`);
+    const atual = _state.filtros[key];
+    const opcoes = opcoesFiltro(key, base, _state.exercicios, atual);
+    select.innerHTML = '<option value="">Todos</option>' + opcoes.map(v => `<option value="${escAttr(v)}">${escHtml(v)}</option>`).join('');
+    select.value = opcoes.find(v => atual && normalizarBusca(v) === normalizarBusca(atual)) || '';
+  });
+}
+
 function renderGrid() {
   const ativos = _state.exercicios.filter(e => e.is_active);
   const inativos = _state.exercicios.filter(e => !e.is_active);
@@ -195,7 +264,10 @@ function renderGrid() {
 
   document.querySelectorAll('.gcwo-cat-tab').forEach(t => t.classList.toggle('active', t.getAttribute('data-tab') === _state.tab));
 
-  const list = _state.tab === 'ativos' ? ativos : inativos;
+  const totalTab = _state.tab === 'ativos' ? ativos : inativos;
+  const list = totalTab.filter(ex => correspondeFiltro(ex, _state.filtros));
+  const resultado = document.getElementById('gcwoCatResultados');
+  if (resultado) resultado.textContent = _state.loaded ? `${list.length} de ${totalTab.length} exercícios` : 'A carregar…';
   const grid = document.getElementById('gcwoCatGrid');
   if (!grid) return;
 
@@ -204,7 +276,8 @@ function renderGrid() {
     return;
   }
   if (!list.length) {
-    grid.innerHTML = `<div class="gcwo-cat-empty">${_state.tab === 'ativos' ? 'Nenhum exercício ativo ainda.' : 'Nenhum exercício desativado.'}</div>`;
+    const mensagem = totalTab.length ? 'Nenhum exercício corresponde à pesquisa e aos filtros. Altera ou limpa os filtros.' : (_state.tab === 'ativos' ? 'Nenhum exercício ativo ainda.' : 'Nenhum exercício desativado.');
+    grid.innerHTML = `<div class="gcwo-cat-empty" style="grid-column:1/-1">${mensagem}</div>`;
     return;
   }
 
