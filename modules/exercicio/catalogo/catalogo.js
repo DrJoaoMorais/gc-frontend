@@ -284,7 +284,7 @@ function renderGrid() {
   const resultado = document.getElementById('gcwoCatResultados');
   const filtrosAtivos = Number(Boolean(normalizarBusca(_state.filtros.busca))) + Number(_state.filtros.favorito) + FILTROS_CATALOGO.filter(([key]) => Boolean(_state.filtros[key])).length;
   if (resultado) {
-    resultado.textContent = !_state.loaded ? 'A carregar…' : filtrosAtivos ? `${list.length} de ${totalTab.length} exercícios · ${filtrosAtivos} filtro${filtrosAtivos === 1 ? '' : 's'} ativo${filtrosAtivos === 1 ? '' : 's'}` : `${totalTab.length} exercícios`;
+    resultado.textContent = !_state.loaded ? 'A carregar…' : filtrosAtivos ? `${list.length} de ${totalTab.length} exercícios · ${filtrosAtivos} filtro${filtrosAtivos === 1 ? '' : 's'} ativo${filtrosAtivos === 1 ? '' : 's'}` : `${totalTab.length} exercício${totalTab.length === 1 ? '' : 's'}`;
     resultado.classList.toggle('is-filtered', filtrosAtivos > 0);
   }
   const limpar = document.getElementById('gcwoCatLimparFiltros');
