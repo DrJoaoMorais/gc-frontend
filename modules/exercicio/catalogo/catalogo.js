@@ -50,11 +50,24 @@ function opcoesFiltro(key, base, exercicios, selecionado) {
   return [...opcoes.values()].sort((a, b) => a.localeCompare(b, 'pt'));
 }
 
+function categoriaVisual(valor) {
+  return ({'membro superior':'superior','membro inferior':'inferior','core':'core','corpo inteiro':'inteiro'})[normalizarBusca(valor)] || 'neutra';
+}
+function classificacaoVisual(ex) {
+  const categorias = valoresFiltro(ex, 'categoria');
+  return categorias.length === 1 ? categoriaVisual(categorias[0]) : 'neutra';
+}
+function metadadosCartao(ex) {
+  return [['equipamento', 'Equipamento'], ['locais', 'Local'], ['objetivos_exercicio', 'Objetivo']].map(([key, titulo]) => {
+    const valores = valoresFiltro(ex, key);
+    return valores.length ? `<div class="gcwo-cat-detail"><span>${titulo}</span><strong>${escHtml(valores.join(' · '))}</strong></div>` : '';
+  }).join('');
+}
 function ensureCatalogoCss() {
   if (document.querySelector('link[data-gcwo-catalogo]')) return;
   const lnk = document.createElement('link');
   lnk.rel = 'stylesheet';
-  lnk.href = new URL('./catalogo.css', import.meta.url).href;
+  lnk.href = new URL('./catalogo.css?v=20261212-visual', import.meta.url).href;
   lnk.dataset.gcwoCatalogo = '1';
   document.head.appendChild(lnk);
 }
@@ -160,16 +173,16 @@ function renderShell() {
           <button type="button" class="gcwo-cat-tab" data-tab="ativos">Ativos <span class="n" id="gcwoCatCountAtivos"></span></button>
           <button type="button" class="gcwo-cat-tab" data-tab="inativos">Desativados <span class="n" id="gcwoCatCountInativos"></span></button>
         </div>
-        <div id="gcwoCatFiltros" aria-label="Pesquisar e filtrar exercícios" style="display:grid;gap:10px;padding:12px;margin:0 12px 14px 0;background:#fff;border:1px solid #e2e8f0;border-radius:12px">
-          <div style="display:flex;flex-wrap:wrap;align-items:end;gap:10px">
-            <label class="gcwo-cat-field" style="flex:1 1 240px;min-width:0"><span>Pesquisar exercício</span><input type="search" id="gcwoCatBusca" placeholder="Ex.: anca, abdução, elástico" autocomplete="off"></label>
+        <div id="gcwoCatFiltros" class="gcwo-cat-filters" aria-label="Pesquisar e filtrar exercícios">
+          <div class="gcwo-cat-searchrow">
+            <label class="gcwo-cat-field gcwo-cat-search"><span>Pesquisar exercício</span><div class="gcwo-cat-searchbox"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><input type="search" id="gcwoCatBusca" placeholder="Ex.: anca, abdução, elástico" autocomplete="off"></div></label>
             <button type="button" class="gcBtnGhost" id="gcwoCatLimparFiltros">Limpar filtros</button>
           </div>
-          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:8px">
+          <div class="gcwo-cat-filtergrid">
             ${FILTROS_CATALOGO.map(([key, titulo]) => `<label class="gcwo-cat-field"><span>${titulo}</span><select data-cat-filtro="${key}"><option value="">Todos</option></select></label>`).join('')}
           </div>
-          <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;color:#64748b;font-size:12px">
-            <label style="display:flex;align-items:center;gap:6px"><input type="checkbox" id="gcwoCatSoFavoritos"> Apenas favoritos</label>
+          <div class="gcwo-cat-filterfooter">
+            <label class="gcwo-cat-favorites"><input type="checkbox" id="gcwoCatSoFavoritos"> Apenas favoritos</label>
             <span id="gcwoCatResultados" role="status" aria-live="polite"></span>
           </div>
         </div>
@@ -270,6 +283,7 @@ function renderGrid() {
   if (resultado) resultado.textContent = _state.loaded ? `${list.length} de ${totalTab.length} exercícios` : 'A carregar…';
   const grid = document.getElementById('gcwoCatGrid');
   if (!grid) return;
+  document.getElementById('gcwoCatFiltros')?.querySelectorAll('[data-cat-filtro]').forEach(sel => sel.classList.toggle('has-filter', Boolean(sel.value)));
 
   if (!_state.loaded) {
     grid.innerHTML = `<div class="gcwo-cat-empty">A carregar…</div>`;
@@ -282,12 +296,13 @@ function renderGrid() {
   }
 
   grid.innerHTML = list.map(ex => `
-    <div class="gcwo-cat-card${ex.is_active ? '' : ' inactive'}">
+    <div class="gcwo-cat-card${ex.is_active ? '' : ' inactive'}" data-cat-tone="${classificacaoVisual(ex)}">
       ${photoTileHtml(ex)}
       ${ex.is_favorite ? `<span class="gcwo-cat-favbadge" title="Favorito">${ICON_STAR}</span>` : ''}
       <div class="gcwo-cat-info">
+        <div class="gcwo-cat-cats">${valoresFiltro(ex, 'categoria').map(c => `<span class="gcwo-cat-cat" data-cat-tone="${categoriaVisual(c)}">${escHtml(c)}</span>`).join('') || '<span class="gcwo-cat-cat" data-cat-tone="neutra">Sem categoria</span>'}</div>
         <div class="gcwo-cat-name">${escHtml(ex.name)}</div>
-        <div class="gcwo-cat-cats">${(ex.categoria || []).map(c => `<span class="gcwo-cat-cat">${escHtml(c)}</span>`).join('')}</div>
+        <div class="gcwo-cat-details">${metadadosCartao(ex)}</div>
         <div class="gcwo-cat-meta">
           ${ex.tempo_concentrico_s || ex.tempo_excentrico_s ? `<span>${ICON_CLOCK}${ex.tempo_concentrico_s ?? '—'}s / ${ex.tempo_excentrico_s ?? '—'}s</span>` : ''}
           ${ex.ajustes_maquina?.length ? `<span>${ICON_WRENCH}${ex.ajustes_maquina.length} ajuste${ex.ajustes_maquina.length === 1 ? '' : 's'}</span>` : ''}
@@ -295,7 +310,7 @@ function renderGrid() {
       </div>
       <div class="gcwo-cat-cardactions">
         ${ex.is_active
-          ? `<button type="button" class="gcBtnGhost" data-editar="${ex.id}">Editar</button><button type="button" class="gcwo-cat-btn-desativar" data-desativar="${ex.id}">Desativar</button>`
+          ? `<button type="button" class="gcBtnGhost gcwo-cat-edit" data-editar="${ex.id}">Editar</button><button type="button" class="gcwo-cat-btn-desativar" data-desativar="${ex.id}">Desativar</button>`
           : `<button type="button" class="gcBtnPrimary" data-reativar="${ex.id}">Reativar</button>`}
       </div>
     </div>`).join('');
