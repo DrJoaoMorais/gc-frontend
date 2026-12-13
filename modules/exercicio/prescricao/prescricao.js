@@ -244,6 +244,7 @@ function freshState(embeddedCare = false) {
     exercisesCatalog: [],
     catalogLoaded: false,
     sessions: [],
+    archivedPeriodSessions: [],
     restricoesPredefinidas: [],
     restricoesTexto: '',
     restricoesEditing: false,
@@ -636,6 +637,7 @@ function scopeCarePrescription(query){return _embeddedCare?.portalLinkId?query.e
 async function carregarPlanoActivoSeExistir() {
   _state.activePrescriptionId = null;
   _state.activePrescriptionVersion = null;
+  _state.archivedPeriodSessions = [];
   _patientHasFeedback = false;
   if (!_state.patient) return;
 
@@ -677,6 +679,7 @@ async function carregarPlanoActivoSeExistir() {
   _state.restricoesPredefinidas = restricoesGuardadas.filter(r => RESTRICOES_PREDEFINIDAS.includes(r));
   _state.restricoesTexto = restricoesGuardadas.filter(r => !RESTRICOES_PREDEFINIDAS.includes(r)).join('; ');
   _state.sessions = structuredClone(data.data?.sessions || []);
+  _state.archivedPeriodSessions = structuredClone(data.data?.archived_period_sessions || []);
   // Isto veio da base de dados — não é trabalho por gravar. Sem isto, o aviso de "vais
   // perder sessões" apareceria logo ao abrir um plano já existente, mesmo sem tocar em nada.
   _state.__ultimoSnapshotGravado = JSON.stringify(_state.sessions);
@@ -1662,6 +1665,7 @@ function renderDatasPlanoSection() {
             <label class="gcwo-field"><span>Fim</span><input type="date" id="gcwoDataFim" value="${_state.endDate}" min="${_state.startDate}"></label>
             <label class="gcwo-field"><span>Revisão <small>opcional</small></span><input type="date" id="gcwoDataRevisao" value="${_state.dataRevisao || ''}"></label>
           </div>
+          ${sessoesForaDoPeriodo(_state.sessions, _state.startDate, _state.endDate).length ? `<p class="gcwo-erro" role="alert">${sessoesForaDoPeriodo(_state.sessions, _state.startDate, _state.endDate).length} sessões fora do período. Serão revistas ao guardar o plano.</p>` : ''}
         </div>
         <div class="gcwo-settings-group gcwo-link-settings">
           <span class="gcwo-settings-label">Acesso do doente</span>
@@ -1701,20 +1705,43 @@ function isoLisboa(timestamp) {
   const v = Object.fromEntries(parts.map(p => [p.type, p.value]));
   return `${v.year}-${v.month}-${v.day}`;
 }
+// O período da prescrição é inclusivo e independente da validade do link.
+function sessoesForaDoPeriodo(sessions, inicio, fim) {
+  return (sessions || []).filter(s => !s.date || s.date < inicio || s.date > fim);
+}
+function guardarSessoesRetiradasPorPeriodo(anteriores, retiradas) {
+  const porId = new Map((anteriores || []).map(s => [s.session_id, s]));
+  retiradas.forEach(s => porId.set(s.session_id, s));
+  return [...porId.values()];
+}
+function confirmarPeriodoPlano(inicio, fim) {
+  const fora = sessoesForaDoPeriodo(_state.sessions, inicio, fim);
+  if (fora.length && !window.confirm(
+    'Existem ' + fora.length + ' sessões fora do período de ' + fmtDataPtIso(inicio) + ' a ' + fmtDataPtIso(fim) +
+    '.\n\nRetirar estas sessões da programação ativa? O histórico e os registos do doente serão preservados. A alteração só será guardada ao carregar em Guardar plano.'
+  )) return false;
+  if (fora.length) {
+    const ids = new Set(fora.map(s => s.session_id));
+    _state.archivedPeriodSessions = guardarSessoesRetiradasPorPeriodo(_state.archivedPeriodSessions, fora);
+    _state.sessions = _state.sessions.filter(s => !ids.has(s.session_id));
+  }
+  _state.startDate = inicio;
+  _state.endDate = fim;
+  return true;
+}
 function wireDatasPlanoSection() {
   const disclosure=document.getElementById('gcwoPlanSettings');if(disclosure)disclosure.addEventListener('toggle',()=>{if(disclosure.isConnected)_planSettingsExpanded=disclosure.open;});
   document.getElementById('gcwoRenovarAcesso')?.addEventListener('click', renovarApenasAcesso);
   document.getElementById('gcwoDataInicio').addEventListener('change', (e) => {
     if (!e.target.value) return;
-    _state.startDate = e.target.value;
-    // Fim nunca fica antes do início — se o médico recuar o início para lá do fim
-    // actual, o fim reajusta-se para 4 semanas a partir do novo início.
-    if (_state.endDate < _state.startDate) _state.endDate = addDiasIso(_state.startDate, 27);
+    const inicio = e.target.value;
+    const fim = _state.endDate < inicio ? addDiasIso(inicio, 27) : _state.endDate;
+    confirmarPeriodoPlano(inicio, fim);
     renderStep2Body();
   });
   document.getElementById('gcwoDataFim').addEventListener('change', (e) => {
     if (!e.target.value || e.target.value < _state.startDate) { renderStep2Body(); return; }
-    _state.endDate = e.target.value;
+    confirmarPeriodoPlano(_state.startDate, e.target.value);
     renderStep2Body();
   });
   document.getElementById('gcwoDataRevisao').addEventListener('change', (e) => {
@@ -1792,6 +1819,7 @@ function renderStep2() {
     _state.endDate = addDiasIso(_state.startDate, 27);
     _state.dataRevisao = null;
     _state.sessions = [];
+    _state.archivedPeriodSessions = [];
     _state.activePrescriptionId = null;
     _patientHasFeedback = false;
     renderStep1();
@@ -2934,11 +2962,11 @@ function copiarSemanaPrincipal() {
   const originais = _state.sessions.filter(s => s.date >= segunda && s.date <= domingo);
   if (!originais.length) return;
   const novasDatas = originais.map(s => addDiasIso(s.date, 7));
+  if (novasDatas.some(date => date > _state.endDate || date < _state.startDate)) { window.alert('A semana seguinte ultrapassa o período do plano. Altere primeiro a data de fim se pretender prolongá-lo.'); return; }
   const ocupado = novasDatas.some(date => _state.sessions.some(s => s.date === date));
   if (ocupado && !window.confirm('A semana seguinte já tem treinos. Juntar cópias sem substituir os treinos existentes?')) return;
   originais.forEach(s => copiarSessaoParaData(s, addDiasIso(s.date, 7)));
   const ultimo = novasDatas.sort().at(-1);
-  if (ultimo > _state.endDate) _state.endDate = ultimo;
   _calendarFirstMonday = addDiasIso(segunda, 7);
   renderStep2Body();
   updateGerarButtonState();
@@ -3141,7 +3169,7 @@ async function carregarLeituraTreinosDoDoente() {
   const readinessPorSessao = new Map((readinessError ? [] : readinessData || []).map(registo => [registo.session_id, registo]));
   const nomesSentir = [null, 'Muito mal', 'Mal', 'Razoável', 'Bem', 'Muito bem'];
   host.innerHTML = `<div class="gcwo-followup-context"><strong>Treino realizado pelo doente</strong><span>Compara como o doente estava antes da sessão com a resposta registada no final. Uma resposta isolada não condiciona automaticamente o treino.</span></div><div class="gcwo-training-reading">${data.map(log => {
-    const sessao = (_state.sessions || []).find(s => s.session_id === log.session_id);
+    const sessao = [...(_state.sessions || []), ...(_state.archivedPeriodSessions || [])].find(s => s.session_id === log.session_id);
     const readiness = readinessPorSessao.get(log.session_id);
     const antes = readiness ? `<div class="gcwo-training-before"><b>Antes do treino</b><span>Como se sentia: <strong>${escHtml(nomesSentir[readiness.feeling] || '—')}</strong></span><span>Sintomas ou dor: <strong>${readiness.has_symptoms ? 'Sim' : 'Não'}</strong></span>${readiness.symptom_note ? `<p>${escHtml(readiness.symptom_note)}</p>` : ''}</div>` : '<div class="gcwo-training-before empty"><b>Antes do treino</b><span>Prontidão não avaliada.</span></div>';
     return `<article><div><b>${escHtml(TIPO_META[tipoKey(sessao || {})]?.label || sessao?.modality || 'Treino')}</b><span>Realizado em ${escHtml(new Date(log.logged_at).toLocaleString('pt-PT', { dateStyle:'medium', timeStyle:'short' }))}</span></div>${antes}<div class="metrics"><span>Esforço final <b>${escHtml(log.rpe ?? '—')}/10</b></span><span>Bem-estar final <b>${escHtml(log.feel ?? '—')}/5</b></span></div>${log.note ? `<p>${escHtml(log.note)}</p>` : ''}</article>`;
@@ -3268,7 +3296,7 @@ function renderCalGrid() {
               <span class="num"${iso === hoje ? ' aria-current="date"' : ''}>${escHtml(fmtDiaMesCurtoIso(iso))}${iso === hoje ? ' · Hoje' : ''}</span>
             </div>
             ${_embeddedCare ? resumoQuestionarioDia(respostaQuestionarioDia(iso)) : ''}
-            ${_embeddedCare ? '<small class="gcwo-cal-prescrito">Treino prescrito</small>' : ''}
+            ${_embeddedCare ? `<small class="gcwo-cal-prescrito">${fora ? 'Fora do plano' : sessions.length ? 'Treino prescrito' : 'Sem treino prescrito'}</small>` : ''}
             <div class="gcwo-calsessions">
               ${sessions.map(s => {
                 const meta = metaSessao(s);
@@ -3549,6 +3577,7 @@ function wireDayPicker() {
 function moverSessaoParaDia(sessionId, date) {
   const s = _state.sessions.find(x => x.session_id === sessionId);
   if (!s) return;
+  if (date < _state.startDate || date > _state.endDate) { window.alert('A data está fora do período do plano.'); return; }
   if (s.date === date) { fecharDayPicker(); return; }
   s.date = date;
   s.order = _state.sessions.filter(x => x.date === date && x.session_id !== sessionId).length;
@@ -3572,6 +3601,7 @@ function copiarSessaoParaData(s, date) {
 function duplicarSessaoParaDias(sessionId, datas) {
   const s = _state.sessions.find(x => x.session_id === sessionId);
   if (!s || !datas.length) return;
+  if (datas.some(date => date < _state.startDate || date > _state.endDate)) { window.alert('Existem datas fora do período do plano.'); return; }
   datas.forEach(date => copiarSessaoParaData(s, date));
   fecharDayPicker();
   renderCalGrid();
@@ -3693,12 +3723,12 @@ function renderHistoryListHtml() {
 
 // Lista simples ordenada por data real — já não há "semanas" para agrupar (Fase A, 9 ago 2026).
 function renderHistoryDetailHtml(p) {
-  const sessions = [...(p.data?.sessions || [])].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  const sessions = [...(p.data?.sessions || []), ...(p.data?.archived_period_sessions || []).map(s => ({ ...s, _retiradaPeriodo: true }))].sort((a, b) => (a.date || '').localeCompare(b.date || ''));
   if (!sessions.length) return `<div class="gcwo-muted">Este plano não tem sessões.</div>`;
   return `<ul class="gcwo-plano-itemlist">${sessions.map(s => {
     const cont = sessaoContagem(s);
     const dataTxt = s.date ? `${diaSemanaDeIso(s.date).full}, ${fmtDiaMesCurtoIso(s.date)}` : '(sem data)';
-    return `<li>${escHtml(dataTxt)} — ${escHtml(s.modality)}${s.local ? ' · ' + escHtml(s.local) : ''} · ${cont.n} ${cont.label}</li>`;
+    return `<li>${escHtml(dataTxt)} — ${escHtml(s.modality)}${s.local ? ' · ' + escHtml(s.local) : ''} · ${cont.n} ${cont.label}${s._retiradaPeriodo ? ' · Retirada do período ativo' : ''}</li>`;
   }).join('')}</ul>`;
 }
 
@@ -3760,6 +3790,7 @@ async function terminarPlanoActivo(prescriptionId, btn) {
   closeHistoryModal();
   _state.activePrescriptionId = null;
   _state.sessions = [];
+  _state.archivedPeriodSessions = [];
   _state.__ultimoSnapshotGravado = JSON.stringify([]);
   if (_embeddedCare) {
     const novo = freshState(true);
@@ -6650,6 +6681,7 @@ function buildFinalData() {
     ...(_state.disponibilidadeTreino ? { disponibilidadeTreino: normalizarDisponibilidade(_state.disponibilidadeTreino) } : {}),
     restricoes: restricoesAtuais(),
     sessions: _state.sessions.map(sessaoParaGravar),
+    ...(_state.archivedPeriodSessions?.length ? { archived_period_sessions: _state.archivedPeriodSessions.map(sessaoParaGravar) } : {}),
     zone_snapshots: buildZoneSnapshots(),
   };
 }
@@ -6696,7 +6728,7 @@ function validarPrescricao() {
   if (!_state.startDate || !_state.endDate) return 'Falta escolher as datas do plano.';
   if (_state.endDate < _state.startDate) return 'A data de fim não pode ser antes da data de início.';
   if (!_state.sessions.length && !_state.activePrescriptionId) return 'Adiciona pelo menos uma sessão.';
-  const ultimoTreino = ultimoDiaPrescrito();
+  if (sessoesForaDoPeriodo(_state.sessions, _state.startDate, _state.endDate).length) return 'Existem sessões fora do período do plano.';
   if (_state.linkExpiryMode === 'selected_date' && !_state.linkExpiryDate) return 'Falta escolher a validade do link.';
   if (!_state.linkExpiryDate || !/^\d{4}-\d{2}-\d{2}$/.test(_state.linkExpiryDate)) return 'Escolha a data de validade do link.';
   if (!_embeddedCare && _state.sessions.some(s => !s.local)) return 'Há uma sessão sem local escolhido.';
@@ -6709,6 +6741,10 @@ async function handleGerar(opcoes = {}) {
   const erroEl = opcoes.error || document.getElementById('gcwoGerarErro');
   erroEl.textContent = '';
 
+  // Também corrige inconsistências antigas, após confirmação do médico.
+  if (_state.startDate && _state.endDate && _state.startDate <= _state.endDate &&
+      sessoesForaDoPeriodo(_state.sessions, _state.startDate, _state.endDate).length &&
+      !confirmarPeriodoPlano(_state.startDate, _state.endDate)) return;
   const problema = validarPrescricao();
   if (problema) { erroEl.textContent = problema; return; }
 
@@ -6790,6 +6826,10 @@ async function handleGerar(opcoes = {}) {
             sessions: sessoesFinais,
           };
 
+      if (sessoesForaDoPeriodo(dataFinal.sessions, dataFinal.startDate, dataFinal.endDate).length) throw new Error('Existem sessões fora do período após combinar os planos. Reabra a prescrição ativa e reveja as datas antes de guardar.');
+      if (!editandoPlanoCarregado && activaExistente.data?.archived_period_sessions?.length) {
+        dataFinal.archived_period_sessions = guardarSessoesRetiradasPorPeriodo(activaExistente.data.archived_period_sessions, dataFinal.archived_period_sessions || []);
+      }
       const updateQuery = window.sb.from('wo_prescriptions')
         .update({
           clinic_id: _state.clinicId,
@@ -6833,6 +6873,7 @@ async function handleGerar(opcoes = {}) {
       _state.savedLink = null;
       _state.activePrescriptionId = savedPrescription.id;
       _state.sessions = structuredClone(savedPrescription.data.sessions || []);
+      _state.archivedPeriodSessions = structuredClone(savedPrescription.data.archived_period_sessions || []);
       _state.disponibilidadeTreino = normalizarDisponibilidade(savedPrescription.data.disponibilidadeTreino);
       _state.__ultimoSnapshotGravado = JSON.stringify(_state.sessions);
       _embeddedCare.savedFingerprint = JSON.stringify(buildFinalData());
