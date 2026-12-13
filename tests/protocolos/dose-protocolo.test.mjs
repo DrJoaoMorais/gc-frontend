@@ -25,10 +25,15 @@ let asked=0,created=0,answer;
 const info={prescription_defaults:{},clinical_note:'Nota original'};
 const state={biblioteca:false,protocolos:[{id:'p',name:'P'}],protocoloId:'p',fases:[{id:'f',name:'F',data:{}}],faseId:'f'};
 const transfer=vm.createContext({doseProtocoloCompleta,pedirDosesIndividuais:async()=>{asked++;return answer;},_patologia:state,_state:{patient:{}},agruparSelecaoPatologiaPorLocal:()=>new Map([['Casa',[{ex:{name:'A'},info}]]]),criarItemPatologia:()=>{created++;return {};},orientacaoParaSessao:()=>({}),listaCuidadosEspecificosPatologia:()=>[],recomendacoesParaSessao:()=>'',aplicarPatologiaPendenteAoEstado:()=>{},renderStep2:()=>{},renderStep1:()=>{},console});
-vm.runInContext(extract('avancarParaPrescricaoPatologia()','aplicarPatologiaPendenteAoEstado()'),transfer);
-answer=null;transfer.avancarParaPrescricaoPatologia();await new Promise(r=>setTimeout(r,0));
+transfer._patologia.surgicalModifiers = {};
+Object.assign(transfer, {
+  _embeddedCare:null, ombroEmSeguimento:()=>false, bankartAbertoNoEditor:()=>false,
+  modeloOmbroAtual:()=>null, faseParaDoenteOmbro:f=>f, botoesPubalgia:()=>'',
+});
+vm.runInContext('async '+extract('avancarParaPrescricaoPatologia()','aplicarPatologiaPendenteAoEstado()'),transfer);
+answer=null;await transfer.avancarParaPrescricaoPatologia();await new Promise(r=>setTimeout(r,0));
 assert.equal(asked,1);assert.equal(created,0);assert.deepEqual(info.prescription_defaults,{});
-answer=[{dose:reps,instruction:'Carga individual autorizada'}];transfer.avancarParaPrescricaoPatologia();await new Promise(r=>setTimeout(r,0));
+answer=[{dose:reps,instruction:'Carga individual autorizada'}];await transfer.avancarParaPrescricaoPatologia();await new Promise(r=>setTimeout(r,0));
 assert.equal(asked,2);assert.equal(created,1);assert.equal(info.prescription_defaults.series.length,2);
 console.log('Dose: ausência/partes inválidas bloqueadas; dose expressa, cancelamento, transferência e modo coerente: OK');
 

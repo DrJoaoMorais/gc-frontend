@@ -26,8 +26,13 @@ const ctx=vm.createContext({
  escHtml:x=>String(x??'').replaceAll('<','&lt;'),renderCuidadosEspecificosPatologia:()=>'',
  renderRecomendacoesFase,renderListaExerciciosPatologia:()=>'<div>Lista de exercícios</div>',
 });
-vm.runInContext(extract('avancarParaPrescricaoPatologia()','aplicarPatologiaPendenteAoEstado()')+extract('aplicarPatologiaPendenteAoEstado()','renderPatologia()'),ctx);
-ctx.avancarParaPrescricaoPatologia();
+ctx._patologia.surgicalModifiers = {};
+Object.assign(ctx, {
+  _embeddedCare:null, ombroEmSeguimento:()=>false, bankartAbertoNoEditor:()=>false,
+  modeloOmbroAtual:()=>null, faseParaDoenteOmbro:f=>f, botoesPubalgia:()=>'',
+});
+vm.runInContext('async '+extract('avancarParaPrescricaoPatologia()','aplicarPatologiaPendenteAoEstado()')+extract('aplicarPatologiaPendenteAoEstado()','renderPatologia()'),ctx);
+await ctx.avancarParaPrescricaoPatologia();
 assert.equal(JSON.stringify(originals[0]),JSON.stringify(JSON.parse(oldSnapshot)[0]));
 assert.equal(originals.length,2);
 assert.equal(originals[1].items.length,1);
