@@ -7238,7 +7238,10 @@ async function carregarExerciciosFasePatologia(faseId) {
     return;
   }
   _patologia.exercicios = data || [];
-  if (!_patologia.biblioteca) {
+  const circuitos = circuitosPubalgia();
+  if (circuitos && !_patologia.biblioteca) {
+    aplicarCircuitoPubalgia('A');
+  } else if (!_patologia.biblioteca) {
     for (const row of _patologia.exercicios) {
       if (!_state.exercisesCatalog.some(ex => ex.id === row.exercise_id) ||
           regrasExercicioPatologia(row.exercise_id).length) continue;
@@ -7248,11 +7251,45 @@ async function carregarExerciciosFasePatologia(faseId) {
   renderPatologiaBody();
 }
 
+function circuitosPubalgia() {
+  const fase = _patologia.fases.find(f => f.id === _patologia.faseId);
+  return fase?.data?.circuitos_pubalgia;
+}
+
+function aplicarCircuitoPubalgia(letra) {
+  const ids = circuitosPubalgia()?.[letra];
+  if (!Array.isArray(ids) || _patologia.biblioteca || _patologia.loading) return;
+  for (const {exercise_id: id} of _patologia.exercicios) {
+    if (!ids.includes(id)) _patologia.selecionados.delete(id);
+    else if (!_patologia.selecionados.has(id) && _state.exercisesCatalog.some(e => e.id === id)
+      && !regrasExercicioPatologia(id).length) definirSelecaoExercicioPatologia(id);
+  }
+  _patologia.coifaPlanoGuardado = false;
+}
+
+function botoesPubalgia() {
+  const circuitos = circuitosPubalgia();
+  if (!circuitos || _patologia.biblioteca || _patologia.loading) return '';
+  const atuais = _patologia.exercicios.filter(r => _patologia.selecionados.has(r.exercise_id));
+  return `<div class="gcwo-workspace-title"><span>Escolha um circuito por sessão. A mudança substitui a seleção desta fase.</span>
+    ${['A','B'].map(letra => {
+      const ids = circuitos[letra] || [];
+      const ativo = atuais.length === ids.length && atuais.every(r => ids.includes(r.exercise_id));
+      return `<button type="button" class="${ativo?'gcBtnSuccess':'gcBtnOutline'}" data-pubalgia="${letra}" aria-pressed="${ativo}">Circuito ${letra}</button>`;
+    }).join('')}</div>`;
+}
+
 function definirSelecaoExercicioPatologia(exId) {
   const row = _patologia.exercicios.find(r => r.exercise_id === exId);
   _patologia.selecionados.set(exId, row
     ? { origem: 'protocolo', context: row.context, is_optional: row.is_optional, prescription_defaults: row.prescription_defaults || {}, clinical_note: row.clinical_note }
     : { origem: 'catalogo', context: null, is_optional: false, prescription_defaults: _embeddedCare || ombroEmSeguimento() ? {} : doseInicialGenerica(_state.exercisesCatalog.find(e => e.id === exId) || {}), clinical_note: null });
+  if (row && circuitosPubalgia()) {
+    const lado = row.clinical_note?.match(/por lado|por direção|alternadas no total/)?.[0];
+    if (lado) _patologia.selecionados.get(exId).doseInstruction = lado === 'alternadas no total'
+      ? 'Alterne os lados. O número indicado é o total da série.'
+      : 'Faça a dose indicada ' + lado + '.';
+  }
 }
 
 function alternarSelecaoExercicioPatologia(exId) {
@@ -7756,6 +7793,7 @@ const CATALOGO_VISUAL_PATOLOGIA = [
       { nome: 'Osteoartrite / Rizartrose', img: 'c-punho-rizartrose' },
     ] },
     { area: 'Anca', itens: [
+      { nome: 'Síndrome pubálgico', img: 'c-anca-pubalgia', match: ['sindrome pubalgico'] },
       { nome: 'Trocanterite', img: 'c-anca-trocanterite', match: ['trocanterite'] },
       { nome: 'Coxartrose', img: 'anca-artroscopia', match: ['coxartrose', 'osteoartrose da anca'] }, // imagem provisória do cartão
     ] },
@@ -8513,9 +8551,10 @@ function renderFaseCoifa() {
               Procurar no catálogo</button>`}
         </div>
           ${!alvo.biblioteca ? `<div class="gcwo-coifa-actions">
-            <button type="button" class="gcBtnGhost" id="gcwoCoifaSelecionarSugestoes" ${alvo.loading ? 'disabled' : ''}>Selecionar sugestões disponíveis</button>
+            <button type="button" class="gcBtnGhost" id="gcwoCoifaSelecionarSugestoes" ${circuitosPubalgia() ? 'hidden disabled' : ''} ${alvo.loading ? 'disabled' : ''}>Selecionar sugestões disponíveis</button>
             <span>${alvo.selecionados.size} selecionados · desmarque o que quer retirar</span>
           </div>` : '<p>Opções para seleção clínica. A dose é definida na prescrição.</p>'}
+          ${botoesPubalgia()}
           ${renderListaExerciciosPatologia()}
         </section>
         <section class="gcwo-pat-fase-detalhe"><h4>Restrições da fase</h4>
@@ -8758,6 +8797,7 @@ function renderFaseDetalheEExerciciosPatologia() {
     ${renderRecomendacoesFase(fase)}
     <div class="gcwo-pat-exercicios">
       <div class="gcwo-workspace-title"><strong>Exercícios sugeridos</strong><span>${_patologia.biblioteca ? `${_patologia.exercicios.length} associado${_patologia.exercicios.length === 1 ? '' : 's'}` : `${_patologia.selecionados.size} seleccionado${_patologia.selecionados.size === 1 ? '' : 's'}`}</span></div>
+      ${botoesPubalgia()}
       ${renderListaExerciciosPatologia()}
       ${_patologia.biblioteca ? '' : '<button type="button" class="gcBtnGhost" id="gcwoPatAdicionarExercicio">+ Adicionar exercício</button>'}
     </div>
@@ -8917,6 +8957,10 @@ function wirePatologiaBody() {
   const host = document.getElementById('gcwoPatologiaBody');
   if (!host) return;
 
+  host.querySelectorAll('[data-pubalgia]').forEach(btn => btn.addEventListener('click', () => {
+    aplicarCircuitoPubalgia(btn.dataset.pubalgia);
+    renderPatologiaBody();
+  }));
   host.querySelectorAll('[data-pat-filtro-tipo]').forEach(btn => btn.addEventListener('click', () => {
     _patologia.filtroTipo = btn.getAttribute('data-pat-filtro-tipo');
     renderPatologiaBody();
