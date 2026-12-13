@@ -2950,13 +2950,12 @@ function modeloLombalgiaDoDoente() {
   return modeloLombalgiaC?.patient === _state.patient?.id &&
     modeloLombalgiaC?.clinic === _state.clinicId ? modeloLombalgiaC : null;
 }
-function renderConteudoLombalgia() {
+function renderConteudoLombalgia(expansivel = true) {
   const linhas = exercicios => exercicios.map(ex => `<li>${escHtml(ex.name)} · ${escHtml(ex.dose)}</li>`).join('');
-  return `<details><summary>Ver exercícios e doses</summary>
-    <h4>Aquecimento · 2 séries</h4><ol>${linhas(AQUECIMENTO)}</ol>
+  const conteudo = `<h4>Aquecimento · 2 séries</h4><ol>${linhas(AQUECIMENTO)}</ol>
     ${Object.entries(CIRCUITOS_LOMBALGIA).map(([nome, ex]) => `<h4>Circuito ${nome} · 3 voltas</h4><ol>${linhas(ex)}</ol>`).join('')}
-    <p>30 s entre exercícios e 60–90 s entre voltas. Aquecimento apenas no início.</p>
-  </details>`;
+    <p>30 s entre exercícios e 60–90 s entre voltas. Aquecimento apenas no início.</p>`;
+  return expansivel ? `<details><summary>Ver exercícios e doses</summary>${conteudo}</details>` : conteudo;
 }
 
 function renderPrescricaoLombalgia() {
@@ -6958,7 +6957,7 @@ function rotuloRegiaoPatologia(r) {
 
 function freshPatologia() {
   return {
-    regiao: null, tipo: null, protocoloId: null, faseId: null,
+    regiao: null, tipo: null, protocoloId: null, faseId: null, lombalgiaBibliotecaAberta: false,
     protocolos: [], fases: [], faseExerciciosCount: {}, exercicios: [],
     dataCirurgia: '', // estado só local da UI — nunca gravado (ponto 4 do pedido)
     selecionados: new Map(), // exercise_id -> { origem:'protocolo'|'catalogo', context, is_optional, prescription_defaults, clinical_note }
@@ -7589,6 +7588,21 @@ function renderPatologia() {
 function renderPatologiaBody() {
   const host = document.getElementById('gcwoPatologiaBody');
   if (!host || !_patologia) return;
+  if (_patologia.biblioteca && _patologia.lombalgiaBibliotecaAberta) {
+    document.getElementById('gcwoPatCatalogHeader').hidden = false;
+    host.innerHTML = `<div class="gcwo-coifa-cabecalho"><div class="gcwo-coifa-titulo">
+      <button type="button" class="gcBtnGhost" id="gcwoLombalgiaVoltar">← Protocolos</button>
+      <h2>${escHtml(TITULO_LOMBALGIA)}</h2>
+    </div></div><section class="gcwo-pat-main" id="gcwoPatLayout">${renderConteudoLombalgia(false)}</section>`;
+    host.querySelector('#gcwoLombalgiaVoltar').addEventListener('click', () => {
+      _patologia.lombalgiaBibliotecaAberta = false;
+      renderPatologiaBody();
+      const cartao = host.querySelector('[data-pat-lombalgia]');
+      cartao?.focus();
+      cartao?.scrollIntoView({ block: 'nearest' });
+    });
+    return;
+  }
   const protocolo = _patologia.protocolos.find(p => p.id === _patologia.protocoloId);
   const modeloOmbro = modeloProtocoloOmbro(protocolo);
   const dentroDoProtocolo = _embeddedCare && !!protocolo;
@@ -7757,11 +7771,8 @@ function renderCartaoProtocoloPatologia(item) {
     ? `<img class="gcwo-pat-card-img" src="${escAttr(IMG_PROTOCOLOS_PATOLOGIA + item.img + '.png')}" alt="" loading="lazy">`
     : `<span class="gcwo-pat-card-img vazio" aria-hidden="true"></span>`;
   const on = item.opcoes.some(o => o.protocolo.id === _patologia.protocoloId);
-  if (item.programaLombalgia && !_patologia.biblioteca) {
-    return `<button type="button" class="gcwo-pat-card" data-pat-lombalgia>${img}<span class="gcwo-pat-card-txt"><span class="gcwo-pat-card-nome">${escHtml(item.nome)}</span></span></button>`;
-  }
   if (item.programaLombalgia) {
-    return `<div class="gcwo-pat-card">${img}<div class="gcwo-pat-card-txt"><span class="gcwo-pat-card-nome">${escHtml(item.nome)}</span>${renderConteudoLombalgia()}</div></div>`;
+    return `<button type="button" class="gcwo-pat-card" data-pat-lombalgia>${img}<span class="gcwo-pat-card-txt"><span class="gcwo-pat-card-nome">${escHtml(item.nome)}</span></span></button>`;
   }
   if (!item.opcoes.length) {
     return `<div class="gcwo-pat-card soon" aria-disabled="true" title="Protocolo em preparação">${img}<span class="gcwo-pat-card-txt"><span class="gcwo-pat-card-nome">${escHtml(item.nome)}</span><span class="gcwo-pat-card-estado">Em preparação</span></span></div>`;
@@ -8840,6 +8851,13 @@ function renderCatalogoPatologiaOverlay() {
 
 function wireCartoesProtocoloPatologia(scope) {
   scope.querySelector('[data-pat-lombalgia]')?.addEventListener('click', () => {
+    if (_patologia.biblioteca) {
+      _patologia.lombalgiaBibliotecaAberta = true;
+      renderPatologiaBody();
+      document.getElementById('gcwoPatCatalogHeader')?.scrollIntoView({ block: 'start' });
+      document.getElementById('gcwoLombalgiaVoltar')?.focus({ preventScroll: true });
+      return;
+    }
     abrirPrescricaoLombalgia = true;
     _patologia = null;
     if (_state.patient) {
