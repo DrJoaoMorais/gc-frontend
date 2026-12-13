@@ -1,6 +1,6 @@
-import { mountAnalysisPage } from './clinical-analysis.js?v=20261113-notas';
+import { mountAnalysisPage } from './clinical-analysis.js?v=20261213-doente';
 import { enrichClinicalContexts } from './clinical-context.js?v=20261213';
-import { createClinicalWorkspace, clinicalWorkspaceHTML, clinicalWorkspaceCSS } from './clinical-workspace.js?v=20261213';
+import { createClinicalWorkspace, clinicalWorkspaceHTML, clinicalWorkspaceCSS } from './clinical-workspace.js?v=20261213-doente';
 import { canLeaveFollowup, installFollowupDraftGuard } from './followup-drafts.js?v=20261110-clinico';
 import { canAccessExercise } from './permissoes.js';
 import { buildFollowup } from './followup-model.js?v=20261112-compacto';
@@ -57,21 +57,18 @@ export async function loadExerciseHome({clinics=[],clinicIds=[],onOpen,onOwnersh
   const list=root.querySelector('[data-list]'),pages=root.querySelector('[data-pages]'),editor=root.querySelector('[data-editor]');
   const context=key=>rows.flatMap(p=>p.contexts).find(c=>c.key===key);
   const signalHtml=c=>c.signals.length?`<details><summary>${c.signals.length} situação(ões) por rever · ${esc(c.signals[0].label)}</summary>${c.signals.map((s,i)=>`<div class="gc-fh-signal"><span>${esc(s.label)}<small>${date(s.at)}</small></span>${s.informational?'':`<button type="button" data-review="${esc(c.key)}" data-index="${s.reviewIndex??i}">${s.pendingDecision==='contact'?'Registar contacto':s.pendingDecision==='prepare'?'Preparar continuidade':'Rever'}</button>`}</div>`).join('')}</details>`:'<span class="gc-fh-clear">Sem pendências por tratar</span>';
-  const workspace=createClinicalWorkspace({root,rows,clinics,clinicIds,logs,readiness,snapshots,diary,editor,onHistory:showHistory,summary,onNavigate,state:workspaceState});
+  const workspace=createClinicalWorkspace({root,rows,clinics,clinicIds,logs,readiness,snapshots,diary,editor,summary,onNavigate,state:workspaceState});
   const render=()=>workspace.render();
   installFollowupDraftGuard(root);
-  function showHistory(patientId){
-   const original=rows.find(p=>p.patientId===patientId);if(!original)return;const patient={...original,contexts:workspace.visibleContexts(original)};
-   workspace.mountEditor();editor.setAttribute('aria-label','Histórico · '+patient.name);
-   editor.innerHTML=`<section class="gc-fh-editor"><div class="gc-fh-heading"><div><h3>${esc(patient.name)}</h3><small>Histórico do acompanhamento</small></div><button type="button" data-close-editor>Fechar</button></div><div class="gc-fh-actions gc-history-back"><button type="button" data-clinical-profile="${esc(patient.contexts[0]?.key||'')}">← Resumo</button></div>${patient.contexts.map(c=>{
+  function historyHTML(patient){
+   return patient.contexts.map(c=>{
     const ids=new Set(c.rx.map(r=>r.id)),episodeLogs=logs.filter(l=>ids.has(l.prescription_id)),signals=[...currentSignals(c),...historicalSignals(c)];
     const decisions=[...events.filter(e=>e.patient_id===c.patientId&&e.clinic_id===c.clinicId&&(e.episode_id?e.episode_id===c.episode.episode_id:withinEpisode(e.created_at,c.episode))),...episodeEvents.filter(e=>e.episode_id===c.episode.episode_id)];
     const status={active:'Ativa',revoked:'Desativada',expired:'Expirada',draft:'Rascunho'};
     const group=(label,count,content)=>`<details class="gc-history-group"><summary><span>${label}</span><span class="gc-history-count">${count}</span></summary>${count?content:'<p>Sem registos.</p>'}</details>`;
     const table=(headers,body)=>`<div class="gc-clinical-table"><table><thead><tr>${headers.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
-    return `<section class="gc-history-episode"><div class="gc-history-context"><strong>${esc(clinicName(c.clinicId))}</strong><span>${esc(stateLabel(c))}</span></div>${c.episode.started_at||c.episode.closed_at?`<small>${date(c.episode.started_at)}${c.episode.closed_at?' → '+date(c.episode.closed_at):''}</small>`:''}${c.reason?`<p>${esc(c.reason)}</p>`:''}${group('Planos',c.rx.length,table(['Criado','Estado','Sessões','Fim do plano','Acesso até'],c.rx.map(r=>`<tr><td>${date(r.created_at)}</td><td>${esc(status[r.status]||r.status)}</td><td>${(r.data?.sessions||[]).length}</td><td>${r.data?.endDate?date(r.data.endDate):'Por confirmar'}</td><td>${date(r.expires_at)}</td></tr>`).join(''))+c.rx.map(r=>`<details class="gc-history-source"><summary>Sessões · plano de ${date(r.created_at)}</summary>${table(['Data','Sessão'],(r.data?.sessions||[]).map(session=>`<tr><td>${date(session.date)}</td><td>${esc(session.label||session.name||session.title||session.modality||'Sessão')}</td></tr>`).join(''))}</details>`).join(''))}${group('Treinos registados',episodeLogs.length,table(['Data','Esforço /10','Bem-estar /5','Nota'],episodeLogs.map(l=>`<tr><td>${date(l.logged_at)}</td><td>${esc(l.rpe??'—')}</td><td>${esc(l.feel??'—')}</td><td>${esc(l.note||'—')}</td></tr>`).join('')))}${group('Questionários',c.qs.length,table(['Enviado','Estado','Concluído'],c.qs.map(q=>`<tr><td>${date(q.created_at)}</td><td>${esc(({pending_rgpd:'Por iniciar',in_progress:'Em preenchimento',completed:'Concluído',expired:'Fora de prazo'})[q.status]||q.status)}</td><td>${q.completed_at?date(q.completed_at):'—'}</td></tr>`).join('')))}${group('Por rever',signals.length,signalHtml({...c,signals}))}${group('Decisões',decisions.length,table(['Data','Decisão registada'],decisions.map(d=>`<tr><td>${date(d.created_at)}</td><td>${esc(d.reason||'Revisão registada')}</td></tr>`).join('')))}<div class="gc-fh-actions"><button type="button" data-open="${esc(c.key)}">Abrir acompanhamento</button><button type="button" data-manage="${esc(c.key)}">Gerir episódio</button>${c.episodeState!=='active'&&!patient.contexts.some(other=>other.clinicId===c.clinicId&&other.episodeState==='active')?`<button type="button" data-reactivate="${esc(c.key)}">Retomar</button>`:''}</div></section>`;
-   }).join('')}</section>`;
-   editor.scrollTop=0;editor.querySelector('[data-close-editor]')?.focus({preventScroll:true});
+    return `<section class="gc-history-episode"><div class="gc-history-context"><strong>${esc(clinicName(c.clinicId))}</strong><span>${esc(stateLabel(c))}</span></div>${c.episode.started_at||c.episode.closed_at?`<small>${date(c.episode.started_at)}${c.episode.closed_at?' → '+date(c.episode.closed_at):''}</small>`:''}${c.reason?`<p>${esc(c.reason)}</p>`:''}${group('Planos',c.rx.length,table(['Criado','Estado','Sessões','Fim do plano','Acesso até'],c.rx.map(r=>`<tr><td>${date(r.created_at)}</td><td>${esc(status[r.status]||r.status)}</td><td>${(r.data?.sessions||[]).length}</td><td>${r.data?.endDate?date(r.data.endDate):'Por confirmar'}</td><td>${date(r.expires_at)}</td></tr>`).join(''))+c.rx.map(r=>`<details class="gc-history-source"><summary>Sessões · plano de ${date(r.created_at)}</summary>${table(['Data','Sessão'],(r.data?.sessions||[]).map(session=>`<tr><td>${date(session.date)}</td><td>${esc(session.label||session.name||session.title||session.modality||'Sessão')}</td></tr>`).join(''))}</details>`).join(''))}${group('Treinos registados',episodeLogs.length,table(['Data','Esforço /10','Bem-estar /5','Nota'],episodeLogs.map(l=>`<tr><td>${date(l.logged_at)}</td><td>${esc(l.rpe??'—')}</td><td>${esc(l.feel??'—')}</td><td>${esc(l.note||'—')}</td></tr>`).join('')))}${group('Questionários',c.qs.length,table(['Enviado','Estado','Concluído'],c.qs.map(q=>`<tr><td>${date(q.created_at)}</td><td>${esc(({pending_rgpd:'Por iniciar',in_progress:'Em preenchimento',completed:'Concluído',expired:'Fora de prazo'})[q.status]||q.status)}</td><td>${q.completed_at?date(q.completed_at):'—'}</td></tr>`).join('')))}${group('Por rever',signals.length,signalHtml({...c,signals}))}${group('Decisões',decisions.length,table(['Data','Decisão registada'],decisions.map(d=>`<tr><td>${date(d.created_at)}</td><td>${esc(d.reason||'Revisão registada')}</td></tr>`).join('')))}<div class="gc-fh-actions"><button type="button" data-episode-summary="${esc(c.key)}">Ver resumo deste episódio</button><button type="button" data-open="${esc(c.key)}">Abrir acompanhamento</button><button type="button" data-manage="${esc(c.key)}">Gerir episódio</button>${c.episodeState!=='active'&&!patient.contexts.some(other=>other.clinicId===c.clinicId&&other.episodeState==='active')?`<button type="button" data-reactivate="${esc(c.key)}">Retomar</button>`:''}</div></section>`;
+   }).join('');
   }
   async function showReview(c,signal){
    workspace.mountEditor();
@@ -144,11 +141,32 @@ export async function loadExerciseHome({clinics=[],clinicIds=[],onOpen,onOwnersh
   }
   root.onclick=e=>{
    const b=e.target.closest('button');if(!b||!root.contains(b))return;
-   if(b.dataset.analysis){const c=context(b.dataset.analysis);if(c&&workspace.visibleContexts({contexts:[c]}).length){workspace.closeEditor();mountAnalysisPage({root,c,clinicName:clinicName(c.clinicId),onOpen:()=>onOpen?.({patientId:c.patientId,clinicId:c.clinicId})});}return;}
+   if(b.dataset.analysis||b.dataset.clinicalProfile||b.dataset.history){
+    const original=rows.find(p=>p.patientId===b.dataset.history);
+    const c=original?workspace.visibleContexts(original)[0]:context(b.dataset.analysis||b.dataset.clinicalProfile);
+    if(!c||!workspace.visibleContexts({contexts:[c]}).length)return;
+    const patient=rows.find(p=>p.patientId===c.patientId);
+    const contexts=workspace.visibleContexts(patient);
+    workspace.closeEditor();
+    const parent=editor.parentElement;
+    root.append(editor);
+    function openPage(episode,initialTab){
+     const page=mountAnalysisPage({root,c:episode,clinicName:clinicName(episode.clinicId),episodeLabel:stateLabel(episode),
+      onEpisode:key=>{
+        const next=contexts.find(x=>x.key===key);if(!next)return;
+        page.close();root.append(editor);openPage(next,'summary');
+      },
+      initialTab,
+      summaryHTML:()=>workspace.patientSummary(episode),historyHTML:()=>historyHTML({...patient,contexts}),
+      onBack:()=>parent.append(editor),onOpen:()=>onOpen?.({patientId:episode.patientId,clinicId:episode.clinicId})});
+    }
+    openPage(c,b.dataset.history?'history':b.dataset.analysis||b.dataset.profileTab==='evolution'?'overview':'summary');
+    return;
+   }
    if(workspace.handle(b))return;
    if(b.hasAttribute('data-refresh'))return reload();
    if(b.hasAttribute('data-close-editor')){workspace.closeEditor();return;}
-   if(b.dataset.history)return showHistory(b.dataset.history);
+
    const c=context(b.dataset.open||b.dataset.manage||b.dataset.review||b.dataset.reactivate||b.dataset.archive);if(!c||!workspace.visibleContexts({contexts:[c]}).length)return;
    if(b.dataset.open)return onOpen?.({patientId:c.patientId,clinicId:c.clinicId});
    if(b.dataset.review){const signal=c.signals[Number(b.dataset.index)];if(signal&&!signal.informational)showReview(c,signal);return;}
