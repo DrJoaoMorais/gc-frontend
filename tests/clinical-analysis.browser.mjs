@@ -66,6 +66,7 @@ await page.locator('[data-ca-tab=questions]').click();
 await page.getByText('Objetivos e Expectativas',{exact:true}).click();
 assert.match(await page.locator('.gc-analysis').innerText(),/Voltar a caminhar confortavelmente/);
 await page.locator('[data-ca-tab=exercise]').click();
+await page.locator('.ca-switch').getByText('Objetivos',{exact:true}).click();
 assert.match(await page.locator('.gc-analysis').innerText(),/Objetivos e limitações referidos/);
 await page.locator('[data-ca-tab=overview]').click();
 for(const width of [1440,768,375,320]){

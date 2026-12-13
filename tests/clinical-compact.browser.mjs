@@ -46,11 +46,11 @@ assert.match(await page.locator('.ca-brief').innerText(),/Transição de fase po
 await page.screenshot({path:root+'/validation/compacto-janela-desktop.png',fullPage:false});
 await page.locator('[data-ca-tab=history]').click();
 assert.equal(await page.locator('[data-editor]').evaluate(el=>el.matches(':modal')),false);
-assert.equal(await page.locator('.gc-analysis .gc-history-group[open]').count(),0);
-assert.equal(await page.locator('.gc-analysis .gc-history-group').count(),5);
+assert.equal(await page.locator('.gc-analysis .ca-records:visible').count(),1);
+assert.equal(await page.locator('.gc-analysis .ca-records').count(),5);
 await page.screenshot({path:root+'/validation/compacto-historico-central.png',fullPage:false});
-await page.locator('.gc-analysis .gc-history-group').first().locator('summary').first().click();
-assert.match(await page.locator('.gc-analysis .gc-history-group').first().innerText(),/Fim do plano/);
+await page.locator('.gc-analysis .ca-switch button').first().click();
+assert.match(await page.locator('.gc-analysis .ca-records').first().innerText(),/Fim do plano/);
 await page.locator('[data-ca-tab=summary]').click();
 await page.locator('[data-review="ana:a:legacy"]').first().click();assert.match(await page.locator('[data-source]').innerText(),/Dias civis consecutivos/);
 assert((await page.locator('[data-editor]').boundingBox()).width>=900);

@@ -149,6 +149,7 @@ export function mountAnalysisPage({root,c,clinicName,onBack,onOpen,initialTab="o
  const returnFocus=document.activeElement,returnScroll=window.scrollY;
  const previous=root.querySelector('.gc-cc');if(previous)previous.hidden=true;
  const host=document.createElement('section');host.className='gc-analysis';host.setAttribute('aria-label','Análise clínica individual');root.append(host);
+ let planPanel=0;
  let data=null,tab=initialTab,period=30,selectedDay=null,metric='wellbeing',customFrom='',customTo='',weekStart=null;
  const today=lisbonDate(new Date());
  const close=()=>{host.remove();if(previous)previous.hidden=false;returnFocus?.focus({preventScroll:true});window.scrollTo(0,returnScroll);onBack?.();};
@@ -166,6 +167,22 @@ export function mountAnalysisPage({root,c,clinicName,onBack,onOpen,initialTab="o
   const recorded=sessions.filter(s=>s.log).length,pre=sessions.filter(s=>s.readiness),symptomDays=new Set(pre.filter(s=>s.readiness.has_symptoms===true).map(s=>s.date)).size;
   const notes=local?[]:data.diary.filter(d=>lisbonDate(d.entered_at)>=from&&lisbonDate(d.entered_at)<=to);
   host.innerHTML=`<style>${analysisCSS}
+.gc-analysis [hidden]{display:none!important}
+.gc-analysis .ca-pager,.ca-switch{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
+.gc-analysis .ca-pager{justify-content:space-between;font-size:12px;color:#516982}
+.gc-analysis .ca-switch button{background:#e8eff7;border:1px solid transparent;color:#284666}
+.gc-analysis .ca-switch button[aria-pressed=true]{background:#d9f2ee;color:#10534e;border-color:#76b9ac}
+.ca-month{max-width:100%;width:255px;padding:8px;background:#f4f8fc}
+.ca-month>div{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;text-align:center;font-size:12px}
+.ca-month span{padding:5px 0;color:#657389}
+.ca-month span.scheduled{background:#d0f0eb;color:#124c49;font-weight:700;border-radius:4px}
+.gc-analysis button.ca-dates{display:block;margin-top:6px}
+.ca-schedule article{display:flex;flex-wrap:wrap;justify-content:space-between;padding:14px 0;gap:8px;border-top:1px solid #dfe7ef}
+.ca-schedule article>*{min-width:0;overflow-wrap:anywhere}
+.ca-schedule small,.ca-schedule select{display:block;margin:4px 0}
+.gc-analysis select{max-width:100%;padding:7px;border-radius:6px;border:1px solid #ccdbea;background:white}
+.ca-records{overflow-wrap:anywhere;min-width:0;margin:16px 0}
+.ca-records .gc-fh-signal{display:flex;justify-content:space-between;padding:10px 0;border-bottom:1px solid #e6edf5}
 .ca-brief{display:grid;grid-template-columns:1.55fr 1fr;gap:18px}
 .ca-brief>div{min-width:0;overflow-wrap:anywhere}
 .ca-brief small,.gc-analysis .gc-history-episode small{display:block;color:#546a83;margin:5px 0}
@@ -186,15 +203,20 @@ export function mountAnalysisPage({root,c,clinicName,onBack,onOpen,initialTab="o
    const stat=(title,value,detail)=>`<article class="ca-stat"><span>${title}</span><strong>${clinicalMissing?'—':value}</strong><small>${clinicalMissing?'Fonte incompleta':detail}</small></article>`;
    const plotStart=period?from:sessions[0]?.date||today;
    body.innerHTML=`<div class="ca-stats">${stat('Exercício registado',recorded,`${sessions.length} sessões datadas no período`)}${stat('Dias com sintomas',symptomDays,`${new Set(pre.map(s=>s.date)).size} dias com resposta pré-treino`)}${stat('Bem-estar antes → depois',paired.n?`${paired.pre.toLocaleString('pt-PT',{minimumFractionDigits:1,maximumFractionDigits:1})} → ${paired.post.toLocaleString('pt-PT',{minimumFractionDigits:1,maximumFractionDigits:1})}`:'—',paired.n?`Média /5 · ${paired.n} sessões com ambas as respostas`:'Sem pares de respostas')}</div><section class="ca-card"><div class="ca-title"><div><h3>Como responde ao exercício?</h3><p class="ca-muted">${metric==='effort'?'Esforço percebido · RPE /10':'<i class="ca-dot before"></i> Antes <i class="ca-dot after"></i> Depois · bem-estar /5'}</p></div><div class="ca-segments" role="group" aria-label="Medida no gráfico">${[['wellbeing','Bem-estar'],['effort','Esforço']].map(([v,l])=>`<button type="button" data-ca-metric="${v}" aria-pressed="${metric===v}">${l}</button>`).join('')}</div></div>${sessions.some(s=>metric==='effort'?s.log?.rpe!=null:s.readiness?.feeling!=null||s.log?.feel!=null)?chart(sessions,plotStart,to,metric):empty('Sem medidas neste período. Experimenta «Todo o histórico».')}<div class="ca-axis"><span>${date(plotStart)}</span><span>${date(to)}</span></div><p class="ca-muted">${metric==='effort'?'RPE: esforço percebido registado após o exercício.':'1 = muito mal · 5 = muito bem. Bem-estar não é uma escala de dor.'}</p></section><section class="ca-card"><h3>O que aconteceu em cada dia?</h3><p class="ca-muted">Seleciona uma data para relacionar exercício, sintomas e tratamento.</p>${timeline(sessions,notes,from,to)}<div data-ca-day></div></section>`;
+   if(!clinicalMissing&&!recorded&&!pre.length){
+     body.querySelector('.ca-stats').remove();
+     body.querySelector('.ca-card').innerHTML='<h3>Sem avaliações de treino neste período</h3><p>'+sessions.length+' sessões no plano · Sem respostas prévias ou registos finais.</p>';
+   }
    if(!clinicalMissing&&!sessions.length&&period&&all.some(s=>s.date&&s.date<=today)){
      body.insertAdjacentHTML('afterbegin','<section class="ca-card">Sem sessões neste período. <button type="button" data-ca-period="0">Ver todo o histórico de sessões</button></section>');
    }
    if(selectedDay)renderDay(body,sessions,notes,selectedDay);
   }
-  if(tab==='exercise')body.innerHTML=`${baseline(data)}<section class="ca-card"><h3>Protocolos e fases registados</h3>${data.protocols.map(p=>`<p><b>${esc(data.catalog.find(x=>x.id===p.protocol_id)?.name||'Protocolo sem nome disponível')}</b> · ${esc(data.phases.find(x=>x.id===p.phase_id)?.name||'Fase não identificada')}<small>${date(p.protocol_date||p.created_at)} · associação registada, não confirma a fase atual</small></p>`).join('')||empty('Sem associação estruturada a protocolo/fase.')}${disclosure('Origem indicada nos planos',data.rx.map(r=>`<p>${date(r.created_at)} · ${esc(label(r.status))}</p>${[...new Set(arr(r.data?.sessions).map(s=>String(s.notes||'').split('\n')[0]).filter(n=>n.startsWith('Origem:')))].map(n=>`<p>${esc(n)}</p>`).join('')}`).join(''))}</section><section class="ca-card"><h3>Medicação prescrita</h3>${medicationHTML(data.medications,from,to)}${disclosure('Alterações registadas',data.medicationEvents.map(e=>`<p>${date(e.event_date)} · ${esc(data.medications.find(m=>m.id===e.medication_id)?.nome)} · ${esc(label(e.event_type))} · ${esc(label(e.status))}<small>${esc([e.dose,e.instructions].filter(Boolean).join(' · '))}</small></p>`).join('')||empty('Sem alterações registadas.'))}<p class="ca-muted">Dose guardada atualmente; alterações anteriores disponíveis abaixo. Prescrição não confirma toma.</p></section><section class="ca-card"><h3>Sessões e exercícios</h3>${timeline(sessions,notes,from,to)}<div data-ca-day></div>${all.some(s=>!s.date)?disclosure('Sessões sem data confirmada',all.filter(s=>!s.date).map(exerciseHTML).join('')):''}</section>`;
+  if(tab==='exercise')body.innerHTML=`${baseline(data)}<section class="ca-card"><h3>Protocolos e fases registados</h3>${data.protocols.map(p=>`<p><b>${esc(data.catalog.find(x=>x.id===p.protocol_id)?.name||'Protocolo sem nome disponível')}</b> · ${esc(data.phases.find(x=>x.id===p.phase_id)?.name||'Fase não identificada')}<small>${date(p.protocol_date||p.created_at)} · associação registada, não confirma a fase atual</small></p>`).join('')||empty('Sem associação estruturada a protocolo/fase.')}${disclosure('Origem indicada nos planos',data.rx.map(r=>`<p>${date(r.created_at)} · ${esc(label(r.status))}</p>${[...new Set(arr(r.data?.sessions).map(s=>String(s.notes||'').split('\n')[0]).filter(n=>n.startsWith('Origem:')))].map(n=>`<p>${esc(n)}</p>`).join('')}`).join(''))}</section><section class="ca-card"><h3>Medicação prescrita</h3>${medicationHTML(data.medications,from,to)}<p class="ca-muted">A prescrição não confirma a toma. As datas respeitam o período selecionado.</p>${medicationSchedule(data,from,to)}</section><section class="ca-card"><h3>Sessões e exercícios</h3>${timeline(sessions,notes,from,to)}<div data-ca-day></div>${all.some(s=>!s.date)?disclosure('Sessões sem data confirmada',all.filter(s=>!s.date).map(exerciseHTML).join('')):''}</section>`;
   if(tab==='exercise'&&selectedDay)renderDay(body,sessions,notes,selectedDay);
   if(tab==='questions')body.innerHTML=`<section class="ca-card"><h3>Avaliações funcionais</h3><p class="ca-muted">Escalas clínicas do módulo separado ainda sem integração de consulta disponível.</p>${outcomeComparison(data)}${scalesHTML(data)}</section><section class="ca-card">${questionnaireHTML(data)}</section>`;
   if(tab==='diary')body.innerHTML=`<section class="ca-card"><h3>O que o doente relatou</h3>${notes.slice().sort((a,b)=>b.entered_at.localeCompare(a.entered_at)).map(d=>disclosure(date(lisbonDate(d.entered_at)),`<p class="ca-original">${esc(d.raw_text)}</p>${arr(d.images).length?`<p>${d.images.length} anexo(s) disponíveis na ficha.</p>`:''}`)).join('')||empty('Sem entradas neste período.')}</section>`;
+  compactBody(body,tab,planPanel,i=>planPanel=i);
   host.onclick=e=>{const b=e.target.closest('button');if(!b||b.matches('[data-review],[data-open],[data-manage],[data-reactivate]'))return;e.stopPropagation();if(b.dataset.episodeSummary)return onEpisode(b.dataset.episodeSummary);if(b.hasAttribute('data-ca-back'))return close();if(b.hasAttribute('data-ca-open'))return onOpen?.();if(b.hasAttribute('data-ca-retry'))return load();if(b.hasAttribute('data-ca-period')){const value=b.dataset.caPeriod;if(value==='custom'){customFrom=period?start():shiftDay(today,-29);customTo=end();period='custom';}else period=Number(value);selectedDay=null;weekStart=null;return render();}if(b.dataset.caMetric){metric=b.dataset.caMetric;return render();}if(b.dataset.caWeek){weekStart=shiftDay(weekStart,Number(b.dataset.caWeek)*7);selectedDay=null;return render();}if(b.dataset.caTab){tab=b.dataset.caTab;render();host.scrollIntoView({block:'start'});}if(b.dataset.caDay){selectedDay=b.dataset.caDay;renderDay(body,sessions,notes,selectedDay);}};
   host.querySelector('.ca-range')?.addEventListener('submit',e=>{e.preventDefault();const f=e.target.elements.from.value,t=e.target.elements.to.value;if(!validRange(f,t,today)){host.querySelector('[data-range-error]').textContent='Escolhe datas válidas: início até fim, sem datas futuras.';return;}customFrom=f;customTo=t;selectedDay=null;weekStart=null;render();});
   host.querySelectorAll('.ca-exercise img').forEach(img=>img.addEventListener('error',()=>{img.hidden=true;},{once:true}));
@@ -221,6 +243,125 @@ function baseline(data){
  const rows=wanted.map(id=>{const r=data.responses.find(r=>r.token_id===q.id&&r.question_id===id);return r?`<p><b>${esc(defs.find(x=>x.id===id)?.label)}</b><br>${esc(answer(r.answer))}</p>`:'';}).join('');
  return rows?`<section class="ca-card"><h3>Objetivos e limitações referidos</h3><small>Questionário de ${date(q.completed_at)} · descrição nessa data</small>${rows}</section>`:'';
 }
+export function medicationGroups(events,from,to){
+ const groups=new Map();
+ for(const event of events){
+  if(event.event_date&&(event.event_date<from||event.event_date>to))continue;
+  const key=event.event_type==='toma'?JSON.stringify([event.medication_id,event.status,event.dose,event.instructions]):event;
+  if(!groups.has(key))groups.set(key,[]);
+  groups.get(key).push(event);
+ }
+ return [...groups.values()].map(group=>group.sort((a,b)=>String(b.event_date).localeCompare(String(a.event_date))))
+  .sort(([a],[b])=>Number(a.event_type==='toma')-Number(b.event_type==='toma')||String(b.event_date).localeCompare(String(a.event_date)));
+}
+function medicationSchedule(data,from,to){
+ const groups=medicationGroups(data.medicationEvents,from,to);
+ if(!groups.length)return empty('Sem eventos de medicação neste período.');
+ return '<div class="ca-schedule">'+groups.map(group=>{
+  const e=group[0],name=data.medications.find(m=>m.id===e.medication_id)?.nome;
+  const dates=group.map(x=>date(x.event_date));
+  return `<article><div><b>${esc(name||'Medicamento')} · ${esc(e.dose||'Dose não indicada')}</b>
+   <small>${e.event_type==='toma'&&e.status==='planned'?'Toma programada':e.event_type==='toma'?'Toma':esc(label(e.event_type))}${e.event_type==='toma'&&e.status==='planned'?'':' · '+esc(label(e.status))}${group.length>1?' · '+group.length+' registos':''}</small>
+   ${e.instructions?`<small>${esc(e.instructions)}</small>`:''}</div>
+   <div>${group.length===1?dates[0]:`<b>${dates.at(-1)} – ${dates[0]}</b><button type="button" class="ca-dates" data-dates="${esc(JSON.stringify(group.map(x=>x.event_date)))}">Consultar datas</button>`}</div></article>`;
+ }).join('')+'</div>';
+}
+function paginate(container,rows,limit=5){
+ if(rows.length<=limit)return;
+ const nav=document.createElement('div');nav.className='ca-pager';
+ nav.innerHTML='<button type="button">Anterior</button><span aria-live="polite"></span><button type="button">Seguinte</button>';
+ if(container.classList.contains("ca-records"))container.append(nav);else container.after(nav);
+ let offset=0;
+ function update(){
+  rows.forEach((row,i)=>row.hidden=i<offset||i>=offset+limit);
+  nav.children[1].textContent=(offset+1)+'–'+Math.min(offset+limit,rows.length)+' de '+rows.length;
+  nav.firstChild.disabled=!offset;nav.lastChild.disabled=offset+limit>=rows.length;
+ }
+ nav.firstChild.onclick=()=>{offset-=limit;update()};
+ nav.lastChild.onclick=()=>{offset+=limit;update()};
+ update();
+}
+function switchPanels(parent,panels,titles,initial=0,onChange){
+ if(!panels.length)return;
+ const nav=document.createElement('div');nav.className='ca-switch';
+ panels[0].before(nav);
+ function show(index){
+  panels.forEach((panel,i)=>{panel.hidden=index!==i;nav.children[i].setAttribute('aria-pressed',String(index===i))});
+ }
+ titles.forEach((title,i)=>{
+  const button=document.createElement('button');button.type='button';button.textContent=title;
+  button.onclick=()=>{show(i);onChange?.(i)};nav.append(button);
+ });
+ show(Math.max(0,initial));
+}
+function compactBody(body,tab,planPanel,setPanel){
+ for(const button of body.querySelectorAll('.ca-dates')){
+  const dates=JSON.parse(button.dataset.dates);
+  const months=[...new Set(dates.filter(Boolean).map(d=>d.slice(0,7)))];
+  const panel=document.createElement('div');panel.className='ca-month';panel.hidden=true;
+  const month=document.createElement('select');month.setAttribute('aria-label','Mês dos agendamentos');
+  for(const key of months)month.add(new Option(new Date(key+'-01T12:00:00Z').toLocaleDateString('pt-PT',{month:'long',year:'numeric'}),key));
+  const grid=document.createElement('div');panel.append(month,grid);button.after(panel);
+  month.onchange=()=>{
+   const key=month.value;if(!key)return;
+   const first=new Date(key+'-01T12:00:00Z'),last=new Date(Date.UTC(first.getUTCFullYear(),first.getUTCMonth()+1,0)).getUTCDate();
+   grid.innerHTML=['S','T','Q','Q','S','S','D'].map(x=>'<small>'+x+'</small>').join('');
+   for(let i=1;i<=last;i++){
+    const day=document.createElement('span'),count=dates.filter(d=>d===key+'-'+String(i).padStart(2,'0')).length;
+    if(i===1)day.style.gridColumnStart=(first.getUTCDay()+6)%7+1;
+    day.textContent=i+(count>1?' ×'+count:'');
+    if(count){day.className='scheduled';day.setAttribute('aria-label',i+' · '+count+' registos')}
+    grid.append(day);
+   }
+  };
+  month.onchange();
+  button.onclick=()=>{
+   panel.hidden=!panel.hidden;
+   button.textContent=panel.hidden?'Consultar datas':'Fechar calendário';
+   button.setAttribute('aria-expanded',String(!panel.hidden));
+  };
+ }
+ if(tab==='diary'){
+  const card=body.querySelector('.ca-card');
+  paginate(card,[...card.querySelectorAll(':scope > details')]);
+ }
+
+ if(tab==='history'){
+  const episodes=[...body.querySelectorAll('.gc-history-episode')];
+  if(episodes.length>1){
+   const select=document.createElement('select');select.setAttribute('aria-label','Escolher episódio');
+   episodes.forEach((episode,i)=>select.add(new Option((i+1)+' · '+[...episode.querySelectorAll(':scope > .gc-history-context > *, :scope > small')].map(n=>n.textContent).join(' · '),String(i))));
+   select.onchange=()=>episodes.forEach((e,i)=>e.hidden=i!==select.selectedIndex);
+   body.prepend(select);select.onchange();
+  }
+  for(const episode of episodes){
+   const groups=[...episode.querySelectorAll('.gc-history-group')];
+   const titles=groups.map(g=>[...g.firstElementChild.children].map(n=>n.textContent).join(' · '));
+   const panels=groups.map(group=>{
+    const panel=document.createElement('div');panel.className='ca-records';
+    group.firstElementChild.remove();panel.append(...group.childNodes);group.replaceWith(panel);
+    const signals=panel.querySelector('details:not(.gc-history-source)');
+    if(signals){signals.firstElementChild.remove();signals.replaceWith(...signals.childNodes)}
+    paginate(panel,[...panel.querySelectorAll('.gc-fh-signal')]);
+    return panel;
+   });
+   switchPanels(episode,panels,titles,titles.findIndex(t=>!t.endsWith(' · 0')));
+  }
+ }
+ if(tab==='exercise'){
+  const cards=[...body.querySelectorAll(':scope > .ca-card')];
+  if(cards.length>=3){
+   const sessions=cards.at(-1),medication=cards.at(-2),protocols=cards.at(-3);
+   const titles=['Sessões','Medicação','Protocolos',...cards.slice(0,-3).map(()=> 'Objetivos')];
+   const panels=[sessions,medication,protocols,...cards.slice(0,-3)];
+   body.append(...panels);
+   switchPanels(body,panels,titles,Math.min(planPanel,panels.length-1),setPanel);
+  }
+ }
+ for(const table of body.querySelectorAll('table'))paginate(table.parentElement,[...table.querySelectorAll('tbody > tr')]);
+ for(const block of body.querySelectorAll('[data-compact],.ca-schedule'))paginate(block,[...block.children],block.hasAttribute('data-short')?3:5);
+}
+
 function medicationHTML(meds,from,to){const relevant=meds.filter(m=>(!m.data_inicio||m.data_inicio<=to)&&(!m.data_fim||m.data_fim>=from));return relevant.length?table(['Medicação','Dose guardada / frequência','Datas','Estado'],relevant.map(m=>`<tr><td><b>${esc(m.nome)}</b><small>${esc(m.principio_ativo)}</small></td><td>${esc([m.dose,m.freq].filter(Boolean).join(' · '))}</td><td>${date(m.data_inicio)} → ${m.data_fim?date(m.data_fim):'sem fim definido'}</td><td>${m.enabled?'Ativada':'Desativada'}${!m.data_inicio?' · início por confirmar':''}</td></tr>`)):empty('Sem medicação com datas compatíveis.');}
 export const analysisCSS=`
 .gc-analysis{color:#172e49;font:14px/1.5 system-ui,sans-serif;background:#f3f6fa;padding:28px;border-radius:16px}.gc-analysis *{box-sizing:border-box}.gc-analysis button,.gc-analysis select{font:inherit;color:inherit;background:white;border:1px solid #dce4ee;border-radius:8px;padding:9px 14px;cursor:pointer}.gc-analysis h2{font-size:25px;letter-spacing:-.5px;margin:0}.gc-analysis h3{font-size:17px;margin:0 0 10px}.gc-analysis p{margin:8px 0}.gc-analysis small{display:block;font-size:12px;color:#65768b}.ca-header{display:flex;align-items:center;gap:20px;margin-bottom:26px}.ca-header>div{flex:1;min-width:0}.ca-eyebrow{font-size:10px;font-weight:700;letter-spacing:2px;color:#47719d}.gc-analysis .ca-muted{color:#65768b;font-size:12px}.ca-nav{display:flex;gap:6px;border-bottom:1px solid #dce4ee;padding-bottom:14px;flex-wrap:wrap}.ca-nav button[aria-pressed=true]{background:#173c62;color:white;border-color:#173c62}.ca-period{display:flex;justify-content:space-between;align-items:center;margin:20px 0;color:#65768b;font-size:12px}.ca-stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin-bottom:18px}.ca-stat,.ca-card{background:white;border:1px solid #e0e7f0;border-radius:12px;padding:22px}.ca-stat>span{display:block;font-size:12px;color:#65768b}.ca-stat>strong{display:block;font-size:32px;font-weight:600;letter-spacing:-1px;margin:8px 0}.ca-card{margin-bottom:18px}.ca-title{display:flex;justify-content:space-between;gap:12px;align-items:start;flex-wrap:wrap}.ca-card svg{width:100%;display:block;max-height:210px}.ca-dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin:0 4px 0 10px}.ca-dot.before{background:#2670c5}.ca-dot.after{background:#149281}.ca-axis{display:flex;justify-content:space-between;font-size:11px;color:#65768b}.ca-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;padding:12px 0}.ca-days button{min-width:0;padding:10px 6px;text-align:left;flex-shrink:0}.ca-days span{display:block;color:#65768b;font-size:11px}.ca-days button[aria-pressed=true]{border-color:#2670c5;background:#edf4fc}.ca-table{overflow:auto;max-width:100%;margin:10px 0}.ca-table table{width:100%;border-collapse:collapse;font-size:13px}.ca-table th,.ca-table td{text-align:left;padding:12px;border-bottom:1px solid #e7ecf3;vertical-align:top;min-width:100px;max-width:380px;overflow-wrap:anywhere}.ca-table th{font-weight:500;color:#65768b}.ca-disclosure{border-bottom:1px solid #e7ecf3;padding:13px 0}.ca-disclosure>summary{cursor:pointer;font-weight:500}.ca-disclosure[open]>summary{margin-bottom:15px;color:#2465a5}.ca-day-detail{margin-top:18px;border-top:1px solid #e0e7f0;padding-top:20px}.ca-original{white-space:pre-wrap}.ca-exercise-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.ca-exercise{display:flex;align-items:center;gap:12px;padding:10px;background:#f5f8fc;border:1px solid #e4ebf3;border-radius:8px;min-width:0}.ca-exercise>div{min-width:0}.ca-exercise b{font-size:13px}.ca-exercise img,.ca-exercise-placeholder{width:52px;height:52px;object-fit:contain;flex:none;border-radius:6px;background:white}.ca-exercise-placeholder{font-size:10px;text-align:center;display:grid;place-items:center;color:#91a0af}.ca-execution{color:#235f88!important}.ca-session-heading{display:flex;justify-content:space-between;gap:10px;margin:10px 0}.ca-session-note{font-size:13px}.ca-segments{display:flex;gap:4px;flex-wrap:wrap}.ca-segments button[aria-pressed=true]{background:#173c62;color:white;border-color:#173c62}.ca-period{flex-wrap:wrap;gap:12px}.ca-range{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin-bottom:18px}.ca-range label{display:grid;gap:4px;font-size:12px}.ca-range input{font:inherit;padding:9px;border:1px solid #dce4ee;border-radius:7px;background:white;color:#173c62}.ca-week{display:flex;justify-content:space-between;align-items:center;margin-top:12px;gap:8px}.ca-week b{font-size:13px}.gc-analysis button:disabled{opacity:.45;cursor:default}.ca-warning{padding:14px;background:#fff5df;border-radius:8px}.gc-analysis [hidden]{display:none!important}@media(max-width:700px){.ca-exercise-grid{grid-template-columns:1fr}.ca-days{grid-template-columns:repeat(4,minmax(0,1fr))}.ca-days span{font-size:10px}.ca-segments button{padding:8px;font-size:12px}.gc-analysis{padding:14px}.ca-header{flex-wrap:wrap;gap:12px}.ca-header>div{order:3;flex-basis:100%}.ca-stats{grid-template-columns:1fr}.ca-stat{padding:16px}.ca-stat>strong{font-size:26px}.ca-card{padding:15px}.ca-nav button{flex:1 1 40%;font-size:12px}.gc-analysis h2{font-size:22px;overflow-wrap:anywhere}}

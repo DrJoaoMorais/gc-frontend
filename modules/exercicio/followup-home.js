@@ -1,6 +1,6 @@
-import { mountAnalysisPage } from './clinical-analysis.js?v=20261213-doente';
+import { mountAnalysisPage } from './clinical-analysis.js?v=20261213-compacto';
 import { enrichClinicalContexts } from './clinical-context.js?v=20261213';
-import { createClinicalWorkspace, clinicalWorkspaceHTML, clinicalWorkspaceCSS } from './clinical-workspace.js?v=20261213-doente';
+import { createClinicalWorkspace, clinicalWorkspaceHTML, clinicalWorkspaceCSS } from './clinical-workspace.js?v=20261213-compacto';
 import { canLeaveFollowup, installFollowupDraftGuard } from './followup-drafts.js?v=20261110-clinico';
 import { canAccessExercise } from './permissoes.js';
 import { buildFollowup } from './followup-model.js?v=20261112-compacto';

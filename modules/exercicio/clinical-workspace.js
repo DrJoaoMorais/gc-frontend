@@ -115,29 +115,19 @@ export function createClinicalWorkspace({root,rows,clinics,clinicIds,logs,readin
   function patientSummary(c){
     const detail=c.clinical,pending=tasks(c),o=observation(c);
     const signalRow=s=>`<div class="ca-review"><div><strong>${esc(s.label)}</strong><small>${date(s.at)}${reviewDate(s.decisionNote)?' · Rever em '+date(reviewDate(s.decisionNote)):''}${s.historical?' · Histórico':''}</small></div><button type="button" data-review="${esc(c.key)}" data-index="${s.reviewIndex}">Rever e decidir</button></div>`;
-    const groups=new Map();
-    for(const s of pending){
-      const key=JSON.stringify([s.label,s.pendingDecision,s.historical,reviewDate(s.decisionNote)]);
-      if(!groups.has(key))groups.set(key,[]);
-      groups.get(key).push(s);
-    }
-    const alerts=[...groups.values()].map(group=>group.length===1?signalRow(group[0]):
-      `<details class="ca-repeat"><summary>${esc(group[0].label)} · ${group.length} registos</summary>${group.map(signalRow).join('')}</details>`);
     const dates=detail.dates.filter(d=>!d.reviewed).sort((a,b)=>a.date.localeCompare(b.date));
     const deadline=d=>`<div class="ca-deadline"><span>${esc(d.label)}${d.key.startsWith('med:')?' · '+esc(d.detail):''}</span><b>${date(d.date)}</b></div>`;
     return `<div class="ca-brief">
       <div><section class="ca-card"><h3>A rever · ${pending.length}</h3>
-      ${alerts.slice(0,3).join('')||'<p>Sem intervenções pendentes.</p>'}
-      ${alerts.length>3?`<details><summary>Ver mais ${alerts.length-3}</summary>${alerts.slice(3).join('')}</details>`:''}</section>
+      <div data-compact data-short>${pending.map(signalRow).join('')||'<p>Sem intervenções pendentes.</p>'}</div></section>
       <section class="ca-card"><h3>Sessões do episódio · ${days} dias</h3>
       <div class="ca-volume">${[[o.recorded,'Com registo final'],[o.started,'Iniciadas sem conclusão'],[o.unreported,'Sem registo']].map(([n,label])=>`<div><b>${n}</b><small>${label}</small></div>`).join('')}</div>
-      <details><summary>Consultar registos das sessões</summary>${o.observations.slice().reverse().map(r=>`<p><b>${date(r.date)}</b> · Bem-estar antes / depois ${esc(r.pre??'—')} / ${esc(r.well??'—')} · RPE ${esc(r.rpe??'—')}<small>${esc([r.symptoms,r.note].filter(Boolean).join(' · '))}</small></p>`).join('')||'<p>Sem registos no período.</p>'}</details></section></div>
+      <details><summary>Consultar registos das sessões</summary><div data-compact>${o.observations.slice().reverse().map(r=>`<p><b>${date(r.date)}</b> · Bem-estar antes / depois ${esc(r.pre??'—')} / ${esc(r.well??'—')} · RPE ${esc(r.rpe??'—')}<small>${esc([r.symptoms,r.note].filter(Boolean).join(' · '))}</small></p>`).join('')||'<p>Sem registos no período.</p>'}</div></details></section></div>
       <div><section class="ca-card"><h3>Plano do episódio</h3><p>${labels(c,'all').map(esc).join('<br>')||'Sem protocolo prescrito'}</p><small>${esc(plan(c))}</small>
       ${detail.origins.length?'<small>Transição de fase por confirmar</small>':''}
       ${detail.medications.map(m=>`<p>${esc(m.nome)} · ${esc(m.dose)}</p>`).join('')}
       <button type="button" data-open="${esc(c.key)}">Abrir prescrição e calendário</button></section>
-      <section class="ca-card"><h3>Prazos</h3>${dates.slice(0,3).map(deadline).join('')||'<p>Sem prazos pendentes.</p>'}
-      ${dates.length>3?`<details><summary>Ver restantes prazos</summary>${dates.slice(3).map(deadline).join('')}</details>`:''}</section>
+      <section class="ca-card"><h3>Prazos</h3><div data-compact data-short>${dates.map(deadline).join('')||'<p>Sem prazos pendentes.</p>'}</div></section>
       <button type="button" data-manage="${esc(c.key)}">Gerir episódio</button></div></div>`;
   }
   function handle(button) {

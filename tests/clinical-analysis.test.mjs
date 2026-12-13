@@ -45,3 +45,15 @@ test('Texto integral de cada fonte do doente fica fora de elementos recolhidos',
  for(const text of ['FIM DA NOTA','Comentário individual','Nota da série','Entrada no diário'])assert.ok(html.includes(text));
  assert.doesNotMatch(html,/<details|<script/);assert.match(html,/&lt;script&gt;/);
 });
+
+test('Agendamentos iguais agrupam por medicamento, dose, instruções e estado sem ocultar alterações',async()=>{
+ const {medicationGroups}=await import('../modules/exercicio/clinical-analysis.js');
+ const base={event_type:'toma',medication_id:'a',status:'planned',dose:'A',event_date:'2026-12-10'};
+ const events=[base,...[{event_date:'2026-12-11'},{event_date:'2026-11-30'},{dose:'B'},{instructions:'X'},{status:'done'},{medication_id:'b'},{event_type:'alteracao_dose'},{event_type:'alteracao_dose'}].map(change=>({...base,...change}))];
+ const groups=medicationGroups(events,'2026-12-01','2026-12-13');
+ assert.equal(groups.length,7);
+ assert.equal(groups.flat().length,8);
+ assert.equal(groups[0][0].event_type,'alteracao_dose');
+ assert.equal(groups[1][0].event_type,'alteracao_dose');
+ assert.deepEqual(groups.find(g=>g.length===2).map(e=>e.event_date),['2026-12-11','2026-12-10']);
+});
