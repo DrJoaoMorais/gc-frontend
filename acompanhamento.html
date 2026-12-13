@@ -111,6 +111,10 @@
     const monday=(date)=>{const d=new Date(date);const n=d.getDay()||7;d.setHours(0,0,0,0);d.setDate(d.getDate()-n+1);return d};
     const iso=d=>d.toISOString().slice(0,10);
     const localIso=d=>`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+    function limitarPlanoAoPeriodo(p){
+      if(!p||!Array.isArray(p.sessions))return p;
+      return {...p,sessions:p.sessions.filter(s=>typeof s.date==='string'&&(!p.startDate||s.date>=p.startDate)&&(!p.endDate||s.date<=p.endDate))};
+    }
     const isPathologySession=s=>String(s?.notes||'').startsWith('Origem:');
     const markerPaths={
       rehab:'<g stroke-width="1.8"><path d="M3.3 5.2h4M1.2 8.7h4M3.3 12.2h4"/><circle cx="20.2" cy="5.4" r="1.95" fill="currentColor" stroke="none"/><path d="M10.2 9.7V7.6h5.3L19 11q1.7 1.6 3.9 1.9M14.4 13.1l3 2.8-5.2 3.2M12.9 12.5 5.5 20.1"/><path d="m15.4 7.7 2.2 2.3-4.1 4-2.2-2.1z" fill="currentColor" stroke="currentColor" stroke-width="1.2"/></g>',
@@ -206,7 +210,7 @@
       planFilter=filter;
       if(!plan||!exerciseToken){
         const {data}=await window.sb.rpc('get_acompanhamento_exercise',{p_token:token});
-        if(data?.ok){plan=data.plan;exerciseToken=data.plan_token||exerciseToken}
+        if(data?.ok){plan=limitarPlanoAoPeriodo(data.plan);exerciseToken=data.plan_token||exerciseToken}
       }
       if(filter==='activity'&&exerciseToken){
         const returnUrl=`https://gc.joaomorais.pt/acompanhamento?t=${encodeURIComponent(token)}`;
@@ -219,7 +223,7 @@
       renderWeek();
     }
     function configureExerciseCards(){const sessions=plan?.sessions||[],activity=sessions.some(s=>!isPathologySession(s)),pathology=sessions.some(isPathologySession);if(activity){const state=document.getElementById('exerciseState');state.textContent='Plano ativo';state.classList.add('on');document.getElementById('exerciseText').textContent='Consulte a atividade programada para hoje e as semanas seguintes.';activate(document.getElementById('exerciseCard'),()=>openPlan('activity'))}if(pathology){const state=document.getElementById('pathologyState');state.textContent='Programa ativo';state.classList.add('on');document.getElementById('pathologyText').textContent='Consulte os exercícios em casa, no ginásio ou na clínica.';activate(document.getElementById('pathologyCard'),()=>openPlan('pathology'))}}
-    async function loadExerciseMessages(){const {data:exerciseData}=await window.sb.rpc('get_acompanhamento_exercise',{p_token:token});if(!exerciseData?.ok)return;plan=exerciseData.plan;exerciseToken=exerciseData.plan_token;if(!exerciseToken)return;const {data:messageData}=await window.sb.rpc('wo_get_session_messages',{p_token:exerciseToken});const unread=(messageData?.messages||[]).filter(m=>m.read_at==null);document.getElementById('planUpdates').innerHTML=unread.map(m=>{const published=m.published_at||m.created_at;const date=published?`Disponibilizada em ${new Date(published).toLocaleString('pt-PT',{dateStyle:'short',timeStyle:'short'})}`:'';return `<div class="plan-update" data-message-id="${esc(m.id)}"><div class="plan-update-label">Nova mensagem do seu médico</div><p>${esc(m.body||'')}</p><small>${esc(date)}</small><button type="button">Li e compreendi</button></div>`}).join('')}
+    async function loadExerciseMessages(){const {data:exerciseData}=await window.sb.rpc('get_acompanhamento_exercise',{p_token:token});if(!exerciseData?.ok)return;plan=limitarPlanoAoPeriodo(exerciseData.plan);exerciseToken=exerciseData.plan_token;if(!exerciseToken)return;const {data:messageData}=await window.sb.rpc('wo_get_session_messages',{p_token:exerciseToken});const unread=(messageData?.messages||[]).filter(m=>m.read_at==null);document.getElementById('planUpdates').innerHTML=unread.map(m=>{const published=m.published_at||m.created_at;const date=published?`Disponibilizada em ${new Date(published).toLocaleString('pt-PT',{dateStyle:'short',timeStyle:'short'})}`:'';return `<div class="plan-update" data-message-id="${esc(m.id)}"><div class="plan-update-label">Nova mensagem do seu médico</div><p>${esc(m.body||'')}</p><small>${esc(date)}</small><button type="button">Li e compreendi</button></div>`}).join('')}
     const activityIcon=s=>isPathologySession(s)?'rehab':'exercise';
     function diaryActiveOn(dateIso){if(!home?.diario?.enabled)return false;const start=localIso(new Date(home.diario.started_at)),end=new Date(home.diario.started_at);end.setDate(end.getDate()+Math.max(1,Number(home.diario.duration_days)||7)-1);return dateIso>=start&&dateIso<=localIso(end)}
     function questionActiveOn(dateIso){if(!home?.questionario?.pending)return false;const today=localIso(new Date()),raw=home.questionario.expires_at||home.questionario.respond_by||home.questionario.due_date||'';const end=raw?localIso(new Date(raw)):today;return dateIso>=today&&dateIso<=end}
@@ -243,7 +247,7 @@
             : 'Não foi possível confirmar a troca. Atualize a página e tente novamente.');
           const updated=await window.sb.rpc('get_acompanhamento_exercise',{p_token:token});
           if(!updated.data?.ok) throw new Error('O dia foi guardado. Atualize a página para ver o calendário.');
-          plan=updated.data.plan;exerciseToken=updated.data.plan_token;selectedHomeDate=para.date;
+          plan=limitarPlanoAoPeriodo(updated.data.plan);exerciseToken=updated.data.plan_token;selectedHomeDate=para.date;
           renderHomeCalendar();
         },
       });
