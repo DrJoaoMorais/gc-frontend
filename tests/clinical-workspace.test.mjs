@@ -30,3 +30,15 @@ test('Diário pode originar contexto sem prescrição; nenhuma classificação �
 test('Data de adiamento é recuperada da linha explícita sem interpretar a prosa clínica',()=>{
  assert.equal(reviewDate('Rever em: 2026-11-17\nConfirmar contacto.'),'2026-11-17');assert.equal(reviewDate('Considerar rever em novembro.'),null);
 });
+
+test('O mesmo episódio pode incluir protocolo e treino autónomo',async()=>{
+ const {enrichClinicalContexts}=await import('../modules/exercicio/clinical-context.js');
+ const {matchesArea}=await import('../modules/exercicio/clinical-workspace.js');
+ const c={episode:{},episodeState:'active',qs:[],signals:[],rx:[{data:{sessions:[
+  {notes:'Origem: Ombro — Fase 1.',modality:'Ginásio'},
+  ...['Corrida','Ciclismo','Natação'].map(modality=>({modality}))
+ ]}}]};
+ enrichClinicalContexts([{contexts:[c]}],{},now);
+ assert(matchesArea(c,'rehab')&&matchesArea(c,'exercise'));
+ assert.deepEqual(c.clinical.exerciseLabels,['Corrida','Ciclismo','Natação']);
+});

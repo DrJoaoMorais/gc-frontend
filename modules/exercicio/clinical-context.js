@@ -90,7 +90,13 @@ export function enrichClinicalContexts(rows,{medications=[],medicationEvents=[],
       const existing=c.signals.find(s=>s.key===key&&s.version===version);if(existing)Object.assign(existing,signal);else if(current)c.signals.push(signal);
     }
     dates.sort((a,b)=>a.date.localeCompare(b.date)||a.key.localeCompare(b.key));
-    c.clinical={components,origins:origin,medications:meds,medicationEvents:medEvents,dates:current?dates:[],latest:activityRows[0]||null,phaseStatus:origin.length?'Fase conforme origem prescrita · transição por confirmar':'Sem protocolo prescrito',today,soon};
+    const exerciseLabels=new Set();
+    if(c.qs.some(q=>['pre_consulta','pre_consulta_v2'].includes(q.questionnaire_type)))exerciseLabels.add('Reabilitação metabólica · questionário pré-consulta');
+    for(const session of activity){
+      const modality=String(session.modality||'').trim();
+      exerciseLabels.add(/^(ginásio|ginasio|força|fortalecimento)$/i.test(modality)?'Fortalecimento':modality||'Atividade física');
+    }
+    c.clinical={exerciseLabels:[...exerciseLabels],components,origins:origin,medications:meds,medicationEvents:medEvents,dates:current?dates:[],latest:activityRows[0]||null,phaseStatus:origin.length?'Fase conforme origem prescrita · transição por confirmar':'Sem protocolo prescrito',today,soon};
   }
   return rows;
 }

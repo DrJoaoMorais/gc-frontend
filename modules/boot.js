@@ -1,6 +1,6 @@
 import { mountMinhasMarcacoes } from './minhas-marcacoes.js?v=20261119-minhas-marcacoes';
 import { canAccessExercise } from './exercicio/permissoes.js';
-import { loadExerciseHome } from './exercicio/followup-home.js?v=20261113-notas';
+import { loadExerciseHome } from './exercicio/followup-home.js?v=20261213-acompanhamento';
 import { normalizeClinicIds } from './clinic-picker.js';
 import { wireAgendaWorkspace } from './agenda-workspace.js?v=2026-10-06-agenda-messages-v1';
 /**

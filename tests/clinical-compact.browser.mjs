@@ -20,7 +20,26 @@ assert.equal(await page.locator('.gc-cc-row').count(),3);
 assert.match(await page.locator('[data-list]').innerText(),/Mal-estar antes do treino · 2 dias consecutivos/);
 assert.match(await page.locator('[data-list]').innerText(),/Fim da medicação/);
 await page.locator('[data-clinical-view=patients]').click();assert.equal(await page.locator('.gc-cc-row').count(),5);
+for(const [area,label] of [['rehab','Capsulite'],['exercise','Fortalecimento']]){
+ await page.locator('[data-area='+area+']').click();
+ assert.equal(await page.locator('.gc-cc-row').count(),2);
+ const list=await page.locator('[data-list]').innerText();
+ assert(list.includes(label));
+ if(area==='exercise')assert(list.includes('Reabilitação metabólica'));
+ await page.screenshot({path:root+'/validation/'+area+'.png',fullPage:true});
+}
+await page.locator('[data-area=all]').click();
+assert.equal(await page.locator('.gc-cc-row').count(),5);
 await page.screenshot({path:root+'/validation/compacto-lista-desktop.png',fullPage:true});
+await page.locator('[data-clinical-view=alerts]').click();
+assert(await page.locator('[data-priority=alert]').count()>0);
+assert.equal(await page.locator('[data-priority=review],[data-priority=clear]').count(),0);
+await page.locator('[data-clinical-view=patients]').click();
+for(const term of ['capsulite','metabolica','fortalecimento']){
+ await page.locator('[data-clinical-search]').fill(term);
+ assert.equal(await page.locator('.gc-cc-row').count(),1);
+}
+await page.locator('[data-clinical-search]').fill('');
 const tableWidth=await page.locator('.gc-cc-table').evaluate(el=>el.getBoundingClientRect().width);
 await page.locator('[data-clinical-profile="ana:a:legacy"]').first().click();
 assert.equal(await page.locator('[data-editor]').evaluate(el=>el.matches(':modal')),true);

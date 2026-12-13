@@ -1,5 +1,6 @@
+import {indicatorCells} from './clinical-indicators.js';
 import { canLeaveFollowup } from './followup-drafts.js?v=20261110-clinico';
-import { clinicalItems } from './clinical-context.js?v=20261112-compacto';
+import { clinicalItems } from './clinical-context.js?v=20261213';
 import { currentSignals, historicalSignals } from './followup-episodes.js?v=20261009-listas';
 import { buildTimelineSessions, classifySession, resolveSessionDate } from './acompanhamento/acompanhamento.js?v=20261110-clinico';
 import { lisbonDate } from './followup-model.js?v=20261112-compacto';
@@ -34,15 +35,22 @@ export function observationSummary(c, {logs=[],readiness=[],snapshots=[]}, days=
   return {...counts,observations,latest:observations.at(-1),since,today};
 }
 
+export function matchesArea(c,area){
+  if(area==='rehab')return Boolean(c.clinical?.origins?.length);
+  if(area==='exercise')return Boolean(c.clinical?.exerciseLabels?.length);
+  return true;
+}
+
 export function createClinicalWorkspace({root,rows,clinics,clinicIds,logs,readiness,snapshots,diary,editor,onHistory,summary=false,onNavigate,state={}}) {
+  let area=summary?'all':state.area||'all';
   let view=state.view||'attention', search=state.search||'', clinic=clinicIds.includes(state.clinic)?state.clinic:'', episode=state.episode||'active', need=state.need||'all', days=state.days||14, page=0, historyPage=0, selected=null, section='summary';
   const clinicName=id=>clinics.find(c=>c.id===id)?.name||'Clínica';
-  const visibleContexts=p=>p.contexts.filter(c=>clinicIds.includes(c.clinicId)&&(!clinic||c.clinicId===clinic));
+  const visibleContexts=(p,group=area)=>p.contexts.filter(c=>matchesArea(c,group)&&clinicIds.includes(c.clinicId)&&(!clinic||c.clinicId===clinic));
   const body=root.querySelector('[data-list]'),pages=root.querySelector('[data-pages]');
   const clearEditor=()=>{if(editor.open)editor.close();editor.innerHTML='';selected=null;root.querySelectorAll('[data-context-row]').forEach(r=>r.classList.remove('is-selected'));};
   const mountEditor=()=>{if(!editor.open&&editor.showModal)editor.showModal();};
   editor.addEventListener('cancel',event=>{event.preventDefault();if(canLeaveFollowup(root))clearEditor();});
-  const remember=()=>Object.assign(state,{view,search,clinic,episode,need,days});
+  const remember=()=>Object.assign(state,{area,view,search,clinic,episode,need,days});
   const tasks=c=>clinicalItems(c,interventionSignals(c)).filter(i=>i.signal).map(i=>i.signal);
   const itemsFor=c=>clinicalItems(c,tasks(c));
   const hasAttention=c=>itemsFor(c).length>0;
@@ -52,28 +60,52 @@ export function createClinicalWorkspace({root,rows,clinics,clinicIds,logs,readin
   const observation=c=>{const key=c.key+':'+days;if(!observations.has(key))observations.set(key,observationSummary(c,data,days));return observations.get(key);};
   const plan=c=>{const end=c.clinical?.dates.find(d=>d.key.startsWith('end:'));return end?'Plano até '+date(end.date):c.endDate?'Sessões até '+date(c.endDate):c.rx.length?'Plano sem data de fim confirmada':'Sem plano prescrito';};
   const status=c=>c.episode.is_test?'Teste':states[c.episodeState];
-  function matching(mode=view) {
-    return rows.filter(p=>p.name.toLocaleLowerCase('pt').includes(search.toLocaleLowerCase('pt'))).map(p=>({...p,contexts:visibleContexts(p).filter(c=>(episode==='test'?c.episode.is_test:!c.episode.is_test&&(episode==='all'||c.episodeState===episode))&&(need==='all'||(need==='pending'?tasks(c).length>0:tasks(c).length===0))&&(mode==='attention'?hasAttention(c):mode==='deadlines'?c.clinical?.dates.some(d=>d.urgent&&!d.reviewed):true))})).filter(p=>p.contexts.length).sort((a,b)=>Math.min(...a.contexts.map(rank))-Math.min(...b.contexts.map(rank))||a.name.localeCompare(b.name,'pt'));
+  const normalize=value=>value.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().trim();
+  const labels=(c,group)=>[
+    ...(group==='exercise'?[]:c.clinical?.origins||[]),
+    ...(group==='rehab'?[]:c.clinical?.exerciseLabels||[])
+  ];
+  const matchesSearch=(p,c,group)=>[p.name,...labels(c,group)].some(value=>normalize(value).includes(normalize(search)));
+  function sessionSummary(c){
+    const o=observation(c);
+    if(!o.recorded&&!o.started&&!o.unreported)return '<small>Sem sessões a contabilizar</small>';
+    return [
+      o.recorded&&`<strong>${o.recorded} com registo final</strong>`,
+      o.started&&`<small>${o.started} com avaliação prévia, sem registo final</small>`,
+      o.unreported&&`<small>${o.unreported} sem registo</small>`
+    ].filter(Boolean).join('');
+  }
+  function matching(mode=view,group=area) {
+    return rows.map(p=>({...p,contexts:visibleContexts(p,group).filter(c=>matchesSearch(p,c,group)&&(episode==='test'?c.episode.is_test:!c.episode.is_test&&(episode==='all'||c.episodeState===episode))&&(need==='all'||(need==='pending'?tasks(c).length>0:tasks(c).length===0))&&(mode==='alerts'?itemsFor(c).some(i=>i.clinicalAlert):mode==='attention'?hasAttention(c):mode==='deadlines'?c.clinical?.dates.some(d=>d.urgent&&!d.reviewed):true))})).filter(p=>p.contexts.length).sort((a,b)=>Math.min(...a.contexts.map(rank))-Math.min(...b.contexts.map(rank))||a.name.localeCompare(b.name,'pt'));
   }
   function render() {
     remember();clearEditor();const patients=matching(),contexts=patients.flatMap(p=>p.contexts),pending=contexts.flatMap(c=>tasks(c).map(s=>({c,s}))),items=view==='tasks'?pending:patients;
     if(summary){
-      const all=rows.flatMap(visibleContexts).filter(c=>!c.episode.is_test),active=new Set(all.filter(c=>c.episodeState==='active').map(c=>c.patientId));
+      const all=rows.flatMap(p=>visibleContexts(p)).filter(c=>!c.episode.is_test),active=new Set(all.filter(c=>c.episodeState==='active').map(c=>c.patientId));
       body.innerHTML=`<div class="gc-clinical-summary"><div><b>${active.size} doente(s) em curso</b><small>${all.filter(hasAttention).length} contexto(s) a rever · alertas e prazos</small></div><button type="button" data-clinical-navigate class="gc-fh-open">Abrir Acompanhamento Clínico →</button></div>`;pages.innerHTML='';return;
     }
+    root.querySelectorAll('[data-area]').forEach(button=>{
+      const group=button.dataset.area;
+      button.setAttribute('aria-pressed',String(group===area));
+      const groupPatients=matching('patients',group);
+      button.querySelector('span').textContent=groupPatients.length;
+      const count=groupPatients.filter(p=>p.contexts.some(hasAttention)).length;
+      button.querySelector('small').textContent=count?count+' a rever':'Sem pendências';
+    });
+    const heading=area==='exercise'?'Programa / modalidade':area==='rehab'?'Protocolo / fase':'Plano / fase';
     const max=Math.max(1,Math.ceil(items.length/10));page=Math.min(page,max-1);
     root.querySelector('[data-clinical-count]').textContent=`${patients.length} doente(s) · ${contexts.length} contexto(s) · ${pending.length} intervenção(ões)`;
     root.querySelectorAll('[data-clinical-view]').forEach(b=>{const mode=b.dataset.clinicalView;b.setAttribute('aria-pressed',String(mode===view));const count=b.querySelector('[data-view-count]');if(count)count.textContent=matching(mode).length;});
     if(view==='tasks')body.innerHTML=items.slice(page*10,page*10+10).map(({c,s})=>`<article class="gc-fh-row gc-clinical-task"><div><strong>${esc(c.name)}</strong><small>${esc(clinicName(c.clinicId))} · ${esc(status(c))}</small></div><div><b>${esc(s.label)}</b><small>${date(s.at)}${reviewDate(s.decisionNote)?' · Rever em '+date(reviewDate(s.decisionNote)):''}${s.historical?' · Origem histórica':''}</small><button type="button" data-review="${esc(c.key)}" data-index="${s.reviewIndex}">Rever fonte e decidir</button></div></article>`).join('');
     else if(view==='evolution')body.innerHTML=items.slice(page*10,page*10+10).map(p=>`<article class="gc-fh-row"><strong>${esc(p.name)}</strong><div>${p.contexts.map(c=>{const o=observation(c);return `<div class="gc-clinical-context"><b>${esc(clinicName(c.clinicId))} · ${esc(status(c))}</b><p>${o.recorded} sessões com registo final · ${o.unreported} sem registo · ${o.started} iniciadas sem conclusão</p><div class="gc-clinical-table"><table><thead><tr><th>Últimas sessões</th><th>Bem-estar pré /5</th><th>Bem-estar pós /5</th><th>RPE /10</th></tr></thead><tbody>${o.observations.slice(-5).map(r=>`<tr><td>${date(r.date)}</td><td>${esc(r.pre??'—')}</td><td>${esc(r.well??'—')}</td><td>${esc(r.rpe??'—')}</td></tr>`).join('')||'<tr><td colspan="4">Sem medidas neste período.</td></tr>'}</tbody></table></div><button type="button" data-clinical-profile="${esc(c.key)}" data-profile-tab="evolution">Consultar evolução e notas originais</button></div>`;}).join('')}</div></article>`).join('');
-    else body.innerHTML=`<table class="gc-cc-table" aria-label="Lista de acompanhamento clínico"><thead><tr><th>Doente</th><th>Protocolo / fase</th><th>Componentes ativos</th><th>Última atividade</th><th>Próxima ação / alertas</th></tr></thead><tbody>${items.slice(page*10,page*10+10).flatMap(p=>p.contexts.map(c=>{
-      const detail=c.clinical||{},last=detail.latest,all=itemsFor(c),first=all[0],clinical=Boolean(first?.clinicalAlert),origin=detail.origins||[];
+    else body.innerHTML=`${area==='all'?'':`<div class="gc-window">Plano atual · sessões dos últimos ${days} dias · a sessão de hoje só entra na contagem se concluída. <span>— Sem medição disponível</span></div>`}<table class="gc-cc-table" aria-label="Lista de acompanhamento clínico"><thead><tr><th>Doente</th><th>${heading}</th>${area==='all'?`<th>Sessões do episódio · ${days} dias</th><th>Última atividade</th>`:area==='rehab'?'<th>Dor e função · últimas avaliações</th><th>Progressão e revisão</th>':'<th>Carga e esforço</th><th>Adesão e tolerância</th>'}<th>Próxima ação / alertas</th></tr></thead><tbody>${items.slice(page*10,page*10+10).flatMap(p=>p.contexts.map(c=>{
+      const detail=c.clinical||{},last=detail.latest,all=itemsFor(c),first=(view==='alerts'?all.find(i=>i.clinicalAlert):all[0]),clinical=Boolean(first?.clinicalAlert),origin=detail.origins||[];
       const label=first?(reviewDate(first.signal?.decisionNote)?'Revisão marcada':clinical?'Alerta clínico':first.priority===3?(first.date<detail.today?'Prazo ultrapassado':first.date===detail.today?'Prazo hoje':'Prazo próximo'):'A rever'):'';
-      return `<tr class="gc-cc-row" data-context-row="${esc(c.key)}"><td><button class="gc-cc-name" type="button" data-clinical-profile="${esc(c.key)}">${esc(p.name)}</button><small>${esc(clinicName(c.clinicId))}</small><button type="button" data-analysis="${esc(c.key)}" style="margin-top:10px;color:#215bbb">Analisar evolução →</button>${c.episodeState!=='active'?`<small>${esc(status(c))}</small>`:''}</td><td data-label="Protocolo / fase">${origin.length?origin.map(x=>esc(x)).join('<br>'):detail.components?.includes('Atividade')?'Atividade física':'Sem protocolo prescrito'}<small>${origin.length?'Transição de fase por confirmar':detail.components?.includes('Atividade')?'Conforme plano prescrito':'—'}</small></td><td data-label="Componentes ativos"><div class="gc-cc-badges">${(detail.components||[]).map(x=>`<span class="gc-cc-badge">${esc(x)}</span>`).join('')||'<small>Sem componente atual</small>'}</div></td><td data-label="Última atividade">${last?esc(last.type):'Sem registo'}<small>${last?date(last.at):'Neste episódio'}</small></td><td data-label="Próxima ação / alertas"><button type="button" class="gc-cc-priority" data-clinical-profile="${esc(c.key)}">${first?`<span class="gc-cc-tag ${clinical?'is-alert':first.priority>3?'is-record':''}">${label}</span><strong>${esc(first.label)}</strong><small>${first.date?(first.date===detail.today?'Hoje · ':'')+date(first.date):''}</small>`:'<strong>Sem pendências</strong><small>Histórico disponível</small>'}<span class="gc-cc-link">${all.length>1?'+'+(all.length-1)+' situações · ':''}Ver detalhes →</span></button></td></tr>`;
+      return `<tr class="gc-cc-row" data-priority="${all.some(i=>i.clinicalAlert)?'alert':first?'review':'clear'}" data-context-row="${esc(c.key)}"><td><button class="gc-cc-name" type="button" data-clinical-profile="${esc(c.key)}">${esc(p.name)}</button><small>${esc(clinicName(c.clinicId))}</small><button type="button" data-analysis="${esc(c.key)}" style="margin-top:10px;color:#215bbb">Analisar evolução →</button>${c.episodeState!=='active'?`<small>${esc(status(c))}</small>`:''}</td><td data-label="${heading}">${labels(c,area).map(x=>esc(x)).join('<br>')||'Sem protocolo prescrito'}${area!=='exercise'&&origin.length&&!origin.some(x=>/fase por confirmar/i.test(x))?'<small>Transição de fase por confirmar</small>':''}<div class="gc-cc-badges">${(detail.components||[]).map(x=>`<span class="gc-cc-badge">${esc(x)}</span>`).join('')}</div></td>${area==='all'?`<td data-label="Sessões do episódio · ${days} dias">${sessionSummary(c)}</td><td data-label="Última atividade">${last?esc(last.type):'Sem registo'}<small>${last?date(last.at):'Neste episódio'}</small></td>`:indicatorCells(c,data,area,days,esc,date)}<td data-label="Próxima ação / alertas"><button type="button" class="gc-cc-priority" data-clinical-profile="${esc(c.key)}">${first?`<span class="gc-cc-tag ${clinical?'is-alert':first.priority>3?'is-record':''}">${label}</span><strong>${esc(first.label)}</strong><small>${first.date?(first.date===detail.today?'Hoje · ':'')+date(first.date):''}</small>`:'<strong>Sem pendências</strong><small>Histórico disponível</small>'}<span class="gc-cc-link">${all.length===2?'+1 situação · ':all.length>2?'+'+(all.length-1)+' situações · ':''}Ver detalhes →</span></button></td></tr>`;
     })).join('')}</tbody></table>`;
     if(!items.length)body.innerHTML='<div class="gc-home-empty">Sem resultados para os filtros selecionados.</div>';
     pages.innerHTML=`<button type="button" data-clinical-prev ${page===0?'disabled':''}>Anterior</button><span>${view==='tasks'?items.length+' intervenções':patients.length+' doentes'} · ${page+1} / ${max}</span><button type="button" data-clinical-next ${page===max-1?'disabled':''}>Seguinte</button>`;
-    const history=rows.map(p=>({...p,contexts:visibleContexts(p).filter(c=>!c.episode.is_test&&historicalSignals(c).length)})).filter(p=>p.contexts.length&&p.name.toLocaleLowerCase('pt').includes(search.toLocaleLowerCase('pt')));
+    const history=rows.map(p=>({...p,contexts:visibleContexts(p).filter(c=>matchesSearch(p,c,area)&&!c.episode.is_test&&historicalSignals(c).length)})).filter(p=>p.contexts.length);
     root.querySelector('[data-pending-history]').hidden=!history.length;
     root.querySelector('[data-history-count]').textContent=`Histórico por rever · ${history.length} doente(s)`;
     const historyMax=Math.max(1,Math.ceil(history.length/10));historyPage=Math.min(historyPage,historyMax-1);
@@ -81,7 +113,7 @@ export function createClinicalWorkspace({root,rows,clinics,clinicIds,logs,readin
     root.querySelector('[data-history-pages]').innerHTML=history.length>10?`<div class="gc-fh-pages"><button type="button" data-clinical-history-prev ${historyPage===0?'disabled':''}>Anterior</button><span>${historyPage+1} / ${historyMax}</span><button type="button" data-clinical-history-next ${historyPage===historyMax-1?'disabled':''}>Seguinte</button></div>`:'';
   }
   function profile(key,tab='summary') {
-    const c=rows.flatMap(visibleContexts).find(c=>c.key===key);if(!c)return;
+    const c=rows.flatMap(p=>visibleContexts(p)).find(c=>c.key===key);if(!c)return;
     selected=key;section=tab;editor.setAttribute('aria-label','Acompanhamento clínico · '+c.name);const patient=rows.find(p=>p.patientId===c.patientId),all=visibleContexts(patient),o=observation(c);
     mountEditor();
     root.querySelectorAll("[data-context-row]").forEach(row=>row.classList.toggle("is-selected",row.dataset.contextRow===key));
@@ -104,6 +136,7 @@ export function createClinicalWorkspace({root,rows,clinics,clinicIds,logs,readin
   function handle(button) {
     if(button.hasAttribute('data-close-editor')){clearEditor();root.querySelectorAll('[data-context-row]').forEach(r=>r.classList.remove('is-selected'));return true;}
     if(button.hasAttribute('data-clinical-navigate')){onNavigate?.();return true;}
+    if(button.dataset.area){area=button.dataset.area;view='patients';page=historyPage=0;render();return true;}
     if(button.dataset.clinicalView){view=button.dataset.clinicalView;if(view==='tasks'&&episode==='active'){episode='all';root.querySelector('[data-clinical-episode]').value='all';}page=0;render();return true;}
     if(button.hasAttribute('data-clinical-history-prev')||button.hasAttribute('data-clinical-history-next')){historyPage+=button.hasAttribute('data-clinical-history-next')?1:-1;render();return true;}
     if(button.dataset.clinicalProfile){profile(button.dataset.clinicalProfile,button.dataset.profileTab||'summary');return true;}
@@ -121,10 +154,30 @@ export function createClinicalWorkspace({root,rows,clinics,clinicIds,logs,readin
 
 export function clinicalWorkspaceHTML({clinics,clinicIds,summary=false,inconsistentCount=0}) {
   if(summary)return '<div data-list></div><div data-pages></div><div data-editor></div>';
-  return `<div class="gc-cc"><div class="gc-fh-heading"><div><h2>Quem precisa de revisão?</h2></div><button type="button" data-refresh>Atualizar</button></div><div class="gc-fh-controls gc-clinical-filters"><label>Doente<input type="search" data-clinical-search placeholder="Pesquisar nome…"></label><label>Clínica<select data-clinical-clinic><option value="">Todas as clínicas</option>${clinics.filter(c=>clinicIds.includes(c.id)).map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></label><label>Episódio<select data-clinical-episode><option value="active">Em curso</option><option value="all">Todos, exceto testes</option><option value="completed">Concluídos</option><option value="interrupted">Interrompidos</option><option value="archived">Arquivo</option><option value="test">Registos de teste</option></select></label></div><nav class="gc-fh-tabs gc-cc-primary" aria-label="Prioridade da lista"><button type="button" data-clinical-view="attention">A rever <span data-view-count></span></button><button type="button" data-clinical-view="deadlines">Prazos <span data-view-count></span></button><button type="button" data-clinical-view="patients">Todos <span data-view-count></span></button></nav><details class="gc-cc-more"><summary>Evolução, intervenções e filtros adicionais</summary><nav class="gc-fh-tabs" aria-label="Consultas detalhadas"><button type="button" data-clinical-view="evolution">Evolução</button><button type="button" data-clinical-view="tasks">Intervenções</button></nav><div class="gc-fh-controls"><label>Observações<select data-clinical-days><option value="14">Últimos 14 dias</option><option value="30">Últimos 30 dias</option><option value="90">Últimos 90 dias</option></select></label><label>Intervenção<select data-clinical-need><option value="all">Com ou sem intervenção</option><option value="pending">Com intervenção pendente</option><option value="clear">Sem intervenção pendente</option></select></label></div></details>${inconsistentCount?`<details class="gc-cc-warning"><summary>${inconsistentCount} registo(s) excluídos · verificar associação</summary><p>A clínica ou o doente não coincide com a prescrição. Os originais mantêm-se.</p></details>`:''}<div class="gc-cc-layout" data-clinical-layout><div class="gc-cc-list"><div data-list></div><div class="gc-fh-pages" data-pages></div></div><dialog class="gc-cc-drawer" data-editor aria-label="Detalhes do acompanhamento"></dialog></div><div class="gc-cc-footer"><p data-clinical-count role="status" aria-live="polite"></p><p>Prioridade clínica → prazo</p></div><details data-pending-history hidden><summary data-history-count></summary><div data-history-list></div><div data-history-pages></div></details></div>`;
+  return `<div class="gc-cc"><div class="gc-fh-heading"><div><h2>Acompanhamento clínico</h2></div><button type="button" data-refresh>Atualizar</button></div><nav class="gc-fh-tabs gc-areas" aria-label="Área de acompanhamento"><button type="button" data-area="all">Visão geral <span></span><small></small></button><button type="button" data-area="rehab">Reabilitação <span></span><small></small></button><button type="button" data-area="exercise">Exercício <span></span><small></small></button></nav><div class="gc-fh-controls gc-clinical-filters"><label>Pesquisa<input type="search" data-clinical-search placeholder="Doente, protocolo ou modalidade…"></label><label>Clínica<select data-clinical-clinic><option value="">Todas as clínicas</option>${clinics.filter(c=>clinicIds.includes(c.id)).map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></label><label>Episódio<select data-clinical-episode><option value="active">Em curso</option><option value="all">Todos, exceto testes</option><option value="completed">Concluídos</option><option value="interrupted">Interrompidos</option><option value="archived">Arquivo</option><option value="test">Registos de teste</option></select></label></div><nav class="gc-fh-tabs gc-cc-primary" aria-label="Prioridade da lista"><button type="button" data-clinical-view="alerts">Alertas clínicos <span data-view-count></span></button><button type="button" data-clinical-view="attention">A rever <span data-view-count></span></button><button type="button" data-clinical-view="deadlines">Prazos <span data-view-count></span></button><button type="button" data-clinical-view="patients">Todos <span data-view-count></span></button></nav><details class="gc-cc-more"><summary>Evolução, intervenções e filtros adicionais</summary><nav class="gc-fh-tabs" aria-label="Consultas detalhadas"><button type="button" data-clinical-view="evolution">Evolução</button><button type="button" data-clinical-view="tasks">Intervenções</button></nav><div class="gc-fh-controls"><label>Observações<select data-clinical-days><option value="14">Últimos 14 dias</option><option value="30">Últimos 30 dias</option><option value="90">Últimos 90 dias</option></select></label><label>Intervenção<select data-clinical-need><option value="all">Com ou sem intervenção</option><option value="pending">Com intervenção pendente</option><option value="clear">Sem intervenção pendente</option></select></label></div></details>${inconsistentCount?`<details class="gc-cc-warning"><summary>${inconsistentCount} registo(s) excluídos · verificar associação</summary><p>A clínica ou o doente não coincide com a prescrição. Os originais mantêm-se.</p></details>`:''}<div class="gc-cc-layout" data-clinical-layout><div class="gc-cc-list"><div data-list></div><div class="gc-fh-pages" data-pages></div></div><dialog class="gc-cc-drawer" data-editor aria-label="Detalhes do acompanhamento"></dialog></div><div class="gc-cc-footer"><p data-clinical-count role="status" aria-live="polite"></p><p>Prioridade clínica → prazo</p></div><details data-pending-history hidden><summary data-history-count></summary><div data-history-list></div><div data-history-pages></div></details></div>`;
 }
 
 export const clinicalWorkspaceCSS=`
+.gc-window{display:flex;flex-wrap:wrap;justify-content:space-between;color:#435e79;font-size:12px;padding:12px 0}
+.gc-measure b{font-size:15px;color:#143857;font-variant-numeric:tabular-nums}
+.gc-measure+.gc-measure,.gc-cc-table progress+.gc-measure{margin-top:9px}
+.gc-cc-table .gc-measure small{margin:0;line-height:1.35}
+.gc-cc-table progress{width:85%;height:8px;display:block;margin-top:5px;accent-color:#147d79}
+.gc-cc .gc-areas{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 20px}
+.gc-cc .gc-areas button[data-area]{flex:1 1 155px;font-size:15px;font-weight:600;min-height:48px}
+.gc-cc .gc-areas button[data-area][aria-pressed=true]{background:#16375b;color:white}
+
+.gc-fh .gc-cc .gc-areas button[data-area]{display:grid;grid-template-columns:1fr auto;align-items:center;text-align:left;padding:12px 16px;gap:3px 8px}
+.gc-areas button[data-area] span{grid-row:1/3;grid-column:2;font-size:23px;margin:0;color:inherit}
+.gc-areas button[data-area] small{font-weight:400;font-size:12px;color:inherit;opacity:.9}
+.gc-cc-table tr[data-priority=alert]{box-shadow:inset 4px 0 #c43838;background:#fff8f8}
+.gc-cc-table tr[data-priority=review]{box-shadow:inset 4px 0 #d89225}
+.gc-cc-table tr[data-priority=clear] .gc-cc-priority strong{color:#546981;font-weight:400}
+.gc-cc-table td .gc-cc-badges{margin-top:7px}
+.gc-cc-table tbody tr:hover{background:#edf5ff}
+@media(max-width:600px){.gc-fh .gc-cc .gc-areas button[data-area]{padding:8px 12px}}
+
+
 .gc-cc-drawer .gc-fh-heading>div{flex:1;min-width:0}.gc-cc-drawer .gc-fh-heading>div h3{max-width:none}.gc-history-context{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}.gc-history-context>span{font-size:12px;color:#586b83}.gc-history-episode{border-top:1px solid #dce4ee;padding:18px 0}.gc-history-group{border-bottom:1px solid #dce4ee;padding:12px 0}.gc-history-group>summary{display:flex;align-items:center;gap:10px;cursor:pointer;font-weight:600}.gc-history-group>summary:before{content:'›';color:#215bbb}.gc-history-group[open]>summary:before{content:'⌄'}.gc-history-count{display:inline-block;min-width:24px;text-align:center;padding:2px 7px;border-radius:5px;background:#edf3ff;color:#215bbb;font-size:12px;font-weight:500}.gc-history-group .gc-clinical-table{margin-top:10px}.gc-history-source{padding:8px 0;font-size:12px}.gc-history-source>summary{cursor:pointer;color:#215bbb}.gc-history-back{margin-bottom:14px}.gc-history-episode>.gc-fh-actions{margin-top:18px}.gc-summary-meta{display:flex;flex-wrap:wrap;gap:12px 28px;padding:12px 0 18px;color:#586b83;font-size:13px}.gc-summary-meta small{font-size:12px}.gc-summary-actions{padding-top:16px;border-top:1px solid #dce4ee}.gc-deadline-date{white-space:nowrap;text-align:right!important}.gc-cc-warning>summary{cursor:pointer;font-size:12px}.gc-cc-warning p{margin:6px 0 0!important}.gc-cc-drawer .gc-clinical-table th{font-weight:500}.gc-cc-drawer .gc-clinical-table td{font-size:13px}
 
 .gc-clinical-summary{display:flex;justify-content:space-between;align-items:center;gap:14px;background:#fff;padding:18px;border:1px solid #dbe3ed;border-radius:10px;margin:12px 0}.gc-clinical-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}.gc-clinical-table{overflow:auto}.gc-clinical-table table{width:100%;border-collapse:collapse;font-size:12px}.gc-clinical-table th,.gc-clinical-table td{padding:9px;text-align:left;border-bottom:1px solid #e2e8f0;overflow-wrap:anywhere}.gc-fh-source{padding:12px;background:#f1f5f9;margin:10px 0;overflow-wrap:anywhere}.gc-fh [data-pending-history]{margin-top:18px}.gc-fh [data-pending-history]>summary{cursor:pointer;color:#456892;font-size:13px}.gc-fh{overflow-wrap:anywhere}.gc-fh-heading>button{flex-shrink:0;white-space:nowrap}
