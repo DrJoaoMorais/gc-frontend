@@ -2950,12 +2950,11 @@ function modeloLombalgiaDoDoente() {
   return modeloLombalgiaC?.patient === _state.patient?.id &&
     modeloLombalgiaC?.clinic === _state.clinicId ? modeloLombalgiaC : null;
 }
-function renderConteudoLombalgia(expansivel = true) {
+function renderConteudoLombalgia() {
   const linhas = exercicios => exercicios.map(ex => `<li>${escHtml(ex.name)} · ${escHtml(ex.dose)}</li>`).join('');
-  const conteudo = `<h4>Aquecimento · 2 séries</h4><ol>${linhas(AQUECIMENTO)}</ol>
+  return `<h4>Aquecimento · 2 séries</h4><ol>${linhas(AQUECIMENTO)}</ol>
     ${Object.entries(CIRCUITOS_LOMBALGIA).map(([nome, ex]) => `<h4>Circuito ${nome} · 3 voltas</h4><ol>${linhas(ex)}</ol>`).join('')}
     <p>30 s entre exercícios e 60–90 s entre voltas. Aquecimento apenas no início.</p>`;
-  return expansivel ? `<details><summary>Ver exercícios e doses</summary>${conteudo}</details>` : conteudo;
 }
 
 function renderPrescricaoLombalgia() {
@@ -7593,7 +7592,7 @@ function renderPatologiaBody() {
     host.innerHTML = `<div class="gcwo-coifa-cabecalho"><div class="gcwo-coifa-titulo">
       <button type="button" class="gcBtnGhost" id="gcwoLombalgiaVoltar">← Protocolos</button>
       <h2>${escHtml(TITULO_LOMBALGIA)}</h2>
-    </div></div><section class="gcwo-pat-main" id="gcwoPatLayout">${renderConteudoLombalgia(false)}</section>`;
+    </div></div><section class="gcwo-pat-main" id="gcwoPatLayout">${renderConteudoLombalgia()}</section>`;
     host.querySelector('#gcwoLombalgiaVoltar').addEventListener('click', () => {
       _patologia.lombalgiaBibliotecaAberta = false;
       renderPatologiaBody();
