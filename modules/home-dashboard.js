@@ -1,4 +1,5 @@
-import { receptionHtml } from './home-reception.js';
+import { messagesHTML } from './agenda-messages.js?v=20261214-mensagens';
+import { receptionHtml } from './home-reception.js?v=20261214-mensagens';
 import { G } from './state.js';
 import { canAccessExercise } from './exercicio/permissoes.js';
 import { mountClinicPicker } from './clinic-picker.js';
@@ -43,8 +44,8 @@ export function homeDashboardHtml() {
       <div class="day-stats">${['Consultas hoje','Realizadas','Em espera','Marcadas'].map((label,i)=>`<div class="day-line"><strong id="dayCount${i}">—</strong>${label}</div>`).join('')}</div>
     </div>
     `}
-    <div class="day-columns">
-      <div class="day-card"><div class="day-row"><b>A tratar</b></div>
+    <div class="day-columns" id="gmColumns">
+      <div class="day-card" id="gmJobs">${reception?'':'<div class="day-row"><b>A tratar</b></div>'}
         ${clinical ? `
           ${canAccessExercise()?'<button class="day-line" id="dayClinical">Acompanhamento Clínico →<small>Rever evolução, questionários e planos</small></button>':''}
           <button class="day-line" id="gcHomeAcompUnificadoCard"><strong id="gcHomeAcompUnificadoTotal">—</strong>${canAccessExercise()?'Diários ativos':'Acompanhamento ativo'} →</button>` :
@@ -52,7 +53,7 @@ export function homeDashboardHtml() {
         <button class="day-line" id="gcHomePedidosCard" aria-expanded="false"><strong id="gcHomeStatPedidosOnline">—</strong>Pedidos online ▾</button>
         <div id="gcHomePedidosExpand" hidden></div>
       </div>
-      <div class="day-card"><div class="day-row"><b>Mensagens e tarefas</b></div><div id="dayMessages">A carregar…</div></div>
+      ${messagesHTML(false)}
     </div>
     ${clinical ? `<details class="day-card" id="dayAlerts"><summary style="padding:18px">Avisos pendentes · <span id="dayTotal">—</span> &nbsp; <span style="color:#ac3227">Urgentes · <span id="dayUrgent">—</span></span></summary>
       <div class="gc-home-alertbar" id="gcHomeAlertBar">

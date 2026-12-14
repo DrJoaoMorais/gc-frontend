@@ -1,26 +1,6 @@
 import { G } from './state.js';
 import { escapeHtml as e } from './helpers.js';
 import { icon } from './agenda-icons.js';
-
-export function messagesHTML() {
-  return `<section class="aw-messages" aria-labelledby="awMessageTitle">
-    <header class="aw-messages-header">
-      <div class="aw-messages-heading">
-        <span class="aw-messages-icon">${icon('mail')}</span>
-        <div>
-          <h2 id="awMessageTitle">Mensagens e tarefas</h2>
-          <div id="awMessageScope"></div>
-        </div>
-      </div>
-      <div class="aw-message-actions">
-        <button type="button" id="awMessagesAll" disabled>Ver todas</button>
-        <button type="button" id="awMessageNew" class="aw-primary" aria-expanded="false" aria-controls="awMessageComposer" disabled>+ Nova mensagem</button>
-      </div>
-    </header>
-    <div id="awMessageComposer"></div>
-    <div id="awMessageList" aria-live="polite"></div>
-  </section>`;
-}
 export function activeMessageClinic() {
   // Multi-clinic appointment views never become message channels.
   const ids = G.agendaClinicIds;
@@ -39,198 +19,233 @@ export async function messagePatients(clinicId, term) {
   const text = term.trim().replace(/[\\%_]/g, '\\$&');
   return queryOK(window.sb.from('patient_clinic').select('patient_id,patients!inner(id,full_name)').eq('clinic_id', clinicId).ilike('patients.full_name', `%${text}%`).order('patient_id').limit(20));
 }
-export async function messageRows(clinicId, offset = 0, count = 3, includeHidden = false) {
-  let query = window.sb.from('agenda_messages').select('id,clinic_id,author_id,recipient_id,patient_id,body,is_task,status,hidden_from_home,created_at,patients(full_name)');
-  query = Array.isArray(clinicId) ? query.in('clinic_id', clinicId) : query.eq('clinic_id', clinicId);
-  if (!includeHidden) query = query.eq('hidden_from_home', false);
-  return queryOK(query.order('created_at', {ascending:false}).order('id', {ascending:false}).range(offset, offset + count - 1));
-}
-export async function sendMessage(clinicId, input) {
-  if (!clinicId || activeMessageClinic() !== clinicId) throw new Error('A clínica mudou. Abra novamente a mensagem.');
-  const body = input.body.trim();
-  if (!input.recipient_id || !body || body.length > 5000) throw new Error('Selecione o destinatário e escreva a mensagem (até 5000 caracteres).');
-  return queryOK(window.sb.from('agenda_messages').insert({clinic_id:clinicId,recipient_id:input.recipient_id,patient_id:input.patient_id || null,body,is_task:!!input.is_task}).select('id'));
-}
-let request = 0;
-let currentDialog = null;
-let currentComposer = null;
 function clinicName(id) { const c = G.clinicsById?.[id] || G.clinics?.find(c => c.id === id); return c?.display_name || c?.name || 'Clínica'; }
-function dialog(title, content) {
-  currentDialog?.remove();
-  const d = document.createElement('dialog');
-  d.className = 'aw-message-dialog';
-  d.innerHTML = `<header><strong>${e(title)}</strong><button type="button" data-close aria-label="Fechar">×</button></header>${content}`;
-  document.body.append(d); currentDialog = d;
-  const close = () => { d.close(); d.remove(); if (currentDialog === d) currentDialog = null; };
-  d.querySelector('[data-close]').onclick = close;
-  d.addEventListener('cancel', ev => { ev.preventDefault(); close(); });
-  d.querySelector('[data-cancel]')?.addEventListener('click', close);
+
+const styles = `<style>
+.gcm{background:white;border:1px solid #dbe5f0;border-radius:15px;overflow:hidden;color:#132f50;font-size:14px;margin:15px 0;overflow-wrap:anywhere;min-width:0}
+.gcm .gm-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.gcm .gm-head{background:linear-gradient(110deg,#eaf3ff,#f6faff);padding:14px 16px;font-size:16px}
+.gcm svg,.gm-badge svg{width:17px;height:17px;vertical-align:middle}
+.gcm .gm-chip,.gm-badge,#gcAgendaWorkspace .aw-person .gm-badge{display:inline-flex;align-items:center;gap:4px;background:#e6f1ff;color:#1158ac;font-size:12px;padding:3px 7px;border-radius:9px;margin-left:4px}
+.gcm .gm-general{color:#6942a9;background:#f0ebff;margin:0}
+.gcm .gm-item{padding:13px 17px;border-top:1px solid #e6ecf3}
+.gcm small{font-size:12px;color:#59718b}
+.gcm .gm-text{margin:6px 0;white-space:pre-wrap;line-height:1.45}
+.gcm .gm-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:flex-end}
+.gcm button,.gcm input,.gcm select,.gcm textarea,#gcAgendaWorkspace .gcm button{padding:8px 10px;background:white;color:#1759a8;border:1px solid #d5e0ec;border-radius:8px;font:600 13px -apple-system,BlinkMacSystemFont,Arial;cursor:pointer}
+.gcm button.gm-blue,#gcAgendaWorkspace .gcm button.gm-blue{background:#0962da;color:white;border-color:#0962da}
+.gcm button.gm-link,#gcAgendaWorkspace .gcm button.gm-link{border:none;background:none;padding:4px 0;color:#125db4}
+.gcm button.gm-ok,#gcAgendaWorkspace .gcm button.gm-ok{color:#08705b}
+.gcm button:hover{filter:brightness(.91)}
+.gcm button:disabled{opacity:.55}
+.gcm .gm-bubble{background:#edf5ff;margin:12px 16px;width:fit-content;max-width:88%;padding:12px 15px;border-radius:4px 14px 14px}
+.gcm .gm-mine{background:#e2f6ef;margin-left:auto;border-radius:14px 4px 14px 14px}
+dialog.gcm{margin:auto;padding:0;width:min(540px,95vw);max-height:86dvh;overflow:auto;box-shadow:0 12px 65px #102e5144}
+dialog.gcm::backdrop{background:#102e5166}
+.gcm form{padding:16px}.gcm label{display:block;color:#56708b;margin:10px 0}
+.gcm input,.gcm select,.gcm textarea{display:block;width:100%;margin-top:5px;font:inherit;box-sizing:border-box;cursor:auto;color:#102e51}
+.gcm [role=alert]{color:#a63626}
+.gcm .gm-list{max-height:430px;overflow:auto}
+.gcm [hidden]{display:none!important}
+@media(min-width:950px){.gm-agenda .gm-entry{display:grid;grid-template-columns:190px 1fr auto;align-items:center;gap:12px}.gm-agenda .gm-list{max-height:245px}}
+</style>`;
+export function messagesHTML(agenda=true){
+  return styles+'<section id="gmInbox" class="gcm '+(agenda?'gm-agenda':'')+'">A carregar mensagens…</section>';
+}
+let current,collapsed=false;
+const valid=s=>current===s && s.host.isConnected && G.sessionUser?.id===s.uid;
+const stamp=v=>new Date(v).toLocaleString('pt-PT',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
+const name=m=>m.patients?.full_name||'Doente associado';
+const topic=m=>m.patient_id?'<b>'+e(name(m))+'</b>':'<b class="gm-chip gm-general">Geral</b>';
+const btn=(a,t,id='',cls='gm-link')=>`<button type="button" class="${cls}" data-gm="${a}" data-id="${e(id)}">${t}</button>`;
+const sender=(s,m)=>e(s.names.get(m.clinic_id+':'+m.author_id)||'Utilizador da clínica');
+const pending=(s,m)=>m.status==='pending'&&m.recipient_id===s.uid;
+const actions=m=>`<div class="gm-actions">${btn('reply','↩ Responder',m.id)}${btn('resolve','✓ Resolvido',m.id,'gm-link gm-ok')}</div>`;
+const newButton=()=>btn('new','+ Nova mensagem','','gm-blue');
+const text=m=>'<p class="gm-text">'+e(m.body)+'</p>';
+const context=m=>({pid:m.patient_id,cid:m.clinic_id,label:name(m)});
+function bubble(s,m,active){
+  const mine=m.author_id===s.uid;
+  return `<div class="gm-bubble ${mine?'gm-mine':''}"><small>${sender(s,m)} · ${stamp(m.created_at)}</small>${text(m)}${active?(pending(s,m)?actions(m):'<small>A aguardar resposta</small>'):''}</div>`;
+}
+function conversation(s,m){
+  const parts=[];
+  for(let item=m;item;item=s.byId.get(item.reply_to))parts.unshift(item);
+  return parts.map(item=>bubble(s,item,false)).join('');
+}
+function patientPanel(s,ctx){
+  const rows=s.tips.filter(m=>m.patient_id===ctx.pid&&m.clinic_id===ctx.cid&&m.status==='pending');
+  return `<div class="gm-row gm-head"><strong>${icon('mail')} Mensagens sobre ${e(ctx.label)}</strong>${newButton()}</div>
+    <div class="gm-list">${rows.map(m=>bubble(s,m,true)).join('')||'<div class="gm-item">Sem mensagens pendentes.</div>'}</div>
+    <div class="gm-item gm-row"><small>${e(clinicName(ctx.cid))}</small>${btn('history','Histórico')}</div>`;
+}
+function paint(s){
+  if(!valid(s))return;
+  const rows=s.tips.filter(m=>pending(s,m));
+  const hidden=s.agenda&&collapsed;
+  s.host.innerHTML=`<div class="gm-row gm-head"><strong>${icon('mail')} Mensagens <span class="gm-chip">${rows.length}</span></strong>
+    <div class="gm-actions">${s.agenda&&rows.length?btn('toggle',hidden?'Ver mensagens ⌄':'Recolher ⌃'):''}${newButton()}</div></div>
+    ${hidden?'':'<div class="gm-list">'+rows.map(m=>`<div class="gm-item gm-entry"><div class="gm-row">${topic(m)}<small>${stamp(m.created_at)}</small></div><div>${text(m)}<small>De ${sender(s,m)} · ${e(clinicName(m.clinic_id))}</small></div>${actions(m)}</div>`).join('')+'</div>'}
+    <div class="gm-item gm-row"><small>${rows.length?rows.length+' por tratar':'Sem mensagens pendentes'}</small>${btn('history',icon('clock')+' Histórico')}</div>`;
+  s.host.onclick=ev=>handle(s,ev);
+  paintPatientMessages();
+}
+export function paintPatientMessages(){
+  const s=current;
+  if(!s||!valid(s))return;
+  if(!s.tips){
+    const detail=document.querySelector('.gm-detail');
+    if(detail)detail.textContent=s.failed?'Mensagens indisponíveis.':'A carregar mensagens…';
+    return;
+  }
+  for(const node of document.querySelectorAll('[data-gm-patient]')){
+    const {gmPatient:pid,gmClinic:cid,gmName:label}=node.dataset;
+    if(!s.ids.includes(cid))continue;
+    const ctx={pid,cid,label};
+    if(node.classList.contains('gm-detail')){
+      node.innerHTML=patientPanel(s,ctx);
+      node.onclick=ev=>handle(s,ev,ctx);
+    }else{
+      const n=s.tips.filter(m=>pending(s,m)&&m.patient_id===pid&&m.clinic_id===cid).length;
+      node.innerHTML=n||s.agenda?icon('mail')+(n?' '+n:''):'';
+      node.classList.toggle('gm-badge',!!node.innerHTML);
+      if(s.agenda)node.onclick=ev=>{ev.stopPropagation();popup(s,'Mensagens',patientPanel(s,ctx),ctx)};
+    }
+  }
+}
+export async function refreshAgendaMessages(){
+  const host=document.querySelector('#gcAgendaWorkspace #gmInbox');
+  if(!host)return;
+  const ids=messageScope().split(',').filter(Boolean);
+  if(current?.host===host&&valid(current)&&current.dialog?.open&&current.ids.join(',')===ids.join(','))return;
+  return loadMessages(ids,true);
+}
+export async function loadMessages(ids,agenda=false){
+  const host=document.getElementById('gmInbox');
+  if(!host)return;
+  const uid=G.sessionUser?.id;
+  current?.dialog?.remove();
+  const s=current={ids,agenda,host,uid,names:new Map()};
+  host.textContent='A carregar mensagens…';
+  if(!uid||!ids.length){host.textContent='Selecione uma clínica.';return}
+  try{
+    const rows=[];
+    const members=await Promise.all(ids.map(async cid=>[cid,await messageMembers(cid).catch(()=>[])]));
+    for(const [cid,list] of members)for(const m of list)s.names.set(cid+':'+m.user_id,m.display_name);
+    s.members=new Map(members);
+    for(let offset=0;valid(s);offset+=200){
+      const batch=await queryOK(window.sb.from('agenda_messages')
+        .select('id,clinic_id,author_id,recipient_id,patient_id,body,status,created_at,reply_to,patients(full_name)')
+        .in('clinic_id',ids).or('author_id.eq.'+uid+',recipient_id.eq.'+uid)
+        .order('created_at',{ascending:false}).order('id').range(offset,offset+199));
+      rows.push(...batch);
+      if(batch.length<200)break;
+    }
+    s.byId=new Map(rows.map(m=>[m.id,m]));
+    const parents=new Set(rows.map(m=>m.reply_to));
+    s.tips=rows.filter(m=>!parents.has(m.id));
+    paint(s);
+  }catch{
+    if(valid(s)){
+      s.failed=true;
+      host.innerHTML='<div class="gm-item">Mensagens indisponíveis. '+btn('retry','Tentar novamente')+'</div>';
+      host.onclick=()=>loadMessages(ids,agenda);
+      const detail=document.querySelector('.gm-detail');
+      if(detail)detail.textContent='Mensagens indisponíveis.';
+    }
+  }
+}
+function popup(s,title,html,ctx){
+  s.dialog?.remove();
+  const d=s.dialog=document.createElement('dialog');
+  d.className='gcm';
+  d.innerHTML=`<div class="gm-head gm-row"><strong>${e(title)}</strong>${btn('close','Fechar')}</div>${html}`;
+  d.onclick=ev=>handle(s,ev,ctx);
+  d.onclose=()=>d.remove();
+  s.host.append(d);
   d.showModal();
-  return {d, close};
+  return d;
 }
-function openRow(row, clinicId, scope) {
-  if (messageScope() !== scope) return;
-  if (row.patient_id) {
-    if (currentDialog) { currentDialog.close(); currentDialog.remove(); currentDialog = null; }
-    if (typeof window.__gc_openFeedPanel === 'function') window.__gc_openFeedPanel(row.patient_id, clinicId);
-    else window.open(`/modules/consulta/v2/consulta-completa/feed-doente.html?patientId=${encodeURIComponent(row.patient_id)}&sessionClinicId=${encodeURIComponent(clinicId)}`, '_blank', 'noopener');
-  } else dialog('Mensagem · ' + clinicName(clinicId), `<p class="aw-message-body">${e(row.body)}</p>`).d.dataset.clinic = scope;
-}
-function renderRows(host, rows, members, scope, home = false) {
-  host.replaceChildren();
-  if (!rows.length) { host.textContent = 'Sem mensagens na seleção atual.'; return; }
-  for (const row of rows) {
-    const clinicId = row.clinic_id;
-    const names = members.get(clinicId);
-    const el = document.createElement('div'); el.className = 'aw-message-row';
-    const stamp = new Intl.DateTimeFormat('pt-PT', {day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}).format(new Date(row.created_at));
-    const author = names?.get(row.author_id) || 'Utilizador da clínica';
-    const recipient = names?.get(row.recipient_id) || 'Utilizador da clínica';
-    const resolved = row.status === 'resolved';
-    el.innerHTML = `<div class="aw-message-text">
-      <div class="aw-message-heading">
-        <strong>${e(row.patient_id ? row.patients?.full_name || 'Doente associado' : author)}</strong>
-        ${scope.includes(',') ? `<span class="aw-message-tag aw-message-clinic">${e(clinicName(clinicId))}</span>` : ''}
-        ${row.is_task ? '<span class="aw-message-tag">Tarefa</span>' : ''}
-      </div>
-      <div class="aw-message-meta">
-        <span>${row.patient_id ? `${e(author)} · ` : ''}Para ${e(recipient)}</span>
-        <time datetime="${e(row.created_at)}">${e(stamp)}</time>
-      </div>
-      <p>${e(row.body)}</p>
-    </div>
-    <div class="aw-message-actions">
-      <button type="button" data-status data-resolved="${resolved}" aria-label="${resolved ? 'Reabrir' : 'Resolver'} mensagem">${resolved ? '✓ Resolvido' : 'Por tratar'}</button>
-      <button type="button" data-open>Abrir</button>
-      ${home ? `<button type="button" data-retire ${resolved ? '' : 'hidden'} title="Retirar da página inicial">Retirar</button>` : ''}
-    </div>`;
-    el.querySelector('[data-open]').onclick = () => openRow(row, clinicId, scope);
-    el.querySelector('[data-status]').onclick = async ev => {
-      if (messageScope() !== scope) return;
-      const button = ev.currentTarget; button.disabled = true;
-      try {
-        const status = row.status === 'resolved' ? 'pending' : 'resolved';
-        const updated = await queryOK(window.sb.from('agenda_messages').update({status, hidden_from_home:false}).eq('clinic_id', clinicId).eq('id',row.id).select('id'));
-        if (!updated.length) throw new Error('Sem permissão para alterar esta mensagem.');
-        if (messageScope() !== scope || !host.isConnected) return;
-        row.status = status; row.hidden_from_home = false;
-        if (home) el.querySelector('[data-retire]').hidden = status !== 'resolved';
-        else void refreshAgendaMessages();
-        button.textContent = status==='resolved'?'✓ Resolvido':'Por tratar';
-        button.dataset.resolved = String(status === 'resolved');
-        button.setAttribute('aria-label',status==='resolved'?'Reabrir mensagem':'Resolver mensagem');
-      } catch { alert('Não foi possível alterar o estado da mensagem.'); }
-      finally { button.disabled = false; }
-    };
-    el.querySelector('[data-retire]')?.addEventListener('click', async ev => {
-      if (messageScope() !== scope || row.status !== 'resolved') return;
-      const button = ev.currentTarget; button.disabled = true;
-      el.querySelector('[data-status]').disabled = true;
-      try {
-        const updated = await queryOK(window.sb.from('agenda_messages').update({hidden_from_home:true}).eq('clinic_id',clinicId).eq('id',row.id).eq('status','resolved').select('id'));
-        if (!updated.length) throw new Error('Mensagem não resolvida ou sem permissão.');
-        if (messageScope() === scope) await refreshAgendaMessages();
-      } catch { alert('Não foi possível retirar a mensagem da página inicial.'); }
-      finally { button.disabled = false; el.querySelector('[data-status]').disabled = false; }
-    });
-    host.append(el);
+function handle(s,ev,ctx){
+  const b=ev.target.closest('[data-gm]');
+  if(!b||!valid(s))return;
+  ev.stopPropagation();
+  const m=s.byId.get(b.dataset.id);
+  switch(b.dataset.gm){
+    case 'close':s.dialog.close();break;
+    case 'toggle':collapsed=!collapsed;paint(s);break;
+    case 'new':compose(s,ctx);break;
+    case 'reply':compose(s,context(m),m);break;
+    case 'history':{
+      const list=s.tips.filter(x=>!ctx||(x.patient_id===ctx.pid&&x.clinic_id===ctx.cid));
+      popup(s,'Histórico',list.map(x=>`<div class="gm-item"><div class="gm-row">${topic(x)}<small>${e(clinicName(x.clinic_id))} · ${x.status==='resolved'?'Resolvida':pending(s,x)?'Por tratar':'Enviada'}</small></div>${text(x)}<div class="gm-row"><small>${stamp(x.created_at)}</small>${btn('view','Ver conversa →',x.id)}</div></div>`).join('')||'<div class="gm-item">Sem mensagens.</div>',ctx);
+      break;
+    }
+    case 'view':popup(s,m.patient_id?name(m):'Geral',conversation(s,m)+(pending(s,m)?actions(m):m.status==='resolved'?btn('reopen','Reabrir',m.id):''),ctx);break;
+    case 'resolve':case 'reopen':changeStatus(s,m,b);break;
   }
 }
-export async function refreshAgendaMessages() {
-  const ticket = ++request;
-  const clinicId = activeMessageClinic();
-  const scope = messageScope();
-  const ids = scope ? scope.split(',') : [];
-  const label = clinicId ? clinicName(clinicId) : ids.length > 1 ? 'Clínicas selecionadas' : 'Selecione uma clínica';
-  // Remove old clinic content and any draft before waiting for new requests.
-  if (currentDialog && currentDialog.dataset.clinic !== scope) { currentDialog.close(); currentDialog.remove(); currentDialog = null; }
-  if (currentComposer && (!currentComposer.isConnected || currentComposer.dataset.clinic !== (clinicId || ''))) { currentComposer.remove(); currentComposer = null; }
-  const host = document.getElementById('awMessageList'); if (!host) return;
-  document.getElementById('awMessageScope').textContent = label;
-  const create = document.getElementById('awMessageNew'), all = document.getElementById('awMessagesAll');
-  create.disabled = all.disabled = true;
-  create.setAttribute('aria-expanded', String(!!currentComposer?.isConnected));
-  host.textContent = ids.length ? 'A carregar mensagens…' : 'Selecione uma clínica para ver mensagens.';
-  if (!ids.length) return;
-  try {
-    const [rows, entries] = await Promise.all([
-      messageRows(ids),
-      Promise.all(ids.map(async id => [id, await messageMembers(id).catch(() => [])])),
-    ]);
-    const members = new Map(entries.map(([id, list]) => [id, new Map(list.map(m => [m.user_id, m.display_name]))]));
-    if (ticket !== request || !host.isConnected || messageScope() !== scope) return;
-    renderRows(host, rows, members, scope, true);
-    all.disabled = false;
-    create.disabled = !clinicId || !!currentComposer?.isConnected;
-    create.title = clinicId ? '' : 'Selecione uma clínica para enviar uma mensagem.';
-    create.onclick = () => newMessage(clinicId, entries[0][1]);
-    all.onclick = () => allMessages(scope, label, members);
-  } catch {
-    if (ticket === request && host.isConnected) host.textContent = 'Não foi possível carregar as mensagens da seleção atual.';
-  }
+async function changeStatus(s,m,b){
+  b.disabled=true;
+  const status=m.status==='pending'?'resolved':'pending';
+  try{
+    const rows=await queryOK(window.sb.from('agenda_messages').update({status,hidden_from_home:false}).eq('id',m.id).eq('clinic_id',m.clinic_id).eq('status',m.status).select('id'));
+    if(!rows.length)throw new Error();
+    if(valid(s))await loadMessages(s.ids,s.agenda);
+  }catch{b.disabled=false;if(valid(s))alert('Não foi possível atualizar. Volte a abrir as mensagens.')}
 }
-async function allMessages(scope, label, members) {
-  if (messageScope() !== scope) return;
-  const {d} = dialog('Mensagens e tarefas · ' + label, '<div data-rows></div><p data-error role="status"></p><button data-more>Ver mais</button>');
-  d.dataset.clinic = scope;
-  let offset = 0; const rows = []; const more = d.querySelector('[data-more]');
-  const load = async () => {
-    more.disabled = true;
-    try {
-      const batch = await messageRows(scope.split(','), offset, 30, true);
-      if (!d.isConnected || messageScope() !== scope) return;
-      rows.push(...batch); offset += batch.length;
-      renderRows(d.querySelector('[data-rows]'), rows, members, scope);
-      more.hidden = batch.length < 30; d.querySelector('[data-error]').textContent = '';
-    } catch { if(d.isConnected) d.querySelector('[data-error]').textContent = 'Não foi possível carregar as mensagens.'; }
-    finally { more.disabled = false; }
+function compose(s,ctx,m){
+  const clinics=ctx?[ctx.cid]:s.ids;
+  const d=popup(s,m?'Responder':'Nova mensagem',`${m?conversation(s,m):''}
+    <form>
+    <label>Clínica<select name="clinic" required ${ctx?'disabled':''}>${clinics.length>1?'<option value="">Escolher clínica</option>':''}${clinics.map(c=>`<option value="${e(c)}">${e(clinicName(c))}</option>`).join('')}</select></label>
+    <label>Para<select required name="recipient" ${m?'disabled':''}></select></label>
+    ${ctx?'<b>'+e(ctx.pid?ctx.label:'Geral')+'</b>':'<label>Doente (opcional)<input autocomplete="off" name="patient" placeholder="Deixar vazio para mensagem geral"></label><div data-found></div>'}
+    <label>Mensagem<textarea name="body" required maxlength="5000" rows="4"></textarea></label>
+    <small>Mensagem interna · Visível à equipa da clínica</small><p role="alert"></p>
+    <div class="gm-actions">${btn('close','Cancelar')}<button class="gm-blue" type="submit">Enviar mensagem</button></div></form>`,ctx);
+  const f=d.querySelector('form'),{clinic,recipient,patient,body}=f.elements;
+  const results=f.querySelector('[data-found]'),error=f.querySelector('[role=alert]');
+  let pid=ctx?.pid||null,ticket=0,timer;
+  clinic.onchange=()=>{
+    ticket++;
+    if(patient){patient.value='';pid=null;results.replaceChildren();patient.disabled=!clinic.value}
+    const members=s.members.get(clinic.value)||[];
+    const others=members.filter(u=>u.user_id!==s.uid);
+    recipient.replaceChildren(new Option('Selecionar pessoa',''));
+    for(const u of members)recipient.add(new Option(u.display_name||'Utilizador da clínica',u.user_id));
+    recipient.value=m?m.author_id:others.length===1?others[0].user_id:'';
+    error.textContent=clinic.value&&(!members.length||(m&&!recipient.value))?'Destinatário indisponível nesta clínica.':'';
   };
-  more.onclick = load; await load();
-}
-function newMessage(clinicId, members) {
-  if (activeMessageClinic() !== clinicId) return;
-  const host = document.getElementById('awMessageComposer');
-  if (!host) return;
-  if (currentComposer?.isConnected) { currentComposer.querySelector('select')?.focus(); return; }
-  const d = document.createElement('div');
-  d.className = 'aw-message-composer';
-  d.innerHTML = `<form aria-label="Nova mensagem"><label>Para<select name="recipient" required><option value="">Selecionar pessoa</option>${members.map(m=>`<option value="${e(m.user_id)}">${e(m.display_name || 'Utilizador da clínica')}</option>`).join('')}</select></label><label>Doente <small>(opcional)</small><input name="patientSearch" type="search" placeholder="Procurar doente…" autocomplete="off"></label><div data-patients></div><p data-selected></p><label>Mensagem<textarea name="body" required maxlength="5000" rows="4"></textarea></label><label class="aw-message-task"><input name="task" type="checkbox"> Marcar como tarefa</label><p data-error role="alert"></p><footer><button type="button" data-cancel>Cancelar</button><button type="submit">Enviar</button></footer></form>`;
-  host.append(d); currentComposer = d;
-  const create = document.getElementById('awMessageNew');
-  create.disabled = true; create.setAttribute('aria-expanded', 'true');
-  const close = () => {
-    d.remove();
-    if (currentComposer !== d) return;
-    currentComposer = null;
-    if (create.isConnected && activeMessageClinic() === clinicId) { create.disabled = false; create.setAttribute('aria-expanded', 'false'); }
-  };
-  d.querySelector('[data-cancel]').onclick = () => { close(); create.focus(); };
-  d.dataset.clinic = clinicId;
-  const form = d.querySelector('form'); form.elements.recipient.focus();
-  let patientId = null, searchTicket = 0, timer;
-  form.elements.patientSearch.oninput = () => {
-    patientId = null; d.querySelector('[data-selected]').textContent = '';
-    const ticket = ++searchTicket; clearTimeout(timer);
-    const results = d.querySelector('[data-patients]'); results.replaceChildren();
-    timer = setTimeout(async () => {
-      try {
-        const matches = await messagePatients(clinicId, form.elements.patientSearch.value);
-        if (ticket !== searchTicket || !d.isConnected || activeMessageClinic() !== clinicId) return;
-        if (!matches.length && form.elements.patientSearch.value.trim().length >= 2) results.textContent = 'Sem doentes encontrados nesta clínica.';
-        for (const match of matches) {
-          const b = document.createElement('button'); b.type='button'; b.textContent=match.patients.full_name;
-          b.onclick=()=>{patientId=match.patient_id; ++searchTicket; form.elements.patientSearch.value=match.patients.full_name; results.replaceChildren(); d.querySelector('[data-selected]').textContent='Doente selecionado: '+match.patients.full_name;}; results.append(b);
+  clinic.onchange();
+  if(patient)patient.oninput=()=>{
+    const version=++ticket;
+    pid=null;results.replaceChildren();clearTimeout(timer);
+    timer=setTimeout(async()=>{
+      try{
+        const matches=await messagePatients(clinic.value,patient.value);
+        if(version!==ticket||!d.isConnected)return;
+        if(!matches.length&&patient.value.trim().length>=2)results.textContent='Sem resultados nesta clínica.';
+        for(const row of matches){
+          const pick=document.createElement('button');
+          pick.type='button';pick.textContent=row.patients.full_name;
+          pick.onclick=()=>{ticket++;pid=row.patient_id;patient.value=pick.textContent;results.textContent='Doente selecionado';body.focus()};
+          results.append(pick);
         }
-      } catch { if(ticket===searchTicket && d.isConnected) results.textContent='Não foi possível pesquisar doentes.'; }
-    }, 250);
+      }catch{if(version===ticket)results.textContent='Pesquisa indisponível.'}
+    },250);
   };
-  form.onsubmit = async ev => {
-    ev.preventDefault(); const button = form.querySelector('[type=submit]'); button.disabled = true;
-    try {
-      if(form.elements.patientSearch.value.trim() && !patientId) throw new Error('Selecione um doente da lista ou deixe a pesquisa vazia.');
-      await sendMessage(clinicId,{recipient_id:form.elements.recipient.value,patient_id:patientId,body:form.elements.body.value,is_task:form.elements.task.checked});
-      close(); await refreshAgendaMessages();
-    } catch (err) { if(d.isConnected) d.querySelector('[data-error]').textContent = err.message || 'Não foi possível enviar a mensagem.'; }
-    finally { button.disabled = false; }
+  f.onsubmit=async ev=>{
+    ev.preventDefault();
+    if(!valid(s)||!d.isConnected||!s.ids.includes(clinic.value))return;
+    if(!recipient.value||!body.value.trim()){error.textContent='Escolha o destinatário e escreva a mensagem.';return}
+    if(patient?.value.trim()&&!pid){error.textContent='Selecione o doente da lista ou deixe a pesquisa vazia.';return}
+    const send=f.querySelector('[type=submit]');
+    if(send.disabled)return;
+    send.disabled=true;
+    try{
+      await queryOK(window.sb.from('agenda_messages').insert({clinic_id:clinic.value,recipient_id:recipient.value,patient_id:pid,body:body.value.trim(),reply_to:m?.id||null}).select('id'));
+      if(valid(s))await loadMessages(s.ids,s.agenda);
+    }catch{send.disabled=false;error.textContent='Não foi possível enviar. Verifique se a mensagem já foi tratada.'}
   };
 }

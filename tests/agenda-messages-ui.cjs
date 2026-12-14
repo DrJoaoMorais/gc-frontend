@@ -1,53 +1,61 @@
-const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm'),assert=require('node:assert/strict');
 const {chromium}=require('playwright-core');
-const base=path.resolve(__dirname,'..');
-const artifacts=process.env.GC_TEST_ARTIFACTS || path.join(base,'work','messages-tests');fs.mkdirSync(artifacts,{recursive:true});
-const workspace=fs.readFileSync(base+'/modules/agenda-workspace.js','utf8');
-const messages=fs.readFileSync(base+'/modules/agenda-messages.js','utf8');
-const context={G:{role:'medico'},canViewAgendaFinance:()=>false,icon:()=>'<span>✓</span>'};vm.createContext(context);
-vm.runInContext(messages.slice(messages.indexOf('export function messagesHTML'),messages.indexOf('export function activeMessageClinic')).replace('export function','function'),context);
-vm.runInContext(workspace.slice(workspace.indexOf('export function agendaWorkspaceHTML'),workspace.indexOf('export function wireAgendaWorkspace')).replace('export function','function'),context);
-const fixture=`
-window.logs=[];window.delayA=0;window.feed=null;
-window.__gc_openFeedPanel=(patient,clinic)=>window.feed={patient,clinic};
-window.members={A:[{user_id:'uA',display_name:'Ana'},{user_id:'both',display_name:'João'}],B:[{user_id:'uB',display_name:'Bruno'}]};
-window.patients={A:[{patient_id:'pA',patients:{id:'pA',full_name:'Doente A'}}],B:[{patient_id:'pB',patients:{id:'pB',full_name:'Doente B'}}]};
-window.rows=Array.from({length:35},(_,i)=>({id:'a'+i,clinic_id:'A',author_id:'uA',recipient_id:'both',patient_id:i===0?'pA':null,patients:i===0?{full_name:'Doente A'}:null,body:i===1?'<img src=x onerror="window.hacked=true">':'Mensagem A '+i,is_task:i===0,hidden_from_home:false,status:'pending',created_at:'2026-10-06T12:00:00Z'})).concat([{id:'b',clinic_id:'B',author_id:'uB',recipient_id:'uB',patient_id:'pB',patients:{full_name:'Doente B'},body:'SEGREDO B',hidden_from_home:false,status:'pending',created_at:'2026-10-06T12:00:00Z'}]);
-window.sb={rpc(name,args){logs.push({table:name,op:'rpc',filters:{clinic_id:args.p_clinic_id}});return Promise.resolve({data:members[args.p_clinic_id]})},from(table){const q={table,filters:{},op:'select',start:0,end:2,select(){return this},eq(k,v){this.filters[k]=v;return this},ilike(k,v){this.term=v.slice(1,-1);return this},order(){return this},range(a,b){this.start=a;this.end=b;return this},limit(){return this},insert(v){this.op='insert';this.payload=v;return this},update(v){this.op='update';this.payload=v;return this},then(resolve,reject){const run=async()=>{logs.push({table:this.table,op:this.op,filters:this.filters,payload:this.payload});const clinic=this.filters.clinic_id||this.payload?.clinic_id;if(!clinic)throw Error('Missing clinic scope');if(clinic==='A'&&delayA)await new Promise(r=>setTimeout(r,delayA));if(table==='clinic_members')return {data:members[clinic]};if(table==='patient_clinic')return {data:patients[clinic].filter(p=>p.patients.full_name.toLowerCase().includes(this.term.toLowerCase()))};if(this.op==='insert'){if(!members[clinic].some(m=>m.user_id===this.payload.recipient_id))return {error:{message:'Wrong recipient'}};const row={id:'sent'+rows.length,...this.payload,author_id:members[clinic][0].user_id,hidden_from_home:false,status:'pending',created_at:new Date().toISOString()};rows.unshift(row);return {data:[{id:row.id}]};}if(this.op==='update'){const r=rows.find(r=>r.id===this.filters.id&&r.clinic_id===clinic);if(r)Object.assign(r,this.payload);return {data:r?[{id:r.id}]:[]};}return {data:rows.filter(r=>r.clinic_id===clinic&&(this.filters.hidden_from_home===undefined||r.hidden_from_home===this.filters.hidden_from_home)).slice(this.start,this.end+1)};};return run().then(resolve,reject)}};return q}};
-`;
-const html=`<!doctype html><meta charset=utf-8><title>Agenda — teste local</title><style>body{background:#f4f7fb;padding:24px;font:14px system-ui}${fs.readFileSync(base+'/modules/agenda-visual.css','utf8')}</style>${context.agendaWorkspaceHTML()}<script>${fixture}</script><script type=module>
-import {G} from '/modules/state.js'; import * as M from '/modules/agenda-messages.js'; window.M=M;
-G.clinics=[{id:'A',name:'AlfraClinic'},{id:'B',name:'Clínica B'}];G.clinicsById=Object.fromEntries(G.clinics.map(c=>[c.id,c]));G.activeClinicId='A';G.agendaClinicIds=['A']; await M.refreshAgendaMessages();window.ready=true;
-</script>`;
-(async()=>{const browser=await chromium.launch({executablePath:'/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',headless:true});try{
-const page=await browser.newPage({viewport:{width:1440,height:1000}});const errors=[];page.on('pageerror',e=>errors.push(e.message));
-await page.route('https://gc.test/**',route=>{const url=new URL(route.request().url());if(url.pathname==='/')return route.fulfill({contentType:'text/html',body:html});const file=path.join(base,url.pathname);if(fs.existsSync(file))return route.fulfill({contentType:'text/javascript',body:fs.readFileSync(file,'utf8')});return route.abort()});
-await page.goto('https://gc.test/');await page.waitForFunction(()=>ready);
-assert.equal(await page.locator('#awMessageTitle').textContent(),'Mensagens e tarefas · AlfraClinic');assert.equal(await page.locator('#awMessageList .aw-message-row').count(),3);
-assert(!(await page.locator('#awMessageList').textContent()).includes('SEGREDO B'));assert.equal(await page.locator('#awMessageList img').count(),0);
-await page.locator('#awMessageList [data-open]').first().click();assert.deepEqual(await page.evaluate(()=>feed),{patient:'pA',clinic:'A'});
-assert.equal(await page.locator('#awMessageList [data-retire]:visible').count(),0);await page.locator('#awMessageList [data-status]').first().click();await page.waitForFunction(()=>rows[0].status==='resolved');assert.equal(await page.locator('#awMessageList [data-status]').first().textContent(),'✓ Resolvido');
-await page.evaluate(async()=>{rows.find(r=>r.id==='a1').body='Confirmar a consulta de amanhã.';await M.refreshAgendaMessages()});
-await page.setViewportSize({width:760,height:1000});assert.equal(await page.evaluate(()=>document.querySelector('.aw-messages').scrollWidth>document.querySelector('.aw-messages').clientWidth),false);await page.setViewportSize({width:1440,height:1000});await page.locator('.aw-messages').screenshot({path:path.join(artifacts,'messages-retire.png')});
-await page.locator('#awMessageNew').click();assert.equal(await page.locator('dialog').count(),0);assert.equal(await page.locator('#awMessageList .aw-message-row').count(),3);assert.equal(await page.locator('.aw-message-composer select option').count(),3);assert(!(await page.locator('.aw-message-composer').textContent()).includes('Bruno'));assert.equal(await page.locator('.aw-message-composer select').count(),1);
-await page.locator('[name=recipient]').selectOption('both');await page.locator('[name=patientSearch]').fill('Doente');await page.getByRole('button',{name:'Doente A',exact:true}).click();
-await page.locator('[name=body]').fill('Pedir contacto');await page.locator('[name=task]').check();await page.screenshot({path:path.join(artifacts,'messages-inline.png')});await page.getByRole('button',{name:'Enviar',exact:true}).click();await page.waitForFunction(()=>!document.querySelector('.aw-message-composer'));
-const payload=await page.evaluate(()=>logs.find(l=>l.op==='insert').payload);assert.deepEqual(payload,{clinic_id:'A',recipient_id:'both',patient_id:'pA',body:'Pedir contacto',is_task:true});
-await page.locator('#awMessageNew').click();await page.locator('[name=recipient]').selectOption('uA');await page.locator('[name=body]').fill('Sem doente');await page.getByRole('button',{name:'Enviar',exact:true}).click();await page.waitForFunction(()=>!document.querySelector('.aw-message-composer'));assert.equal(await page.evaluate(()=>logs.filter(l=>l.op==='insert').at(-1).payload.patient_id),null);
-await page.evaluate(async()=>{G.selectedDayISO='2026-10-07';await M.refreshAgendaMessages()});assert.equal(await page.locator('#awMessageList .aw-message-row').count(),3);assert((await page.locator('#awMessageList').textContent()).includes('Pedir contacto'));
-await page.locator('#awMessageList [data-retire]:visible').click();await page.waitForFunction(()=>rows.find(r=>r.id==='a0').hidden_from_home);await page.waitForFunction(()=>document.querySelectorAll('#awMessageList .aw-message-row').length===3);assert(!(await page.locator('#awMessageList').textContent()).includes('Doente A'));
-await page.evaluate(async()=>{G.selectedDayISO='2026-10-08';await M.refreshAgendaMessages()});assert(!(await page.locator('#awMessageList').textContent()).includes('Doente A'));
-await page.locator('#awMessagesAll').click();await page.waitForFunction(()=>document.querySelectorAll('dialog .aw-message-row').length===30);assert(!(await page.locator('dialog').textContent()).includes('SEGREDO B'));await page.locator('[data-more]').click();await page.waitForFunction(()=>document.querySelectorAll('dialog .aw-message-row').length===37);assert(await page.locator('[data-more]').isHidden());assert.equal(await page.locator('dialog [data-retire]').count(),0);await page.locator('dialog .aw-message-row').filter({hasText:'Doente A'}).first().locator('[data-open]').click();assert.equal(await page.locator('dialog').count(),0);assert.deepEqual(await page.evaluate(()=>feed),{patient:'pA',clinic:'A'});
-await page.locator('#awMessageNew').click();await page.locator('[name=body]').fill('Rascunho A');await page.evaluate(async()=>{G.activeClinicId='B';G.agendaClinicIds=['B'];await M.refreshAgendaMessages()});assert.equal(await page.locator('.aw-message-composer').count(),0);assert.equal(await page.locator('#awMessageTitle').textContent(),'Mensagens e tarefas · Clínica B');assert(!(await page.locator('#awMessageList').textContent()).includes('Mensagem A'));
-await page.evaluate(async()=>{G.activeClinicId='A';G.agendaClinicIds=['A'];delayA=300;window.late=M.refreshAgendaMessages();G.activeClinicId='B';G.agendaClinicIds=['B'];await M.refreshAgendaMessages();await late;delayA=0});assert.equal(await page.locator('#awMessageTitle').textContent(),'Mensagens e tarefas · Clínica B');assert(!(await page.locator('#awMessageList').textContent()).includes('Mensagem A'));
-const calls=await page.evaluate(()=>logs.length);await page.evaluate(async()=>{G.activeClinicId=null;G.agendaClinicIds=['A','B'];await M.refreshAgendaMessages()});assert(await page.locator('#awMessageNew').isDisabled());assert.equal(await page.evaluate(()=>logs.length),calls);assert(!(await page.locator('#awMessageList').textContent()).includes('SEGREDO'));
-assert(await page.evaluate(async()=>{try{await M.sendMessage('A',{body:'Stale',recipient_id:'uA'});return false}catch{return true}}));
-await page.evaluate(async()=>{G.activeClinicId='A';G.agendaClinicIds=['A'];await M.refreshAgendaMessages()});await page.screenshot({path:path.join(artifacts,'messages-agenda.png')});
-await page.evaluate(async()=>{rows.find(r=>r.id==='a1').body='Confirmar consulta de amanhã.';await M.refreshAgendaMessages()});await page.screenshot({path:path.join(artifacts,'messages-agenda.png')});
-await page.setViewportSize({width:760,height:1000});await page.screenshot({path:path.join(artifacts,'messages-agenda-760.png')});
-assert.equal(await page.evaluate(()=>document.querySelector('.aw-messages').scrollWidth>document.querySelector('.aw-messages').clientWidth),false);
-await page.locator('#awMessageNew').click();await page.locator('[name=recipient]').selectOption('both');await page.locator('[name=body]').fill('Confirmar a consulta de amanhã.');await page.setViewportSize({width:1440,height:1000});await page.screenshot({path:path.join(artifacts,'messages-inline.png')});await page.locator('[data-cancel]').click();
-assert.equal(await page.locator('.aw-message-composer').count(),0);assert.equal(await page.locator('#awMessageNew').getAttribute('aria-expanded'),'false');assert.equal(await page.locator('#awMessageList .aw-message-row').count(),3);
-assert.deepEqual(errors,[]);assert.equal(await page.evaluate(()=>!!window.hacked),false);
-console.log('UI checks passed: creation with/without patient, task, status, Feed, clinic-only lists and search, pagination, late responses, retire resolved, preserve history, change day, clinic switch, multi-clinic disabled, XSS, compact layout.');
-}finally{await browser.close()}})().catch(e=>{console.error(e);process.exit(1)});
+const base=require('node:path').resolve(__dirname,'..');
+const fs=require('fs'),assert=require('assert')
+;(async()=>{const b=await chromium.launch({channel:'chrome'});try{
+const p=await b.newPage({viewport:{width:1250,height:940}});p.setDefaultTimeout(2000)
+const errors=[];p.on('pageerror',err=>errors.push(err.message))
+await p.route('**/*',r=>{let path=new URL(r.request().url()).pathname;if(path==='/')return r.fulfill({contentType:'text/html',body:'<meta charset=utf-8><style>body{background:#eff4fa;color:#102e51;font:15px/1.45 Arial;padding:20px}*{box-sizing:border-box}</style>'});if(!path.startsWith('/modules/'))return r.abort();return r.fulfill({path:base+path,contentType:'text/javascript'})})
+await p.goto('https://test.invalid/')
+await p.evaluate(async()=>{
+const h=await import('/modules/home-dashboard.js'),rx=await import('/modules/home-reception.js?v=20261214-mensagens')
+Object.assign(G,{role:'administrativo',sessionUser:{id:'test'},selectedDayISO:'2026-12-14',clinicsById:{a:{name:'Clínica Porto'}}})
+window.sb={from(t){
+const day='2026-12-15',date=day+'T09:30:00'
+const people=['Ana Martins','Duarte Neves','Leonor Costa','Miguel Santos','Sofia Almeida'].map((full_name,i)=>({id:i+1,full_name,phone:'900 000 00'+i,email:'teste'+i+'@example.com',dob:'1980-03-12',address_line1:'Rua do Parque, 12',city:'Porto',insurance_provider:'Seguro A',nif:i?'000000000':null}))
+const q={data:({patients:people,appointments:people.map((x,i)=>({id:x.id,clinic_id:'a',patient_id:x.id,status:i?'scheduled':'arrived',start_at:[date,day+'T10:00:00',day+'T10:30:00',day+'T11:00:00',day+'T11:30:00'][i]})),agenda_messages:[{body:'Entregar o relatório no final da consulta.',patient_id:1,created_at:date,status:'pending'}],consents:[{type:'rgpd',status:'signed',created_at:date,patient_id:1},{type:'prp',status:'pending',patient_id:1,created_at:date}],documents:['Relatório de consulta','Pedido de exames'].map(title=>({title,storage_path:'test.pdf',created_at:date,patient_id:1}))})[t]||[]}
+for(const k of ['select','or','order','lt','in'])q[k]=()=>q
+q.update=({status})=>{q.data=[{id:1,status}];return q}
+q.gte=(k,v)=>{if(!v.includes('2026-12-14T23')&&!v.includes(day))q.data=[];return q}
+q.eq=(k,v)=>{if(k==='patient_id')q.data=q.data.filter(x=>x.patient_id===v);return q}
+return q}}
+document.body.innerHTML='<style>'+h.homeDashboardStyles()+'</style>'+h.homeDashboardHtml()
+gcHomeClinicSelect.textContent='Clínica Porto · Demonstração com dados fictícios'
+window.M=await import('/modules/agenda-messages.js?v=20261214-mensagens')
+window.H=h
+window.rows=[{id:'one',author_id:'doc',recipient_id:'test',clinic_id:'a',patient_id:'1',patients:{full_name:'Ana Martins'},body:'Entregar o relatório',status:'pending',created_at:new Date().toISOString()}]
+const from=sb.from
+sb.rpc=()=>({data:[{user_id:'doc',display_name:'Dr. João Morais'},{user_id:'test',display_name:'Secretariado'}]})
+sb.from=t=>{
+ if(t!=='agenda_messages')return from(t)
+ const obj={data:rows}
+ obj.in=(k,ids)=>{obj.data=rows.filter(m=>ids.includes(m[k]));return obj};for(const k of ['select','or','order','range'])obj[k]=()=>obj
+ obj.insert=x=>{if(x.reply_to)rows.find(m=>m.id===x.reply_to).status='resolved';rows.unshift({...x,id:'m'+rows.length,author_id:G.sessionUser.id,status:'pending',created_at:new Date().toISOString(),patients:x.patient_id?{full_name:'Ana Martins'}:null});return obj}
+ obj.update=x=>{obj.updated=x;return obj}
+ obj.eq=(k,v)=>{if(k==='id')Object.assign(rows.find(r=>r.id===v),obj.updated);return obj}
+ return obj
+}
+await M.loadMessages(['a'])
+gcHomeStatPedidosOnline.textContent='0'
+window.draw=ids=>rx.renderReception(ids,()=>{},{book:opts=>window.booked=opts,create:opts=>window.created=opts})
+await draw(['a'])
+})
+await p.click('#rxBook');await p.click('#rxCreate');assert(await p.evaluate(()=>booked.prefillClinicId==='a'&&created.clinicId==='a'));await p.evaluate(()=>created.onCreated({patientId:'new',patient:{full_name:'Ana'}}));assert(await p.evaluate(()=>booked.prefillPatientId==='new'));await p.click('#rxNext');await p.waitForSelector('.rx-person');await p.waitForSelector('#rxPatient .rx-item')
+await p.waitForSelector('.gm-detail [data-gm=reply]')
+await p.click('.gm-detail [data-gm=reply]')
+await p.fill('dialog textarea','Recebido')
+await p.click('dialog [type=submit]')
+await p.waitForSelector('text=A aguardar resposta')
+await p.click('#gmInbox [data-gm=new]');await p.fill('dialog textarea','Pergunta geral');await p.click('dialog [type=submit]')
+assert(await p.evaluate(()=>rows[0].patient_id===null&&rows[1].reply_to==='one'&&rows[1].patient_id==='1'))
+await p.evaluate(async()=>{G.role='super_admin';G.sessionUser.id='doc';document.body.innerHTML=H.homeDashboardHtml();await M.loadMessages(['a'])})
+assert.equal(await p.locator('.gm-entry').count(),2)
+await p.evaluate(async()=>{const A=await import('/modules/agenda-workspace.js?v=20261214-mensagens');G.activeClinicId='a';G.agendaClinicIds=['a'];document.body.innerHTML=A.agendaWorkspaceHTML();document.querySelector('#gmInbox').insertAdjacentHTML('afterend','<ul>'+A.appointmentCard({id:'r',patient_id:'1',clinic_id:'a'},{patient:{full_name:'Ana'},statusHTML:''})+'</ul>');await M.refreshAgendaMessages()})
+await p.click('[data-gm=toggle]');await p.click('[data-gm=toggle]')
+await p.click('button[data-gm-patient]');await p.click('dialog [data-gm=resolve]')
+assert.equal(await p.locator('.gm-entry').count(),1)
+await p.click('[data-gm=history]');await p.locator('dialog [data-gm=view]').nth(1).click()
+assert((await p.innerText('dialog')).includes('Recebido'))
+await p.evaluate(async()=>{G.activeClinicId='b';G.agendaClinicIds=['b'];await M.refreshAgendaMessages()})
+assert.equal(await p.locator('dialog[open]').count(),0);assert.equal(await p.locator('.gm-entry').count(),0)
+assert.deepEqual(errors,[]);console.log('OK')
+}finally{await b.close()}})()

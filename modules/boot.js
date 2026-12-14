@@ -1,9 +1,10 @@
-import { renderReception } from './home-reception.js';
+import { loadMessages } from './agenda-messages.js?v=20261214-mensagens';
+import { renderReception } from './home-reception.js?v=20261214-mensagens';
 import { mountMinhasMarcacoes } from './minhas-marcacoes.js?v=20261119-minhas-marcacoes';
 import { canAccessExercise } from './exercicio/permissoes.js';
 import { loadExerciseHome } from './exercicio/followup-home.js?v=20261213-compacto';
 import { normalizeClinicIds } from './clinic-picker.js';
-import { wireAgendaWorkspace } from './agenda-workspace.js?v=2026-10-06-agenda-messages-v1';
+import { wireAgendaWorkspace } from './agenda-workspace.js?v=20261214-mensagens';
 /**
  * boot.js — Passo 7
  * BLOCO 11B: Boot principal da aplicação
@@ -19,7 +20,7 @@ import { fetchProcedureTypes, loadAppointmentsForRange } from "./db.js";
 import {
   renderAppShell,
   hydrateShellHeader
-}                                          from "./shell.js?v=20261214-rececao";
+}                                          from "./shell.js?v=20261214-mensagens";
 import {
   clinicalHome,
   setHomeDashboardPedidosOnline,
@@ -32,17 +33,17 @@ import {
   setHomeAcompanhamentoUnificadoStats,
   wireHomeAcompanhamentoUnificado,
   renderHomeAcompanhamentoUnificado,
-}                                          from "./home-dashboard.js?v=20261214-rececao";
+}                                          from "./home-dashboard.js?v=20261214-mensagens";
 import {
   setAgendaSubtitleForSelectedDay,
   refreshAgenda,
   renderClinicsSelect
-}                                          from "./agenda.js?v=20261214-rececao";
-import { openApptModal }                   from "./agenda.js?v=20261214-rececao";
+}                                          from "./agenda.js?v=20261214-mensagens";
+import { openApptModal }                   from "./agenda.js?v=20261214-mensagens";
 import { openNewPatientMainModal }         from "./novo-doente.js";
 import { openClinicalDiary }               from "./diario-clinico.js";
 import { wireQuickPatientSearch }                      from "./pesquisa.js";
-import { openCalendarOverlay, openWeekView }           from "./agenda.js?v=20261214-rececao";
+import { openCalendarOverlay, openWeekView }           from "./agenda.js?v=20261214-mensagens";
 import { wireLogout, ensureAAL2, __gcForceSessionLock, __gcIsAuthError, __gcSessionLockActive } from "./session.js";
 import { fmtDateISO, isoLocalDayRangeFromISODate } from "./helpers.js";
 import { renderDoentePanorama } from "./doente-admin.js";
@@ -264,7 +265,7 @@ async function renderCurrentView() {
       document.getElementById("dayAgenda").onclick = go;
       const clinical = document.getElementById("dayClinical");
       if (clinical) clinical.onclick = openClinicalWorkspace;
-      const jobs = [reception ? renderReception(ids,openHomeAgendaForClinic,{book:openApptModal,create:openNewPatientMainModal}) : loadHomeConsultasHoje(), loadDayMessages(ids), loadHomePedidosOnlinePendentes()];
+      const jobs = [reception ? renderReception(ids,openHomeAgendaForClinic,{book:openApptModal,create:openNewPatientMainModal}) : loadHomeConsultasHoje(), loadMessages(ids), loadHomePedidosOnlinePendentes()];
       if (clinicalHome()) jobs.push(loadHomeAlerts(), loadHomeAcompanhamentoAtivo());
       return Promise.all(jobs);
     };
@@ -478,38 +479,6 @@ async function renderCurrentView() {
    loadHomeConsultasHoje — mesma fonte/scope de clínica da Agenda,
    restrito ao dia de hoje e excluindo bloqueios.
    ==================================================================== */
-async function loadDayMessages(ids) {
-  const box = document.getElementById("dayMessages");
-  const revision = homeClinicRevision;
-  box.textContent = "";
-  try {
-    if (!G.sessionUser?.id || !ids.length) throw new Error();
-    const { data, error, count } = await window.sb.from("agenda_messages")
-      .select("clinic_id,body,patients(full_name)", {count:"exact"})
-      .in("clinic_id", ids).eq("recipient_id", G.sessionUser.id)
-      .eq("hidden_from_home",false).eq("status","pending")
-      .order("created_at",{ascending:false}).limit(3);
-    if (revision !== homeClinicRevision) return;
-    if (error) throw error;
-    for (const msg of data) {
-      const row = document.createElement("button");
-      row.className = "day-line";
-      row.textContent = msg.patients?.full_name || G.clinicsById?.[msg.clinic_id]?.name || "Mensagem";
-      const body = document.createElement("small");
-      body.textContent = msg.body.length > 130 ? msg.body.slice(0,130)+"…" : msg.body;
-      row.append(body);
-      row.onclick = () => openHomeAgendaForClinic(msg.clinic_id);
-      box.append(row);
-    }
-    const note = document.createElement("div");
-    note.className = "day-line";
-    note.textContent = count ? count+" por tratar · Abrir na Agenda" : "Sem mensagens pendentes";
-    box.append(note);
-  } catch {
-    if (revision === homeClinicRevision) box.textContent = "Mensagens indisponíveis";
-  }
-}
-
 async function loadHomeConsultasHoje() {
   const revision = homeClinicRevision;
   const next = document.getElementById("dayNext");

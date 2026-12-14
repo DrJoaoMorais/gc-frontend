@@ -1,3 +1,4 @@
+import { paintPatientMessages } from './agenda-messages.js?v=20261214-mensagens';
 import {G,statusMeta} from './state.js';
 import {escapeHtml as e,fmtDateISO,isoLocalDayRangeFromISODate} from './helpers.js';
 import {loadAppointmentsForRange} from './db.js';
@@ -42,6 +43,9 @@ export async function renderReception(ids,go,actions){
   const input=document.getElementById('rxDate');
   const summary=document.getElementById('rxSummary');
   const panel=document.createElement('div');
+  const inbox=document.getElementById('gmInbox'),jobs=document.getElementById('gmJobs');
+  const columns=document.getElementById('gmColumns');
+  columns.append(jobs,inbox);
   host.replaceChildren(panel);
   const day=G.selectedDayISO||fmtDateISO(new Date());
   input.value=day;
@@ -95,13 +99,14 @@ export async function renderReception(ids,go,actions){
     };
     updateCounts();
     panel.className='rx';
-    panel.innerHTML=`<div class="rx-box"><h2>Consultas do dia · ${rows.length}</h2><input class="rx-input" type="search" aria-label="Pesquisar doente" placeholder="Pesquisar doente" style="width:100%"><div id="rxList"></div></div><div id="rxPatient"></div>`;
+    panel.innerHTML=`<div style="min-width:0"><div class="rx-box"><h2>Consultas do dia · ${rows.length}</h2><input class="rx-input" type="search" aria-label="Pesquisar doente" placeholder="Pesquisar doente" style="width:100%"><div id="rxList"></div></div></div><div id="rxPatient"></div>`;
+    panel.firstElementChild.append(inbox,jobs);
     const list=panel.querySelector('#rxList'),detail=panel.querySelector('#rxPatient');
     const buttons=rows.map((r,i)=>{
       const p=patients.get(r.patient_id),btn=document.createElement('button');
       btn.className='rx-btn rx-person';
       const warn=p?missing(p):[];
-      btn.innerHTML=`<time>${formatTime(r[timeColUsed])}</time><span>${e(p?.full_name||'Nome indisponível')}${ids.length>1?'<small>'+e(G.clinicsById?.[r.clinic_id]?.name||'')+'</small>':''}${warn.length?'<small class="rx-warn">Em falta · '+warn.join(', ')+'</small>':''}</span>`;
+      btn.innerHTML=`<time>${formatTime(r[timeColUsed])}</time><span>${e(p?.full_name||'Nome indisponível')}<span data-gm-patient="${e(r.patient_id||'')}" data-gm-clinic="${e(r.clinic_id)}"></span>${ids.length>1?'<small>'+e(G.clinicsById?.[r.clinic_id]?.name||'')+'</small>':''}${warn.length?'<small class="rx-warn">Em falta · '+warn.join(', ')+'</small>':''}</span>`;
       btn.onclick=()=>{
         buttons.forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));
         if(!p){detail.textContent='Ficha indisponível para esta marcação.';return}
@@ -161,9 +166,11 @@ function showPatient(detail,p,r,col,go){
   detail.innerHTML=`<div class="rx-box"><small>${formatTime(r[col])} · <span data-state>${e(stateLabel(r.status))}</span> · ${e(G.clinicsById?.[r.clinic_id]?.name||'')}</small><h2>${e(p.full_name)}</h2>
   <div class="rx-fields">${Object.entries(fields).map(([k,v])=>'<div><small>'+k+'</small>'+e(String(v||'—'))+'</div>').join('')}</div>
   <div class="rx-bar" style="margin:15px 0 0"><button class="rx-btn" data-agenda>Gerir na Agenda →</button></div></div>
-  ${['Mensagens e tarefas do doente','RGPD e consentimentos','Documentos · PDF'].map(t=>'<div class="rx-box"><h2>'+t+'</h2><div data-result>A carregar…</div></div>').join('')}`;
+  <section class="gcm gm-detail" data-gm-patient="${e(p.id)}" data-gm-clinic="${e(r.clinic_id)}" data-gm-name="${e(p.full_name||'Doente')}"></section>
+  ${['RGPD e consentimentos','Documentos · PDF'].map(t=>'<div class="rx-box"><h2>'+t+'</h2><div data-result>A carregar…</div></div>').join('')}`;
   detail.querySelector('[data-agenda]').onclick=()=>go(r.clinic_id);
-  const [msg,cons,docs]=detail.querySelectorAll('[data-result]');
+  paintPatientMessages();
+  const [cons,docs]=detail.querySelectorAll('[data-result]');
   const query=(table,cols)=>window.sb.from(table).select(cols).eq('clinic_id',r.clinic_id).eq('patient_id',p.id).order('created_at',{ascending:false});
   async function load(box,request,display){
     try{
@@ -176,9 +183,6 @@ function showPatient(detail,p,r,col,go){
     if(error)throw error;
     return data;
   }
-  load(msg,read(query('agenda_messages','body,status,created_at').eq('recipient_id',G.sessionUser.id).eq('hidden_from_home',false)),rows=>{
-    msg.innerHTML=rows.map(m=>`<div class="rx-item"><span><small>${date(m.created_at)} · ${m.status==='resolved'?'Concluída':'Por tratar'}</small>${e(m.body)}</span></div>`).join('')||'Sem mensagens para ti.';
-  });
   load(cons,Promise.all([read(query('consents','type,status,created_at,signed_at')),read(query('consent_tokens','document_type,status,created_at,signed_at'))]),sets=>{
     const rows=sets.flat().sort((a,b)=>new Date(b.created_at)-new Date(a.created_at));
     const type=x=>x.type||x.document_type;
