@@ -58,10 +58,10 @@ const stamp=v=>new Date(v).toLocaleString('pt-PT',{day:'2-digit',month:'2-digit'
 const name=m=>m.patients?.full_name||'Doente associado';
 const topic=m=>m.patient_id?'<b>'+e(name(m))+'</b>':'<b class="gm-chip gm-general">Geral</b>';
 const btn=(a,t,id='',cls='gm-link')=>`<button type="button" class="${cls}" data-gm="${a}" data-id="${e(id)}">${t}</button>`;
-const sender=(s,m)=>e(s.names.get(m.clinic_id+':'+m.author_id)||'Utilizador da clínica');
+const sender=(s,m)=>m.author_id===s.uid?'Enviado por esta conta':e(s.names.get(m.clinic_id+':'+m.author_id)||'Utilizador da clínica');
 const pending=(s,m)=>m.status==='pending'&&m.recipient_id===s.uid;
 const actions=m=>`<div class="gm-actions">${btn('reply','↩ Responder',m.id)}${btn('resolve','✓ Resolvido',m.id,'gm-link gm-ok')}</div>`;
-const newButton=()=>btn('new','+ Nova mensagem','','gm-blue');
+const newButton=()=>current?.members&&[...current.members.values()].some(list=>list.length)?btn('new','+ Nova mensagem','','gm-blue'):'';
 const text=m=>'<p class="gm-text">'+e(m.body)+'</p>';
 const context=m=>({pid:m.patient_id,cid:m.clinic_id,label:name(m)});
 function bubble(s,m,active){
@@ -202,20 +202,23 @@ function compose(s,ctx,m){
     <label>Para<select required name="recipient" ${m?'disabled':''}></select></label>
     ${ctx?'<b>'+e(ctx.pid?ctx.label:'Geral')+'</b>':'<label>Doente (opcional)<input autocomplete="off" name="patient" placeholder="Deixar vazio para mensagem geral"></label><div data-found></div>'}
     <label>Mensagem<textarea name="body" required maxlength="5000" rows="4"></textarea></label>
-    <small>Mensagem interna · Visível à equipa da clínica</small><p role="alert"></p>
+    <small>Mensagem interna · O doente associado não recebe esta mensagem.</small><p role="alert"></p>
     <div class="gm-actions">${btn('close','Cancelar')}<button class="gm-blue" type="submit">Enviar mensagem</button></div></form>`,ctx);
   const f=d.querySelector('form'),{clinic,recipient,patient,body}=f.elements;
   const results=f.querySelector('[data-found]'),error=f.querySelector('[role=alert]');
   let pid=ctx?.pid||null,ticket=0,timer;
   clinic.onchange=()=>{
     ticket++;
+    clearTimeout(timer);
     if(patient){patient.value='';pid=null;results.replaceChildren();patient.disabled=!clinic.value}
-    const members=s.members.get(clinic.value)||[];
-    const others=members.filter(u=>u.user_id!==s.uid);
-    recipient.replaceChildren(new Option('Selecionar pessoa',''));
-    for(const u of members)recipient.add(new Option(u.display_name||'Utilizador da clínica',u.user_id));
-    recipient.value=m?m.author_id:others.length===1?others[0].user_id:'';
-    error.textContent=clinic.value&&(!members.length||(m&&!recipient.value))?'Destinatário indisponível nesta clínica.':'';
+    const members=(s.members.get(clinic.value)||[]).filter(u=>u.user_id!==s.uid);
+    const choices=m?members.filter(u=>u.user_id===m.author_id):members;
+    recipient.replaceChildren();
+    if(choices.length!==1)recipient.add(new Option(!clinic.value?'Escolher primeiro a clínica':choices.length?'Selecionar destinatário':'Sem destinatário disponível',''));
+    for(const u of choices)recipient.add(new Option(u.display_name||'Membro da clínica',u.user_id));
+    recipient.disabled=choices.length<=1;
+    clinic.disabled=!!ctx||clinics.length===1;
+    error.textContent=clinic.value&&!choices.length?'Destinatário indisponível nesta clínica.':'';
   };
   clinic.onchange();
   if(patient)patient.oninput=()=>{
@@ -238,7 +241,7 @@ function compose(s,ctx,m){
   f.onsubmit=async ev=>{
     ev.preventDefault();
     if(!valid(s)||!d.isConnected||!s.ids.includes(clinic.value))return;
-    if(!recipient.value||!body.value.trim()){error.textContent='Escolha o destinatário e escreva a mensagem.';return}
+    if(!recipient.value||!body.value.trim()||!s.members.get(clinic.value)?.some(u=>u.user_id===recipient.value&&u.user_id!==s.uid)|| (m&&recipient.value!==m.author_id)){error.textContent='Escolha o destinatário e escreva a mensagem.';return}
     if(patient?.value.trim()&&!pid){error.textContent='Selecione o doente da lista ou deixe a pesquisa vazia.';return}
     const send=f.querySelector('[type=submit]');
     if(send.disabled)return;

@@ -1,4 +1,4 @@
-import { paintPatientMessages } from './agenda-messages.js?v=20261214-mensagens';
+import { paintPatientMessages } from './agenda-messages.js?v=20261214-direcao';
 import {G,statusMeta} from './state.js';
 import {escapeHtml as e,fmtDateISO,isoLocalDayRangeFromISODate} from './helpers.js';
 import {loadAppointmentsForRange} from './db.js';

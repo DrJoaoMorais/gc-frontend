@@ -1,5 +1,5 @@
-import { messagesHTML } from './agenda-messages.js?v=20261214-mensagens';
-import { receptionHtml } from './home-reception.js?v=20261214-mensagens';
+import { messagesHTML } from './agenda-messages.js?v=20261214-direcao';
+import { receptionHtml } from './home-reception.js?v=20261214-direcao';
 import { G } from './state.js';
 import { canAccessExercise } from './exercicio/permissoes.js';
 import { mountClinicPicker } from './clinic-picker.js';
