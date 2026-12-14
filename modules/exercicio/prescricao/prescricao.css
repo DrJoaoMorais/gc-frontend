@@ -2230,3 +2230,21 @@ details.gcwo-gym-catalog:not([open])>:not(summary),details.gcwo-exercicio-expand
 .gcwo-dose-v2 .gcwo-dose-error:empty{display:none}
 .gcwo-dose-v2 :is(button,input,textarea,summary):focus-visible{outline:2px solid #2463eb;outline-offset:-2px}
 @media(max-width:600px){.gcwo-dose-v2 .gcwo-dose-line{grid-template-columns:1fr;gap:4px}.gcwo-dose-v2 .gcwo-dose-notes>span{padding-top:0}.gcwo-dose-v2 .gcwo-dose-controls{gap:7px;padding:8px}.gcwo-dose-v2 .gcwo-dose-field{flex-basis:87px}.gcwo-dose-v2 .gcwo-dose-side{flex:1 1 80px}}
+
+
+/* Dose recolhida no lado direito do cartão; painel aberto usa a largura útil. */
+.gcwo-pat-exercicio-row:has(.gcwo-dose-v2){container-type:inline-size;container-name:gcwo-dose-card}
+.gcwo-dose-heading{display:flex;flex-direction:column;gap:3px;min-width:0}
+.gcwo-pat-exercicio-info>.gcwo-dose-v2{box-sizing:border-box;border:0;padding:0;margin:3px 0 0;background:transparent}
+.gcwo-pat-exercicio-info>.gcwo-dose-v2>summary{box-sizing:border-box}
+@container gcwo-dose-card (min-width:540px){
+  .gcwo-pat-exercicio-info:has(>.gcwo-dose-v2){display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,1fr);column-gap:12px;row-gap:5px;position:relative;align-items:start}
+  .gcwo-pat-exercicio-info:has(>.gcwo-dose-v2)>*{grid-column:1/-1;min-width:0}
+  .gcwo-pat-exercicio-info>.gcwo-dose-heading{grid-column:1;grid-row:1;align-self:center;overflow-wrap:anywhere}
+  .gcwo-pat-exercicio-info>.gcwo-dose-v2:not([open]){grid-column:2;grid-row:1;align-self:center;margin:0}
+  .gcwo-pat-exercicio-info>.gcwo-dose-v2>summary{margin-left:auto;justify-content:center;text-align:center;line-height:1.35;min-height:34px}
+  .gcwo-pat-exercicio-info:has(>.gcwo-dose-v2[open])>.gcwo-dose-heading{min-height:58px;justify-content:center}
+  .gcwo-pat-exercicio-info>.gcwo-dose-v2[open]{grid-column:1/-1;margin:0}
+  .gcwo-pat-exercicio-info>.gcwo-dose-v2[open]>summary{position:absolute;top:0;right:0;max-width:calc((100% - 12px)/2.08)}
+  .gcwo-pat-exercicio-info>.gcwo-dose-v2[open]>.gcwo-dose-panel{margin-top:4px}
+}
