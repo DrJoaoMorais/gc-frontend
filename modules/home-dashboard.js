@@ -1,3 +1,4 @@
+import { receptionHtml } from './home-reception.js';
 import { G } from './state.js';
 import { canAccessExercise } from './exercicio/permissoes.js';
 import { mountClinicPicker } from './clinic-picker.js';
@@ -17,6 +18,7 @@ export function clinicalHome() {
 
 export function homeDashboardHtml() {
   const clinical = clinicalHome();
+  const reception = ['admin','administrativo'].includes(G.role);
   const day = new Date().toLocaleDateString('pt-PT',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
   return `<section class="gc-home">
     <style>
@@ -35,17 +37,18 @@ export function homeDashboardHtml() {
     .gc-home .day-card summary{padding:14px 8px;font-weight:650}
     @media(max-width:820px){.gc-home .day-columns{display:block}.gc-home .day-stats{grid-template-columns:1fr 1fr}.gc-home .gc-home-head{flex-wrap:wrap}}
     </style>
-    <div class="gc-home-head"><div><div class="gc-home-title">Início</div><div class="gc-home-sub">${day}</div></div><div id="gcHomeClinicSelect"></div></div>
+    ${reception ? receptionHtml() : `<div class="gc-home-head"><div><div class="gc-home-title">Início</div><div class="gc-home-sub">${day}</div></div><div id="gcHomeClinicSelect"></div></div>
     <div class="day-card">
       <div class="day-row"><div id="dayNext">A carregar…</div><button class="day-action" id="dayAgenda">Ver agenda de hoje →</button></div>
       <div class="day-stats">${['Consultas hoje','Realizadas','Em espera','Marcadas'].map((label,i)=>`<div class="day-line"><strong id="dayCount${i}">—</strong>${label}</div>`).join('')}</div>
     </div>
+    `}
     <div class="day-columns">
       <div class="day-card"><div class="day-row"><b>A tratar</b></div>
         ${clinical ? `
           ${canAccessExercise()?'<button class="day-line" id="dayClinical">Acompanhamento Clínico →<small>Rever evolução, questionários e planos</small></button>':''}
           <button class="day-line" id="gcHomeAcompUnificadoCard"><strong id="gcHomeAcompUnificadoTotal">—</strong>${canAccessExercise()?'Diários ativos':'Acompanhamento ativo'} →</button>` :
-          '<div id="dayAdmin" class="day-line">A verificar dados administrativos…</div>'}
+          reception ? '' : '<div id="dayAdmin" class="day-line">A verificar dados administrativos…</div>'}
         <button class="day-line" id="gcHomePedidosCard" aria-expanded="false"><strong id="gcHomeStatPedidosOnline">—</strong>Pedidos online ▾</button>
         <div id="gcHomePedidosExpand" hidden></div>
       </div>

@@ -14,7 +14,7 @@ import { agendaWorkspaceHTML } from './agenda-workspace.js?v=2026-10-06-agenda-m
 import { G } from "./state.js";
 import { UI } from "./config.js";
 import { injectDesignSystem } from "./ui.js";
-import { homeDashboardHtml, homeDashboardStyles, wireHomeDashboard } from "./home-dashboard.js?v=20261214-inicio";
+import { homeDashboardHtml, homeDashboardStyles, wireHomeDashboard } from "./home-dashboard.js?v=20261214-rececao";
 
 /* ==== 03F — Render shell (HTML + CSS) ==== */
 

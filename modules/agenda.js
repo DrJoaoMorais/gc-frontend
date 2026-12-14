@@ -1476,7 +1476,7 @@ async function maybeTransferPatientToClinic({ patientId, targetClinicId }) {
 /* ==== 09C/D/E — Modal marcação ==== */
 
 /* ---- openApptModal ---- */
-export function openApptModal({ mode, row, prefillDatetime, prefillPatientId, prefillPatientName, prefillClinicId, rescheduledFromId, onlineRequestId }) {
+export function openApptModal({ mode, row, prefillDatetime, prefillPatientId, prefillPatientName, prefillClinicId, rescheduledFromId, onlineRequestId, onSaved }) {
   const root = document.getElementById("modalRoot");
   if (!root) return;
 
@@ -2296,7 +2296,7 @@ export function openApptModal({ mode, row, prefillDatetime, prefillPatientId, pr
             <button id="btnFtEnviar" style="font-size:12px;padding:7px 14px;border-radius:8px;background:#0d9488;color:#fff;border:none;cursor:pointer;font-weight:600;">Enviar</button>
           </div>`;
 
-        const closeAndRefresh = async () => { safeCloseModal(); await refreshAgenda(); };
+        const closeAndRefresh = async () => { safeCloseModal(); await (onSaved ? onSaved() : refreshAgenda()); };
 
         document.getElementById("btnFtNao")?.addEventListener("click", closeAndRefresh);
         document.getElementById("btnFtEnviar")?.addEventListener("click", async () => {
@@ -2309,7 +2309,7 @@ export function openApptModal({ mode, row, prefillDatetime, prefillPatientId, pr
       }
 
       safeCloseModal();
-      await refreshAgenda();
+      await (onSaved ? onSaved() : refreshAgenda());
 
     } catch (e) {
       console.error("Guardar falhou:", e);

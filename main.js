@@ -38,7 +38,7 @@ import { searchPatientsScoped }             from "./modules/db.js";
 import {
   renderAppShell,
   hydrateShellHeader
-}                                           from "./modules/shell.js?v=20261214-inicio";
+}                                           from "./modules/shell.js?v=20261214-rececao";
 
 // Agenda
 import {
@@ -46,7 +46,7 @@ import {
   refreshAgenda,
   openApptModal,
   renderClinicsSelect
-}                                           from "./modules/agenda.js?v=20261205-f3";
+}                                           from "./modules/agenda.js?v=20261214-rececao";
 
 // Doente
 import { abrirFichaDoente } from "./modules/abrir-doente.js?v=2026-10-08-pdf-nomes";
@@ -106,7 +106,7 @@ window.__gc_openAcompanhamentoList = openAcompanhamentoList;
 import "./modules/relatorio-v2-bridge.js?v=2026-10-08-pdf-nomes";
 
 // Boot
-import { boot }                             from "./modules/boot.js?v=20261214-inicio";
+import { boot }                             from "./modules/boot.js?v=20261214-rececao";
 
 /* ── pontes window.__gc_* ────────────────────────────────────────────── */
 /*
