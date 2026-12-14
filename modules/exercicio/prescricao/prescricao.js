@@ -40,7 +40,7 @@ const TREINO_BASE_URL = 'https://treino.joaomorais.pt/t/';
 // <link> é injectado sempre com o mesmo URL e o browser (ou o CDN) pode continuar a
 // servir a folha de estilo antiga depois de um deploy — foi o que aconteceu a 9 ago
 // 2026 com o ecrã de 2 modos: HTML novo, CSS velho, tudo sem estilo nenhum.
-const PRESCRICAO_CSS_VERSION = '2026-12-14-dose-patologia';
+const PRESCRICAO_CSS_VERSION = '2026-12-14-dose-lateral';
 
 const DIAS_SEMANA = [
   { value: 'seg', label: 'Seg', full: 'Segunda-feira' },
@@ -9020,6 +9020,7 @@ function renderLinhaExercicioPatologia(ex, meta, origemTag) {
   const origemLabel = origemTag === 'protocolo' ? 'Protocolo' : 'Adicionado';
   const temDefaults = doseProtocoloCompleta(meta.prescription_defaults);
   const doseSimplificada = !!_embeddedCare && !_patologia.biblioteca;
+  const mostrarDose = marcado && doseSimplificada && !bloqueado;
   const notaTenodeseGenerica = modeloOmbroAtual() === 'coifa' && ex.id === COIFA_FLEXAO_COTOVELO &&
     meta.clinical_note?.trim() === 'Se existir tenodese bicipital associada, respeitar as restrições específicas definidas para o procedimento.';
   return `
@@ -9029,6 +9030,7 @@ function renderLinhaExercicioPatologia(ex, meta, origemTag) {
         : `<button type="button" class="gcwo-pat-remove-btn" data-pat-remover="${escAttr(ex.id)}" title="Remover">${ICON_CLOSE}</button>`}
       ${ex.photo_url ? `<img class="gcwo-pat-exercicio-foto" src="${escAttr(ex.photo_url)}" alt="">` : `<span class="gcwo-pat-exercicio-foto empty"></span>`}
       <div class="gcwo-pat-exercicio-info">
+        ${mostrarDose ? '<div class="gcwo-dose-heading">' : ''}
         <span class="gcwo-pat-exercicio-nome">${escHtml(ex.name)}</span>
         <span class="gcwo-pat-exercicio-meta">
           <span class="gcwo-pat-origem-tag ${origemTag}">${escHtml(origemTag === 'catalogo' && ombroEmSeguimento() ? 'Só neste plano' : origemLabel)}</span>
@@ -9037,8 +9039,9 @@ function renderLinhaExercicioPatologia(ex, meta, origemTag) {
           ${doseSimplificada ? '' : temDefaults ? `<span class="gcwo-pat-defaults-tag">Dose inicial individualizável</span>` : `<span class="gcwo-pat-defaults-tag">Definir dose antes de prescrever</span>`}
         </span>
         ${meta.clinical_note && !notaTenodeseGenerica ? `<span class="gcwo-pat-clinical-note">${escHtml(meta.clinical_note)}</span>` : ''}
+        ${mostrarDose ? '</div>' : ''}
         ${renderConfirmacaoExercicioCoifa(ex, marcado)}
-        ${marcado && doseSimplificada && !bloqueado ? doseNaFaseHtml(ex.id, _patologia.selecionados.get(ex.id)) : ''}
+        ${mostrarDose ? doseNaFaseHtml(ex.id, _patologia.selecionados.get(ex.id)) : ''}
       </div>
     </div>`;
 }
