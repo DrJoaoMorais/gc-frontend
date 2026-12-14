@@ -18,21 +18,20 @@ import { fetchProcedureTypes, loadAppointmentsForRange } from "./db.js";
 import {
   renderAppShell,
   hydrateShellHeader
-}                                          from "./shell.js?v=20261205-f3";
+}                                          from "./shell.js?v=20261214-inicio";
 import {
-  setHomeDashboardConsultasHoje,
+  clinicalHome,
   setHomeDashboardPedidosOnline,
   setHomeDashboardAlertStats,
   renderHomeDashboardAlerts,
   renderHomeClinicSelect,
-  renderHomeConsultasBreakdown,
   wireHomeAlertFilterBar,
   wirePedidosOnlineToggle,
   renderHomePedidosOnlineList,
   setHomeAcompanhamentoUnificadoStats,
   wireHomeAcompanhamentoUnificado,
   renderHomeAcompanhamentoUnificado,
-}                                          from "./home-dashboard.js?v=20261110-clinico";
+}                                          from "./home-dashboard.js?v=20261214-inicio";
 import {
   setAgendaSubtitleForSelectedDay,
   refreshAgenda,
@@ -248,26 +247,35 @@ async function renderCurrentView() {
         : null;
     }
 
-    renderHomeClinicSelect(G.clinics, homeSelectedClinicIds(), (ids) => {
-      homeClinicIds = ids;
+    const refreshHome = () => {
       homeClinicRevision++;
       followupOwnedAlertIds = new Set();
-      /* Só recarrega dados clinic-scoped já reais do Home — nunca navega
-         nem toca em G.activeClinicId aqui. */
-      Promise.all([
-        loadHomeConsultasHoje(),
-        loadHomePedidosOnlinePendentes(),
-        loadHomeAlerts(),
-        loadHomeAcompanhamentoAtivo(),
-        loadExerciseHome({clinics:G.clinics,clinicIds:homeSelectedClinicIds(),onOpen:openHomeFollowup,onOwnership:setFollowupAlertOwnership,summary:true,onNavigate:openClinicalWorkspace}),
-      ]);
-      /* Painel de Pedidos online: só recarrega a lista se já estiver
-         aberto (sem o atributo "hidden"); fechado, não faz query extra. */
-      const pedidosExpand = document.getElementById("gcHomePedidosExpand");
-      if (pedidosExpand && !pedidosExpand.hasAttribute("hidden")) {
-        loadHomePedidosOnlineList();
-      }
+      const ids = homeSelectedClinicIds();
+      const go = () => {
+        G.selectedDayISO = fmtDateISO(new Date());
+        openHomeAgendaForClinic(ids.length === 1 ? ids[0] : null);
+      };
+      document.getElementById("dayAgenda").onclick = go;
+      const clinical = document.getElementById("dayClinical");
+      if (clinical) clinical.onclick = openClinicalWorkspace;
+      const jobs = [loadHomeConsultasHoje(), loadDayMessages(ids), loadHomePedidosOnlinePendentes()];
+      if (clinicalHome()) jobs.push(loadHomeAlerts(), loadHomeAcompanhamentoAtivo());
+      return Promise.all(jobs);
+    };
+    renderHomeClinicSelect(G.clinics, homeSelectedClinicIds(), (ids) => {
+      homeClinicIds = ids;
       document.getElementById("gcHomeQuestionarioDrawer")?.remove();
+      document.getElementById("gcHomePedidosExpand").hidden = true;
+      document.getElementById("gcHomePedidosCard").setAttribute("aria-expanded","false");
+      document.getElementById("gcHomeStatPedidosOnline").textContent = "—";
+      if (clinicalHome()) {
+        document.getElementById("dayAlerts").open = false;
+        document.getElementById("gcHomeAlertsList").textContent = "";
+        document.getElementById("gcHomeAcompUnificadoTotal").textContent = "—";
+        homeAcompItems = [];
+        setHomeDashboardAlertStats(null);
+      }
+      refreshHome();
     });
 
     wireHomeAlertFilterBar(homeAlertFilter, (newFilter) => {
@@ -280,13 +288,7 @@ async function renderCurrentView() {
     });
     wireHomeAcompanhamentoUnificado(() => renderHomeAcompanhamentoUnificado(homeAcompItems, { onOpenFollowup: openHomeFollowup, onStopFollowup: stopHomeFollowup }));
 
-    await Promise.all([
-      loadHomeConsultasHoje(),
-      loadHomePedidosOnlinePendentes(),
-      loadHomeAlerts(),
-      loadHomeAcompanhamentoAtivo(),
-      loadExerciseHome({clinics:G.clinics,clinicIds:homeSelectedClinicIds(),onOpen:openHomeFollowup,onOwnership:setFollowupAlertOwnership,summary:true,onNavigate:openClinicalWorkspace}),
-    ]);
+    await refreshHome();
     return;
   }
 
@@ -470,44 +472,95 @@ async function renderCurrentView() {
    loadHomeConsultasHoje — mesma fonte/scope de clínica da Agenda,
    restrito ao dia de hoje e excluindo bloqueios.
    ==================================================================== */
+async function loadDayMessages(ids) {
+  const box = document.getElementById("dayMessages");
+  const revision = homeClinicRevision;
+  box.textContent = "";
+  try {
+    if (!G.sessionUser?.id || !ids.length) throw new Error();
+    const { data, error, count } = await window.sb.from("agenda_messages")
+      .select("clinic_id,body,patients(full_name)", {count:"exact"})
+      .in("clinic_id", ids).eq("recipient_id", G.sessionUser.id)
+      .eq("hidden_from_home",false).eq("status","pending")
+      .order("created_at",{ascending:false}).limit(3);
+    if (revision !== homeClinicRevision) return;
+    if (error) throw error;
+    for (const msg of data) {
+      const row = document.createElement("button");
+      row.className = "day-line";
+      row.textContent = msg.patients?.full_name || G.clinicsById?.[msg.clinic_id]?.name || "Mensagem";
+      const body = document.createElement("small");
+      body.textContent = msg.body.length > 130 ? msg.body.slice(0,130)+"…" : msg.body;
+      row.append(body);
+      row.onclick = () => openHomeAgendaForClinic(msg.clinic_id);
+      box.append(row);
+    }
+    const note = document.createElement("div");
+    note.className = "day-line";
+    note.textContent = count ? count+" por tratar · Abrir na Agenda" : "Sem mensagens pendentes";
+    box.append(note);
+  } catch {
+    if (revision === homeClinicRevision) box.textContent = "Mensagens indisponíveis";
+  }
+}
+
 async function loadHomeConsultasHoje() {
   const revision = homeClinicRevision;
+  const next = document.getElementById("dayNext");
+  const admin = document.getElementById("dayAdmin");
+  const ids = homeSelectedClinicIds();
+  const counts = Array.from({length:4},(_,i)=>document.getElementById("dayCount"+i));
+  counts.forEach(el=>el.textContent="—");
+  next.textContent = "A carregar…";
+  if (admin) admin.textContent = "A verificar dados administrativos…";
   try {
-    const r = isoLocalDayRangeFromISODate(fmtDateISO(new Date()));
-    if (!r) {
-      setHomeDashboardConsultasHoje(null);
-      renderHomeConsultasBreakdown(null, { onClinicClick: openHomeAgendaForClinic });
-      return;
+    const range = isoLocalDayRangeFromISODate(fmtDateISO(new Date()));
+    if (!range || !ids.length) throw new Error();
+    const {data,timeColUsed} = await loadAppointmentsForRange({
+      clinicId:ids.length===1 ? ids[0] : null, startISO:range.startISO,endISO:range.endISO
+    });
+    if (revision !== homeClinicRevision) return;
+    const rows = data.filter(r=>ids.includes(String(r.clinic_id)) && r.mode!=="bloqueio" && r.status!=="no_show");
+    const waiting = rows.filter(r=>r.status==="arrived");
+    const scheduled = rows.filter(r=>!r.status || r.status==="scheduled");
+    const done = rows.filter(r=>["done","confirmed","honorarios_dispensados"].includes(r.status));
+    [rows,done,waiting,scheduled].forEach((list,i)=>counts[i].textContent=list.length);
+    const target = (!admin && waiting[0]) || scheduled.find(r=>new Date(r[timeColUsed])>=new Date()) || scheduled[0];
+    const patients = [...new Set((admin ? rows : [target]).map(r=>r?.patient_id).filter(Boolean))];
+    const {data:people,error} = patients.length ? await window.sb.from("patients")
+      .select(admin ? "id,full_name,nif,email,phone" : "id,full_name").in("id",patients) : {data:[]};
+    if (revision !== homeClinicRevision) return;
+    if (error) throw error;
+    next.textContent = admin ? "Sem chegadas previstas" : "Sem consultas por iniciar";
+    if (target) {
+      const time = new Date(target[timeColUsed]);
+      const name = people.find(p=>p.id===target.patient_id)?.full_name || "Marcação";
+      const label = document.createElement("small");
+      label.textContent = target.status==="arrived" ? "Na sala de espera" : time<new Date() ? "Marcação por verificar" : admin ? "Próxima chegada prevista" : "Próxima consulta";
+      const heading = document.createElement("b");
+      heading.textContent = time.toLocaleTimeString("pt-PT",{hour:"2-digit",minute:"2-digit"})+" · "+name;
+      next.replaceChildren(label,heading);
+      if (ids.length>1) next.append(document.createElement("br"),G.clinicsById?.[target.clinic_id]?.name || "");
     }
-
-    const { data } = await loadAppointmentsForRange({
-      clinicId: homeSelectedClinicIds().length === 1 ? homeSelectedClinicIds()[0] : null,
-      startISO: r.startISO,
-      endISO:   r.endISO,
-    });
-
+    if (admin) {
+      admin.textContent = "";
+      const missing = people.filter(p=>!p.nif || !p.phone || !p.email);
+      const details = document.createElement("details");
+      const summary = document.createElement("summary");
+      summary.textContent = "Dados incompletos · "+missing.length;
+      details.append(summary);
+      for (const p of missing) {
+        const line = document.createElement("small");
+        line.textContent = p.full_name+" · "+[!p.nif&&"NIF",!p.phone&&"Telefone",!p.email&&"Email"].filter(Boolean).join(", ");
+        details.append(line);
+      }
+      admin.append(details);
+      if (patients.length!==people.length) admin.append("Algumas fichas não puderam ser verificadas.");
+    }
+  } catch {
     if (revision !== homeClinicRevision) return;
-    const rows = (data || []).filter((row) => String(row?.mode || "").toLowerCase() !== "bloqueio" && homeSelectedClinicIds().includes(String(row.clinic_id)));
-    setHomeDashboardConsultasHoje(rows.length);
-
-    const byClinic = new Map();
-    rows.forEach((row) => {
-      byClinic.set(row.clinic_id, (byClinic.get(row.clinic_id) || 0) + 1);
-    });
-    const breakdown = [...byClinic.entries()]
-      .map(([clinicId, count]) => ({
-        clinicId,
-        count,
-        name: G.clinicsById?.[clinicId]?.name || G.clinicsById?.[clinicId]?.slug || clinicId,
-      }))
-      .sort((a, b) => b.count - a.count);
-
-    renderHomeConsultasBreakdown(breakdown, { onClinicClick: openHomeAgendaForClinic });
-  } catch (e) {
-    if (revision !== homeClinicRevision) return;
-    console.warn("Home: falha ao carregar consultas de hoje:", e);
-    setHomeDashboardConsultasHoje(null);
-    renderHomeConsultasBreakdown(null, { onClinicClick: openHomeAgendaForClinic });
+    next.textContent = "Não foi possível consultar a próxima marcação.";
+    if (admin) admin.textContent = "Dados administrativos indisponíveis";
   }
 }
 

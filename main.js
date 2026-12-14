@@ -38,7 +38,7 @@ import { searchPatientsScoped }             from "./modules/db.js";
 import {
   renderAppShell,
   hydrateShellHeader
-}                                           from "./modules/shell.js?v=20261214-menu";
+}                                           from "./modules/shell.js?v=20261214-inicio";
 
 // Agenda
 import {
@@ -106,7 +106,7 @@ window.__gc_openAcompanhamentoList = openAcompanhamentoList;
 import "./modules/relatorio-v2-bridge.js?v=2026-10-08-pdf-nomes";
 
 // Boot
-import { boot }                             from "./modules/boot.js?v=20261213-entorse";
+import { boot }                             from "./modules/boot.js?v=20261214-inicio";
 
 /* ── pontes window.__gc_* ────────────────────────────────────────────── */
 /*

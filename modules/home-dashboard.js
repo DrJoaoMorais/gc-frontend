@@ -1,3 +1,4 @@
+import { G } from './state.js';
 import { canAccessExercise } from './exercicio/permissoes.js';
 import { mountClinicPicker } from './clinic-picker.js';
 /* Home Dashboard — painel clínico-operacional do médico (V1). */
@@ -10,34 +11,47 @@ const ICON = {
   calendar: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 10h18" stroke-linecap="round"/></svg>`
 };
 
+export function clinicalHome() {
+  return ['super_admin','medico'].includes(G.role);
+}
+
 export function homeDashboardHtml() {
-  return `
-    <section class="gc-home">
-      <div class="gc-home-head">
-        <div><div class="gc-home-title">Início</div><div class="gc-home-sub">Panorama clínico e operacional</div></div>
-        <div class="gc-home-head-actions">
-          <div id="gcHomeClinicSelect"></div>
-          <button class="gc-home-agenda-btn" data-home-action="agenda">${ICON.calendar}<span>Agenda de hoje</span></button>
-        </div>
+  const clinical = clinicalHome();
+  const day = new Date().toLocaleDateString('pt-PT',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+  return `<section class="gc-home">
+    <style>
+    .gc-home .day-card{background:white;border:1px solid #dce5ef;border-radius:16px;overflow:hidden;margin-top:18px;color:#102e51}
+    .gc-home .day-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:20px;flex-wrap:wrap}
+    .gc-home .day-row b{font-size:19px}
+    .gc-home .day-card small{display:block;color:#56708b;font-size:14px;margin:4px 0}
+    .gc-home .day-columns,.gc-home .day-stats{display:grid;grid-template-columns:1.2fr 1fr;gap:18px}
+    .gc-home .day-stats{grid-template-columns:repeat(4,1fr);gap:0}
+    .gc-home .day-line{display:block;width:100%;background:white;color:inherit;text-align:left;border:0;border-top:1px solid #e6edf5;padding:16px 20px;font:inherit;font-weight:600;overflow-wrap:anywhere;border-radius:0}
+    .gc-home .day-line strong{color:#145bae;margin-right:10px;font-size:19px}
+    .gc-home button.day-line,.gc-home summary{cursor:pointer}
+    .gc-home button.day-line:hover,.gc-home summary:hover{background:#f1f7ff}
+    .gc-home .day-action{border:0;background:#0964df;color:white;border-radius:9px;padding:11px 16px;font-weight:650;cursor:pointer}
+    .gc-home .day-card details{padding:0 12px 10px}
+    .gc-home .day-card summary{padding:14px 8px;font-weight:650}
+    @media(max-width:820px){.gc-home .day-columns{display:block}.gc-home .day-stats{grid-template-columns:1fr 1fr}.gc-home .gc-home-head{flex-wrap:wrap}}
+    </style>
+    <div class="gc-home-head"><div><div class="gc-home-title">Início</div><div class="gc-home-sub">${day}</div></div><div id="gcHomeClinicSelect"></div></div>
+    <div class="day-card">
+      <div class="day-row"><div id="dayNext">A carregar…</div><button class="day-action" id="dayAgenda">Ver agenda de hoje →</button></div>
+      <div class="day-stats">${['Consultas hoje','Realizadas','Em espera','Marcadas'].map((label,i)=>`<div class="day-line"><strong id="dayCount${i}">—</strong>${label}</div>`).join('')}</div>
+    </div>
+    <div class="day-columns">
+      <div class="day-card"><div class="day-row"><b>A tratar</b></div>
+        ${clinical ? `
+          ${canAccessExercise()?'<button class="day-line" id="dayClinical">Acompanhamento Clínico →<small>Rever evolução, questionários e planos</small></button>':''}
+          <button class="day-line" id="gcHomeAcompUnificadoCard"><strong id="gcHomeAcompUnificadoTotal">—</strong>${canAccessExercise()?'Diários ativos':'Acompanhamento ativo'} →</button>` :
+          '<div id="dayAdmin" class="day-line">A verificar dados administrativos…</div>'}
+        <button class="day-line" id="gcHomePedidosCard" aria-expanded="false"><strong id="gcHomeStatPedidosOnline">—</strong>Pedidos online ▾</button>
+        <div id="gcHomePedidosExpand" hidden></div>
       </div>
-
-      <div class="gc-home-today">
-        <div><b>Consultas hoje</b><button type="button" class="gc-home-agenda-btn" data-home-action="agenda">Ver agenda de hoje →</button><strong id="gcHomeStatConsultas">—</strong><div id="gcHomeConsultasBreakdown" class="gc-home-consultas-breakdown"></div></div>
-        <div id="gcHomePedidosCard" class="gc-home-clickable-card" role="button" tabindex="0" aria-expanded="false">
-          <b>Pedidos online</b><strong id="gcHomeStatPedidosOnline">—</strong>
-          <small class="gc-home-card-hint">Rever pedidos pendentes <span class="gc-home-pedidos-caret">▾</span></small>
-        </div>
-        <!-- "Assuntos a tratar" fica reservado para futura integração na Gestão da Agenda. -->
-        <div id="gcHomeAcompUnificadoCard" class="gc-home-clickable-card" role="button" tabindex="0">
-          <b>${canAccessExercise() ? "Diários ativos" : "Acompanhamento ativo"}</b><strong id="gcHomeAcompUnificadoTotal">—</strong>
-          <small id="gcHomeAcompUnificadoResumo">${canAccessExercise() ? "A carregar diários…" : "Diários — · Questionários — · Planos —"}</small>
-          <small class="gc-home-card-hint">Consultar evolução →</small>
-        </div>
-      </div>
-      <div id="gcHomePedidosExpand" class="gc-home-pedidos-expand" hidden></div>
-
-      ${canAccessExercise() ? '<section id="gcExerciseHome" class="gc-fh" aria-label="Acompanhamento Clínico"></section>' : ""}
-
+      <div class="day-card"><div class="day-row"><b>Mensagens e tarefas</b></div><div id="dayMessages">A carregar…</div></div>
+    </div>
+    ${clinical ? `<details class="day-card" id="dayAlerts"><summary style="padding:18px">Avisos pendentes · <span id="dayTotal">—</span> &nbsp; <span style="color:#ac3227">Urgentes · <span id="dayUrgent">—</span></span></summary>
       <div class="gc-home-alertbar" id="gcHomeAlertBar">
         <button type="button" class="gc-home-alertbar-item on" data-alert-filter="all"><span>Todos</span><strong id="gcHomeStatTodos">—</strong></button>
         <button type="button" class="gc-home-alertbar-item urgent" data-alert-filter="urgent"><span>Urgentes</span><strong id="gcHomeStatUrgentes">—</strong></button>
@@ -54,6 +68,7 @@ export function homeDashboardHtml() {
         </div>
       </div>
 
+    </details>` : ''}
     </section>`;
 }
 
@@ -567,6 +582,7 @@ function fmtHomeDateShort(iso) {
 export function setHomeDashboardAlertStats(stats) {
   const total = stats == null ? null : (Number(stats.urgent || 0) + Number(stats.attention || 0) + Number(stats.info || 0));
   const map = {
+    dayTotal: total, dayUrgent: stats?.urgent,
     gcHomeStatTodos:      total,
     gcHomeStatUrgentes:   stats?.urgent,
     gcHomeStatAtencao:    stats?.attention,
