@@ -40,7 +40,7 @@ const TREINO_BASE_URL = 'https://treino.joaomorais.pt/t/';
 // <link> é injectado sempre com o mesmo URL e o browser (ou o CDN) pode continuar a
 // servir a folha de estilo antiga depois de um deploy — foi o que aconteceu a 9 ago
 // 2026 com o ecrã de 2 modos: HTML novo, CSS velho, tudo sem estilo nenhum.
-const PRESCRICAO_CSS_VERSION = '2026-12-02-coifa-interface';
+const PRESCRICAO_CSS_VERSION = '2026-12-14-dose-patologia';
 
 const DIAS_SEMANA = [
   { value: 'seg', label: 'Seg', full: 'Segunda-feira' },
@@ -7563,52 +7563,196 @@ async function guardarPlanoNaFase(pendente, alvo) {
   document.getElementById('asQuickShare')?.scrollIntoView({block:'nearest'});
 }
 
-function doseNaFaseHtml(id, info) {
+// O editor desta fase altera apenas a dose do doente; nunca o catálogo/protocolo.
+function faseDoseInicial(info) {
   const d = info.prescription_defaults || {};
-  const timed = !!(d.duration_series?.length || d.duration_sec);
-  const rascunho = info.doseDraft || {
-    sets: d.sets ?? 3, mode: timed ? 'seconds' : 'reps',
-    amount: timed ? d.duration_series?.[0]?.duration_sec ?? d.duration_sec : d.reps_fixed ?? d.reps_min ?? d.series?.[0]?.reps ?? 10,
-    rest: d.rest_set, instruction: info.doseInstruction,
+  const timed = !!(d.duration_series?.length || d.duration_sec > 0);
+  const rows = timed ? d.duration_series : d.series;
+  const quantities = Array.isArray(rows) ? rows.map(s => timed ? s.duration_sec : s.reps).filter(v => v != null) : [];
+  const varied = new Set(quantities).size > 1 || (!timed && !quantities.length && d.reps_fixed == null && d.reps_min != null && d.reps_max != null && d.reps_min !== d.reps_max);
+  const loads = Array.isArray(rows) ? rows.map(s => s.load ?? d.load ?? null) : [];
+  const variedLoads = new Set(loads).size > 1;
+  const notes = String(info.doseInstruction || '');
+  let noteLoad = '', range = '', side = '0';
+  const lines = notes.split(/\r?\n/).filter(line => {
+    if (/^Carga:\s*/i.test(line) && !noteLoad) { noteLoad = line.replace(/^Carga:\s*/i, ''); return false; }
+    if (/^Amplitude:\s*/i.test(line) && !range) { range = line.replace(/^Amplitude:\s*/i, ''); return false; }
+    if (/^\s*(?:Faça a dose indicada por lado\.|Realize a dose indicada por lado\.)\s*$/i.test(line)) { side = '1'; return false; }
+    return true;
+  });
+  const numericLoad = variedLoads ? null : loads[0] ?? d.load;
+  return {sets:String(d.sets ?? ''), mode:timed ? 'seconds' : 'reps',
+    amount:String(varied ? '' : quantities[0] ?? (timed ? d.duration_sec : d.reps_fixed ?? d.reps_min) ?? ''),
+    rest:String(d.rest_set ?? ''), side,
+    load:noteLoad || (numericLoad == null ? '' : String(numericLoad) + ' kg'),
+    range, instruction:lines.join('\n').trim(), noteLoad, varied, variedLoads};
+}
+
+function lerDoseNaFase(campo) {
+  return Object.fromEntries([...campo.querySelectorAll('[data-dose-key]')].map(input =>
+    [input.dataset.doseKey, input.type === 'checkbox' ? (input.checked ? '1' : '0') : input.value]));
+}
+
+function resumoDoseNaFase(valores, inicial) {
+  const unidade = valores.mode === 'seconds' ? 's' : 'rep.';
+  const quantidade = valores.amount || (inicial.varied && valores.mode === inicial.mode ? 'variável' : '');
+  if (!valores.sets || !quantidade || valores.rest === '') return 'Definir dose';
+  return valores.sets + ' × ' + quantidade + ' ' + unidade + (valores.side === '1' ? ' por lado' : '') + ' · ' + valores.rest + ' s de repouso';
+}
+
+function aplicarDoseNaFase(info, valores) {
+  const anterior = info.prescription_defaults || {};
+  const inicial = faseDoseInicial(info);
+  const mudou = key => String(valores[key] ?? '') !== String(inicial[key] ?? '');
+  const completo = doseProtocoloCompleta(anterior);
+  const timed = valores.mode === 'seconds';
+  const sets = Number(valores.sets), amount = Number(valores.amount), rest = Number(valores.rest);
+  const quantidadeObrigatoria = !completo || mudou('mode') || mudou('amount');
+  if (!['reps','seconds'].includes(valores.mode) || !String(valores.sets).trim() || !Number.isInteger(sets) || sets < 1 ||
+      !String(valores.rest).trim() || !Number.isFinite(rest) || rest < 0 ||
+      (quantidadeObrigatoria && (!String(valores.amount).trim() || !Number.isFinite(amount) || amount <= 0 || (!timed && !Number.isInteger(amount))))) {
+    throw new Error('Indique séries, repetições ou segundos válidos e o repouso (pode ser 0).');
+  }
+  const alterarEstrutura = mudou('sets') || mudou('amount');
+  let dose = {...anterior};
+  if (!completo || mudou('mode')) {
+    if (completo && inicial.variedLoads && !mudou('load')) throw new Error('Defina a nova carga antes de alterar a unidade: existem cargas diferentes por série.');
+    dose = {...anterior, ...construirDoseIndividual({sets,mode:valores.mode,amount,rest,instruction:'Dose individual definida',previous:anterior})};
+    // A carga continua válida quando apenas se altera a unidade ou se completa a dose.
+    dose.load = anterior.load ?? null;
+    if (dose.series) dose.series = dose.series.map((s,i) => ({...s,load:anterior.series?.[i]?.load ?? anterior.load ?? null}));
+    if (anterior.rest_next != null) dose.rest_next = anterior.rest_next;
+  } else {
+    if (mudou('rest')) dose.rest_set = rest;
+    if (alterarEstrutura) {
+      dose.sets = sets;
+      const key = timed ? 'duration_series' : 'series';
+      const original = anterior[key];
+      const field = timed ? 'duration_sec' : 'reps';
+      if (Array.isArray(original) && original.length) {
+        dose[key] = Array.from({length:sets}, (_,i) => {
+          const row = {...original[Math.min(i, original.length-1)]};
+          if (mudou('amount')) row[field] = amount;
+          return row;
+        });
+      }
+      if (timed && mudou('amount') && anterior.duration_sec != null) dose.duration_sec = amount;
+      if (!timed && mudou('amount')) {
+        dose.reps_min = amount; dose.reps_max = amount; dose.reps_fixed = amount;
+        if (!dose.series?.length) dose.series = Array.from({length:sets},()=>({reps:amount,load:anterior.load ?? null}));
+      } else if (!timed && mudou('sets') && dose.series?.length) {
+        const reps = dose.series.map(s=>s.reps);
+        dose.reps_min = Math.min(...reps); dose.reps_max = Math.max(...reps);
+        dose.reps_fixed = dose.reps_min === dose.reps_max ? dose.reps_min : null;
+      }
+    }
+  }
+  // Só uma mudança explícita de carga substitui as cargas estruturadas.
+  const carga = String(valores.load || '').trim();
+  if (mudou('load')) {
+    const m = carga.match(/^(\d+(?:[.,]\d+)?)\s*(?:kg)?$/i);
+    const kg = m ? Number(m[1].replace(',','.')) : null;
+    if (m && !Number.isFinite(kg)) throw new Error('Indique uma carga válida.');
+    dose.load = kg;
+    if (Array.isArray(dose.series)) dose.series = dose.series.map(s=>({...s,load:kg}));
+    if (Array.isArray(dose.duration_series)) dose.duration_series = dose.duration_series.map(s =>
+      Object.hasOwn(s,'load') ? {...s,load:kg} : s);
+  }
+  if (!doseProtocoloCompleta(dose)) throw new Error('A dose não está completa. Confirme os valores.');
+  let instruction = String(info.doseInstruction || '');
+  if (['side','load','range','instruction'].some(mudou)) {
+    const nota = String(valores.instruction || '').trim();
+    if (valores.side === '1' && mudou('side') && /Alterne os lados\. O número indicado é o total da série\.|Faça a dose indicada por direção\./i.test(nota)) {
+      throw new Error('A indicação anterior define outra distribuição. Reveja as indicações antes de selecionar «Por lado».');
+    }
+    const notaCarga = mudou('load') ? carga : inicial.noteLoad;
+    instruction = [
+      valores.side === '1' ? 'Faça a dose indicada por lado.' : '',
+      notaCarga ? 'Carga: ' + notaCarga : '',
+      String(valores.range || '').trim() ? 'Amplitude: ' + String(valores.range).trim() : '',
+      nota,
+    ].filter(Boolean).join('\n');
+  }
+  return {dose,instruction};
+}
+
+function doseNaFaseHtml(id, info) {
+  const inicial = faseDoseInicial(info);
+  const v = {...inicial,...(info.doseDraft || {})};
+  const step = (key,label,min,delta,placeholder='') => {
+    const safeKey = escAttr(key);
+    return '<div class="gcwo-dose-field"><span class="gcwo-dose-label">' + escHtml(label) + '</span>' +
+      '<div class="gcwo-dose-stepper">' +
+      '<button type="button" data-dose-step="' + safeKey + '" data-delta="-' + delta + '" aria-label="Diminuir ' + escAttr(label) + '">−</button>' +
+      '<input type="number" min="' + min + '" step="' + (key === 'amount' && v.mode === 'seconds' || key === 'rest' ? 'any' : '1') + '" data-dose-key="' + safeKey + '" aria-label="' + escAttr(label) + '" value="' + escAttr(v[key]) + '" placeholder="' + escAttr(placeholder) + '">' +
+      '<button type="button" data-dose-step="' + safeKey + '" data-delta="' + delta + '" aria-label="Aumentar ' + escAttr(label) + '">+</button></div></div>';
   };
-  const resumo = rascunho.mode === 'seconds'
-    ? `${rascunho.sets} × ${rascunho.amount} s`
-    : `${rascunho.sets} × ${rascunho.amount}`;
-  return `<details class="gcwo-inline-dose" data-fase-dose="${escAttr(id)}" ${info.doseDraft ? 'open' : ''}>
-    <summary>${escHtml(resumo)} · Ajustar dose</summary>
-    <div class="gcwo-coifa-actions">
-      <label>Séries <input type="number" min="1" step="1" data-dose-key="sets" value="${escAttr(rascunho.sets ?? '')}"></label>
-      <label>Quantidade <input type="number" min="1" data-dose-key="amount" value="${escAttr(rascunho.amount ?? '')}"></label>
-      <label>Unidade <select data-dose-key="mode"><option value="reps">Repetições</option><option value="seconds" ${rascunho.mode === 'seconds' ? 'selected' : ''}>Segundos</option></select></label>
-    </div>
-    <details ${rascunho.rest || rascunho.instruction ? 'open' : ''}><summary>Repouso, carga e amplitude</summary>
-      <label>Repouso (s) <input type="number" min="0" data-dose-key="rest" value="${escAttr(rascunho.rest ?? '')}"></label>
-      <label>Indicações <textarea data-dose-key="instruction" rows="2">${escHtml(rascunho.instruction || '')}</textarea></label>
-    </details>
-    <p role="alert" data-dose-erro></p>
-  </details>`;
+  return '<details class="gcwo-inline-dose gcwo-dose-v2" data-fase-dose="' + escAttr(id) + '" ' + (info.doseDraft ? 'open' : '') + '>' +
+    '<summary><span data-dose-summary>' + escHtml(resumoDoseNaFase(v,inicial)) + '</span><span class="gcwo-dose-edit">Ajustar dose</span></summary>' +
+    '<div class="gcwo-dose-panel"><div class="gcwo-dose-controls">' +
+    step('sets','Séries',1,1) + step('amount','Quantidade',1,1,inicial.varied ? 'Variável' : '') +
+    '<div class="gcwo-dose-field"><span class="gcwo-dose-label">Unidade</span><input type="hidden" data-dose-key="mode" value="' + escAttr(v.mode) + '">' +
+    '<div class="gcwo-dose-units" role="group" aria-label="Unidade"><button type="button" data-dose-mode="reps" aria-pressed="' + (v.mode === 'reps') + '">Repetições</button><button type="button" data-dose-mode="seconds" aria-pressed="' + (v.mode === 'seconds') + '">Segundos</button></div></div>' +
+    step('rest','Repouso (s)',0,5) +
+    '<label class="gcwo-dose-side"><input type="checkbox" data-dose-key="side" ' + (v.side === '1' ? 'checked' : '') + '> Por lado</label></div>' +
+    (inicial.varied || inicial.variedLoads ? '<p class="gcwo-dose-hint">Dose diferenciada por série. Os valores existentes mantêm-se; preencher a quantidade ou carga variável uniformiza esse campo.</p>' : '') +
+    '<label class="gcwo-dose-line"><span><span aria-hidden="true">↔</span> Carga</span><input type="text" data-dose-key="load" value="' + escAttr(v.load) + '" placeholder="' + (inicial.variedLoads ? 'Variável por série' : 'Ex.: peso corporal, 4 kg, banda média') + '"></label>' +
+    '<label class="gcwo-dose-line"><span><span aria-hidden="true">∠</span> Amplitude</span><input type="text" data-dose-key="range" value="' + escAttr(v.range) + '" placeholder="Ex.: sem dor, 0–90°"></label>' +
+    '<label class="gcwo-dose-line gcwo-dose-notes"><span>Indicações para o doente</span><textarea rows="2" data-dose-key="instruction" placeholder="Indicações específicas para este doente…">' + escHtml(v.instruction) + '</textarea></label>' +
+    '<p role="alert" data-dose-erro class="gcwo-dose-error"></p></div></details>';
 }
 
 function validarDosesNaFase(grupos) {
+  const pendentes = [];
   for (const {ex, info} of [...grupos.values()].flat()) {
-    const campo = document.querySelector(`[data-fase-dose="${CSS.escape(ex.id)}"]`);
+    const campo = document.querySelector('[data-fase-dose="' + CSS.escape(ex.id) + '"]');
     if (!campo) return false;
     const erro = campo.querySelector('[data-dose-erro]');
     erro.textContent = '';
     if (!info.doseDraft && doseProtocoloCompleta(info.prescription_defaults)) continue;
-    const valores = Object.fromEntries([...campo.querySelectorAll('[data-dose-key]')].map(input => [input.dataset.doseKey, input.value]));
-    const dose = {...valores, rest: valores.rest || '0', instruction: valores.instruction || 'Dose individual definida'};
     try {
-      info.prescription_defaults = construirDoseIndividual({...dose, previous: info.prescription_defaults});
-      info.doseInstruction = valores.instruction.trim();
-    } catch {
+      pendentes.push({info,...aplicarDoseNaFase(info,lerDoseNaFase(campo))});
+    } catch (error) {
       campo.open = true;
-      erro.textContent = 'Indique séries e repetições ou segundos válidos.';
+      erro.textContent = error.message || 'Indique uma dose válida.';
       campo.querySelector('[data-dose-key="sets"]').focus();
       return false;
     }
   }
+  // Só atualizar a seleção quando todos os exercícios passaram a validação.
+  for (const {info,dose,instruction} of pendentes) {
+    info.prescription_defaults = dose;
+    info.doseInstruction = instruction;
+  }
   return true;
+}
+
+function ligarDoseNaFase(campo, info, onEdit) {
+  const ler = key => campo.querySelector('[data-dose-key="' + key + '"]');
+  const atualizar = () => {
+    const v = lerDoseNaFase(campo);
+    info.doseDraft = v;
+    campo.querySelector('[data-dose-summary]').textContent = resumoDoseNaFase(v,faseDoseInicial(info));
+    campo.querySelector('[data-dose-erro]').textContent = '';
+    campo.querySelectorAll('[data-dose-mode]').forEach(btn => btn.setAttribute('aria-pressed',String(btn.dataset.doseMode === v.mode)));
+    ler('amount').step = v.mode === 'seconds' ? 'any' : '1';
+    onEdit();
+  };
+  campo.addEventListener('input',atualizar);
+  campo.querySelectorAll('[data-dose-step]').forEach(btn => btn.addEventListener('click',() => {
+    const input = ler(btn.dataset.doseStep);
+    const delta = Number(btn.dataset.delta) * (btn.dataset.doseStep === 'amount' && ler('mode').value === 'seconds' ? 5 : 1);
+    const min = Number(input.min);
+    const next = Math.max(min, (input.value === '' ? 0 : Number(input.value)) + delta);
+    input.value = String(Math.round(next*1000)/1000);
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  }));
+  campo.querySelectorAll('[data-dose-mode]').forEach(btn => btn.addEventListener('click',() => {
+    const input = ler('mode');
+    if (input.value === btn.dataset.doseMode) return;
+    input.value = btn.dataset.doseMode;
+    input.dispatchEvent(new Event('input',{bubbles:true}));
+  }));
 }
 
 function passarPatologiaAoPlano(pendente) {
@@ -9123,11 +9267,10 @@ function wirePatologiaBody() {
   } else {
     host.oninput = host.onchange = null;
   }
-  host.querySelectorAll('[data-fase-dose]').forEach(campo => campo.addEventListener('input', () => {
+  host.querySelectorAll('[data-fase-dose]').forEach(campo => {
     const info = _patologia.selecionados.get(campo.dataset.faseDose);
-    info.doseDraft = Object.fromEntries([...campo.querySelectorAll('[data-dose-key]')].map(input => [input.dataset.doseKey, input.value]));
-    _patologia.coifaPlanoGuardado = false;
-  }));
+    if (info) ligarDoseNaFase(campo,info,() => { _patologia.coifaPlanoGuardado = false; });
+  });
   document.getElementById('gcwoPatAvancar')?.addEventListener('click', avancarParaPrescricaoPatologia);
 
   document.getElementById('gcwoPatCatalogFechar')?.addEventListener('click', () => {
