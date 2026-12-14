@@ -43,7 +43,6 @@ export function renderAppShell() {
     { id: "agenda",        icon: iconAgenda,       label: "Agenda" },
     { id: "gestaoagenda",  icon: iconGestaAgenda,  label: "Gestão de agenda" },
     { id: "doentes",       icon: iconDoentes,      label: "Doentes" },
-    { id: "historico",     icon: iconHistorico,    label: "Histórico" },
     ...(canAccessExercise() ? [{ id: "exercicio-clinico", icon: iconHistorico, label: "Acompanhamento Clínico" }, { id: "exercicio", icon: iconExercicio, label: "Exercício" }] : []),
     ...(canSeeEarnings ? [{ id: "financas",   icon: iconFinancas,  label: "Rendimentos" }] : []),
     ...(canSeeManagement ? [{ id: "management", icon: iconGestao,    label: "Gestão" }] : []),
@@ -75,13 +74,6 @@ export function renderAppShell() {
     `;
   } else if (currentView === "doente-panorama") {
     mainHtml = `<div id="gcDoentePanoramaRoot"></div>`;
-  } else if (currentView === "historico") {
-    mainHtml = `
-      <div class="gc-page-header">
-        <div><div class="gc-page-title">Histórico</div><div class="gc-page-sub">Últimos documentos e actividade</div></div>
-      </div>
-      <div class="gc-muted" style="margin-top:40px;text-align:center;padding:40px 0;">Em construção — disponível em breve.</div>
-    `;
   } else if (currentView === "exercicio") {
     mainHtml = `<div id="gcwoPrescricaoRoot"></div>`;
   } else if (currentView === "gestaoagenda") {

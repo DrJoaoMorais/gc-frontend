@@ -38,7 +38,7 @@ import { searchPatientsScoped }             from "./modules/db.js";
 import {
   renderAppShell,
   hydrateShellHeader
-}                                           from "./modules/shell.js?v=20261205-f3";
+}                                           from "./modules/shell.js?v=20261214-menu";
 
 // Agenda
 import {
