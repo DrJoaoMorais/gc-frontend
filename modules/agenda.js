@@ -1,9 +1,9 @@
 import { isMobileGC } from './mobile.js';
-import { refreshAgendaMessages, paintPatientMessages } from './agenda-messages.js?v=20261214-direcao';
+import { refreshAgendaMessages, paintPatientMessages } from './agenda-messages.js?v=20261214-conversas';
 import { mountClinicPicker, normalizeClinicIds } from './clinic-picker.js';
 import { assertNoBlock } from './agenda-disponibilidade.js';
 import { styleAppointment } from './marcacao-visual.js';
-import { appointmentCard, enhanceAgendaRows, selectAgendaRow } from './agenda-workspace.js?v=20261214-direcao';
+import { appointmentCard, enhanceAgendaRows, selectAgendaRow } from './agenda-workspace.js?v=20261214-conversas';
 /* ========================================================
    AGENDA.JS — Agenda, Marcações, Calendário e Google Calendar
    --------------------------------------------------------

@@ -1,4 +1,4 @@
-import { messagesHTML } from './agenda-messages.js?v=20261214-direcao';
+import { messagesHTML } from './agenda-messages.js?v=20261214-conversas';
 import { openScheduleModal } from './agenda-disponibilidade.js';
 import { icon } from './agenda-icons.js';
 import { openPatientDocuments, closePatientDocuments } from './agenda-documentos.js';

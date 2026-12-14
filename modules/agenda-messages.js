@@ -47,7 +47,19 @@ dialog.gcm::backdrop{background:#102e5166}
 .gcm [role=alert]{color:#a63626}
 .gcm .gm-list{max-height:430px;overflow:auto}
 .gcm [hidden]{display:none!important}
-@media(min-width:950px){.gm-agenda .gm-entry{display:grid;grid-template-columns:190px 1fr auto;align-items:center;gap:12px}.gm-agenda .gm-list{max-height:245px}}
+.gcm .gm-tabs{justify-content:flex-start;padding:8px 12px;gap:4px;border-bottom:1px solid #e6ecf3}
+.gcm .gm-tabs button[aria-pressed=true],#gcAgendaWorkspace .gcm .gm-tabs button[aria-pressed=true]{color:#0957ba;background:#e6f1ff;border-radius:8px;padding:7px}
+.gcm .gm-tabs button,#gcAgendaWorkspace .gcm .gm-tabs button{font-size:12px;padding:6px}
+.gcm .gm-bubble .gm-open,#gcAgendaWorkspace .gcm .gm-bubble .gm-open{display:block;width:100%;text-align:left;background:none;border:0;padding:0;white-space:normal;font:inherit;color:inherit;overflow-wrap:anywhere}
+.gcm .gm-open:hover .gm-text{text-decoration:underline}
+.gcm .gm-bubble small{display:block;font-size:12px;color:#49627a}
+.gcm .gm-bubble .gm-text{display:block;margin:6px 0}
+.gcm .gm-bubble .gm-actions{justify-content:flex-start}
+.gcm .gm-mine .gm-actions{justify-content:flex-end}
+.gcm .gm-list .gm-bubble{min-width:min(240px,85%);box-sizing:border-box}
+.gcm .gm-list{padding-block:1px}
+.gcm.gm-agenda .gm-list{max-height:300px}
+.gcm .gm-thread{max-height:42vh;overflow:auto}
 </style>`;
 export function messagesHTML(agenda=true){
   return styles+'<section id="gmInbox" class="gcm '+(agenda?'gm-agenda':'')+'">A carregar mensagens…</section>';
@@ -60,13 +72,19 @@ const topic=m=>m.patient_id?'<b>'+e(name(m))+'</b>':'<b class="gm-chip gm-genera
 const btn=(a,t,id='',cls='gm-link')=>`<button type="button" class="${cls}" data-gm="${a}" data-id="${e(id)}">${t}</button>`;
 const sender=(s,m)=>m.author_id===s.uid?'Enviado por esta conta':e(s.names.get(m.clinic_id+':'+m.author_id)||'Utilizador da clínica');
 const pending=(s,m)=>m.status==='pending'&&m.recipient_id===s.uid;
-const actions=m=>`<div class="gm-actions">${btn('reply','↩ Responder',m.id)}${btn('resolve','✓ Resolvido',m.id,'gm-link gm-ok')}</div>`;
+const archive=m=>`<button type="button" class="gm-link gm-ok" data-gm="resolve" data-id="${e(m.id)}" title="Marcar como tratada e arquivar para ambos">✓ Arquivar para ambos</button>`;
+const actions=m=>`<div class="gm-actions">${btn('reply','↩ Responder',m.id)}${archive(m)}</div>`;
 const newButton=()=>current?.members&&[...current.members.values()].some(list=>list.length)?btn('new','+ Nova mensagem','','gm-blue'):'';
 const text=m=>'<p class="gm-text">'+e(m.body)+'</p>';
 const context=m=>({pid:m.patient_id,cid:m.clinic_id,label:name(m)});
 function bubble(s,m,active){
   const mine=m.author_id===s.uid;
-  return `<div class="gm-bubble ${mine?'gm-mine':''}"><small>${sender(s,m)} · ${stamp(m.created_at)}</small>${text(m)}${active?(pending(s,m)?actions(m):'<small>A aguardar resposta</small>'):''}</div>`;
+  const recipient=e(s.names.get(m.clinic_id+':'+m.recipient_id)||'Utilizador da clínica');
+  const direction=mine?'Para '+recipient:'De '+sender(s,m);
+  const label=active?(pending(s,m)?'Por tratar':'A aguardar resposta'):'';
+  const content=`<span class="gm-row">${topic(m)}<small>${stamp(m.created_at)}</small></span><small>${direction} · ${e(clinicName(m.clinic_id))}</small><span class="gm-text">${e(m.body)}</span>`;
+  return `<div class="gm-bubble ${mine?'gm-mine':''}">${active?btn('view',content,m.id,'gm-open'):content}
+    ${active?`<div class="gm-row"><small>${label}</small>${pending(s,m)?actions(m):archive(m)}</div>`:''}</div>`;
 }
 function conversation(s,m){
   const parts=[];
@@ -77,16 +95,22 @@ function patientPanel(s,ctx){
   const rows=s.tips.filter(m=>m.patient_id===ctx.pid&&m.clinic_id===ctx.cid&&m.status==='pending');
   return `<div class="gm-row gm-head"><strong>${icon('mail')} Mensagens sobre ${e(ctx.label)}</strong>${newButton()}</div>
     <div class="gm-list">${rows.map(m=>bubble(s,m,true)).join('')||'<div class="gm-item">Sem mensagens pendentes.</div>'}</div>
-    <div class="gm-item gm-row"><small>${e(clinicName(ctx.cid))}</small>${btn('history','Histórico')}</div>`;
+    <div class="gm-item gm-row"><small>${e(clinicName(ctx.cid))}</small>${btn('history','Arquivo')}</div>`;
 }
 function paint(s){
   if(!valid(s))return;
-  const rows=s.tips.filter(m=>pending(s,m));
+  const rows=s.tips.filter(m=>m.status==='pending');
+  const received=rows.filter(m=>pending(s,m));
+  const sent=rows.filter(m=>!pending(s,m));
+  const groups={all:rows,received,sent};
+  const filter=s.filter||'all';
+  const tab=(id,label)=>`<button type="button" class="gm-link" data-gm="filter" data-id="${id}" aria-pressed="${filter===id}">${label} (${groups[id].length})</button>`;
   const hidden=s.agenda&&collapsed;
   s.host.innerHTML=`<div class="gm-row gm-head"><strong>${icon('mail')} Mensagens <span class="gm-chip">${rows.length}</span></strong>
     <div class="gm-actions">${s.agenda&&rows.length?btn('toggle',hidden?'Ver mensagens ⌄':'Recolher ⌃'):''}${newButton()}</div></div>
-    ${hidden?'':'<div class="gm-list">'+rows.map(m=>`<div class="gm-item gm-entry"><div class="gm-row">${topic(m)}<small>${stamp(m.created_at)}</small></div><div>${text(m)}<small>De ${sender(s,m)} · ${e(clinicName(m.clinic_id))}</small></div>${actions(m)}</div>`).join('')+'</div>'}
-    <div class="gm-item gm-row"><small>${rows.length?rows.length+' por tratar':'Sem mensagens pendentes'}</small>${btn('history',icon('clock')+' Histórico')}</div>`;
+    ${hidden||!rows.length?'':`<div class="gm-row gm-tabs">${tab('all','Em aberto')}${tab('received','Recebidas')}${tab('sent','Enviadas')}</div>
+    <div class="gm-list">${groups[filter].map(m=>'<div class="gm-entry">'+bubble(s,m,true)+'</div>').join('')||'<div class="gm-item">Sem mensagens nesta lista.</div>'}</div>`}
+    <div class="gm-item gm-row"><small>${rows.length?received.length+' por tratar · '+sent.length+' a aguardar resposta':'Sem conversas em aberto'}</small>${btn('history',icon('clock')+' Arquivo')}</div>`;
   s.host.onclick=ev=>handle(s,ev);
   paintPatientMessages();
 }
@@ -106,7 +130,7 @@ export function paintPatientMessages(){
       node.innerHTML=patientPanel(s,ctx);
       node.onclick=ev=>handle(s,ev,ctx);
     }else{
-      const n=s.tips.filter(m=>pending(s,m)&&m.patient_id===pid&&m.clinic_id===cid).length;
+      const n=s.tips.filter(m=>m.status==='pending'&&m.patient_id===pid&&m.clinic_id===cid).length;
       node.innerHTML=n||s.agenda?icon('mail')+(n?' '+n:''):'';
       node.classList.toggle('gm-badge',!!node.innerHTML);
       if(s.agenda)node.onclick=ev=>{ev.stopPropagation();popup(s,'Mensagens',patientPanel(s,ctx),ctx)};
@@ -173,15 +197,16 @@ function handle(s,ev,ctx){
   const m=s.byId.get(b.dataset.id);
   switch(b.dataset.gm){
     case 'close':s.dialog.close();break;
+    case 'filter':s.filter=b.dataset.id;paint(s);break;
     case 'toggle':collapsed=!collapsed;paint(s);break;
     case 'new':compose(s,ctx);break;
     case 'reply':compose(s,context(m),m);break;
     case 'history':{
-      const list=s.tips.filter(x=>!ctx||(x.patient_id===ctx.pid&&x.clinic_id===ctx.cid));
-      popup(s,'Histórico',list.map(x=>`<div class="gm-item"><div class="gm-row">${topic(x)}<small>${e(clinicName(x.clinic_id))} · ${x.status==='resolved'?'Resolvida':pending(s,x)?'Por tratar':'Enviada'}</small></div>${text(x)}<div class="gm-row"><small>${stamp(x.created_at)}</small>${btn('view','Ver conversa →',x.id)}</div></div>`).join('')||'<div class="gm-item">Sem mensagens.</div>',ctx);
+      const list=s.tips.filter(x=>x.status==='resolved'&&(!ctx||(x.patient_id===ctx.pid&&x.clinic_id===ctx.cid)));
+      popup(s,'Arquivo · Conversas tratadas',list.map(x=>`<div class="gm-item">${bubble(s,x,false)}<div class="gm-row">${btn('view','Ver conversa →',x.id)}${btn('reopen','Reabrir',x.id)}</div></div>`).join('')||'<div class="gm-item">Sem conversas arquivadas.</div>',ctx);
       break;
     }
-    case 'view':popup(s,m.patient_id?name(m):'Geral',conversation(s,m)+(pending(s,m)?actions(m):m.status==='resolved'?btn('reopen','Reabrir',m.id):''),ctx);break;
+    case 'view':if(pending(s,m)){compose(s,context(m),m);break}popup(s,m.patient_id?name(m):'Geral',conversation(s,m)+(m.status==='resolved'?btn('reopen','Reabrir',m.id):archive(m)),ctx);break;
     case 'resolve':case 'reopen':changeStatus(s,m,b);break;
   }
 }
@@ -196,14 +221,14 @@ async function changeStatus(s,m,b){
 }
 function compose(s,ctx,m){
   const clinics=ctx?[ctx.cid]:s.ids;
-  const d=popup(s,m?'Responder':'Nova mensagem',`${m?conversation(s,m):''}
+  const d=popup(s,m?'Responder':'Nova mensagem',`${m?'<div class="gm-thread">'+conversation(s,m)+'</div>':''}
     <form>
-    <label>Clínica<select name="clinic" required ${ctx?'disabled':''}>${clinics.length>1?'<option value="">Escolher clínica</option>':''}${clinics.map(c=>`<option value="${e(c)}">${e(clinicName(c))}</option>`).join('')}</select></label>
+    <div ${m?'hidden':''}><label>Clínica<select name="clinic" required ${ctx?'disabled':''}>${clinics.length>1?'<option value="">Escolher clínica</option>':''}${clinics.map(c=>`<option value="${e(c)}">${e(clinicName(c))}</option>`).join('')}</select></label>
     <label>Para<select required name="recipient" ${m?'disabled':''}></select></label>
     ${ctx?'<b>'+e(ctx.pid?ctx.label:'Geral')+'</b>':'<label>Doente (opcional)<input autocomplete="off" name="patient" placeholder="Deixar vazio para mensagem geral"></label><div data-found></div>'}
-    <label>Mensagem<textarea name="body" required maxlength="5000" rows="4"></textarea></label>
+    </div><label>${m?'Resposta':'Mensagem'}<textarea name="body" required maxlength="5000" rows="4"></textarea></label>
     <small>Mensagem interna · O doente associado não recebe esta mensagem.</small><p role="alert"></p>
-    <div class="gm-actions">${btn('close','Cancelar')}<button class="gm-blue" type="submit">Enviar mensagem</button></div></form>`,ctx);
+    <div class="gm-actions">${m?archive(m):''}${btn('close','Cancelar')}<button class="gm-blue" type="submit">Enviar mensagem</button></div></form>`,ctx);
   const f=d.querySelector('form'),{clinic,recipient,patient,body}=f.elements;
   const results=f.querySelector('[data-found]'),error=f.querySelector('[role=alert]');
   let pid=ctx?.pid||null,ticket=0,timer;
@@ -221,6 +246,7 @@ function compose(s,ctx,m){
     error.textContent=clinic.value&&!choices.length?'Destinatário indisponível nesta clínica.':'';
   };
   clinic.onchange();
+  if(m){const thread=d.querySelector('.gm-thread');thread.scrollTop=thread.scrollHeight;body.focus()}
   if(patient)patient.oninput=()=>{
     const version=++ticket;
     pid=null;results.replaceChildren();clearTimeout(timer);

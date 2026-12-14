@@ -7,7 +7,7 @@ const errors=[];p.on('pageerror',err=>errors.push(err.message))
 await p.route('**/*',r=>{let path=new URL(r.request().url()).pathname;if(path==='/')return r.fulfill({contentType:'text/html',body:'<meta charset=utf-8><style>body{background:#eff4fa;color:#102e51;font:15px/1.45 Arial;padding:20px}*{box-sizing:border-box}</style>'});if(!path.startsWith('/modules/'))return r.abort();return r.fulfill({path:base+path,contentType:'text/javascript'})})
 await p.goto('https://test.invalid/')
 await p.evaluate(async()=>{
-const h=await import('/modules/home-dashboard.js'),rx=await import('/modules/home-reception.js?v=20261214-direcao')
+const h=await import('/modules/home-dashboard.js'),rx=await import('/modules/home-reception.js?v=20261214-conversas')
 Object.assign(G,{role:'administrativo',sessionUser:{id:'test'},selectedDayISO:'2026-12-14',clinicsById:{a:{name:'Clínica Porto'}}})
 window.sb={from(t){
 const day='2026-12-15',date=day+'T09:30:00'
@@ -20,7 +20,7 @@ q.eq=(k,v)=>{if(k==='patient_id')q.data=q.data.filter(x=>x.patient_id===v);retur
 return q}}
 document.body.innerHTML='<style>'+h.homeDashboardStyles()+'</style>'+h.homeDashboardHtml()
 gcHomeClinicSelect.textContent='Clínica Porto · Demonstração com dados fictícios'
-window.M=await import('/modules/agenda-messages.js?v=20261214-direcao')
+window.M=await import('/modules/agenda-messages.js?v=20261214-conversas')
 window.H=h
 window.rows=[{id:'one',author_id:'doc',recipient_id:'test',clinic_id:'a',patient_id:'1',patients:{full_name:'Ana Martins'},body:'Entregar o relatório',status:'pending',created_at:new Date().toISOString()}]
 const from=sb.from
@@ -55,13 +55,27 @@ assert.deepEqual(await p.locator('dialog select[name=recipient] option').evaluat
 await p.selectOption('dialog select[name=recipient]','doc')
 await p.fill('dialog textarea','Pergunta geral');await p.click('dialog [type=submit]')
 assert(await p.evaluate(()=>rows[0].patient_id===null&&rows[2].reply_to==='one'&&rows[2].patient_id==='1'))
+if(process.env.GC_PREVIEW)await p.locator("#gmInbox").screenshot({path:process.env.GC_PREVIEW})
+assert.equal(await p.locator('#gmInbox .gm-mine').count(),3)
+await p.click('[data-gm=filter][data-id=received]')
+assert.equal(await p.locator('#gmInbox .gm-entry').count(),0)
+await p.click('[data-gm=filter][data-id=sent]')
+await p.locator('#gmInbox .gm-open').last().click()
+assert((await p.innerText('dialog')).includes('Entregar o relatório'))
+await p.click('dialog [data-gm=close]')
+await p.locator('#gmInbox [data-gm=resolve]').first().click()
+assert.equal(await p.locator('#gmInbox .gm-entry').count(),2)
+await p.click('[data-gm=history]')
+assert((await p.innerText('dialog')).includes('Pergunta geral'))
+await p.click('dialog [data-gm=reopen]')
+assert.equal(await p.locator('#gmInbox .gm-entry').count(),3)
 await p.evaluate(async()=>{G.role='super_admin';G.sessionUser.id='doc';document.body.innerHTML=H.homeDashboardHtml();await M.loadMessages(['a'])})
 assert.equal(await p.locator('.gm-entry').count(),2)
-await p.evaluate(async()=>{const A=await import('/modules/agenda-workspace.js?v=20261214-direcao');G.activeClinicId='a';G.agendaClinicIds=['a'];document.body.innerHTML=A.agendaWorkspaceHTML();document.querySelector('#gmInbox').insertAdjacentHTML('afterend','<ul>'+A.appointmentCard({id:'r',patient_id:'1',clinic_id:'a'},{patient:{full_name:'Ana'},statusHTML:''})+'</ul>');await M.refreshAgendaMessages()})
+await p.evaluate(async()=>{const A=await import('/modules/agenda-workspace.js?v=20261214-conversas');G.activeClinicId='a';G.agendaClinicIds=['a'];document.body.innerHTML=A.agendaWorkspaceHTML();document.querySelector('#gmInbox').insertAdjacentHTML('afterend','<ul>'+A.appointmentCard({id:'r',patient_id:'1',clinic_id:'a'},{patient:{full_name:'Ana'},statusHTML:''})+'</ul>');await M.refreshAgendaMessages()})
 await p.click('[data-gm=toggle]');await p.click('[data-gm=toggle]')
 await p.click('button[data-gm-patient]');await p.click('dialog [data-gm=resolve]')
 assert.equal(await p.locator('.gm-entry').count(),1)
-await p.click('[data-gm=history]');await p.locator('dialog [data-gm=view]').nth(1).click()
+await p.click('[data-gm=history]');await p.locator('dialog [data-gm=view]').first().click()
 assert((await p.innerText('dialog')).includes('Recebido'))
 await p.evaluate(async()=>{G.activeClinicId='b';G.agendaClinicIds=['b'];await M.refreshAgendaMessages()})
 assert.equal(await p.locator('dialog[open]').count(),0);assert.equal(await p.locator('.gm-entry').count(),0)
