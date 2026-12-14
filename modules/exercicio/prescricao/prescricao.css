@@ -2192,3 +2192,41 @@ details.gcwo-gym-catalog:not([open])>:not(summary),details.gcwo-exercicio-expand
 .gcwo-coifa-exercise-head .gcwo-procurar-catalogo { display:inline-flex; align-items:center; gap:7px; border-color:#c5d6ef; background:#edf4ff; color:#17467b; }
 .gcwo-coifa-exercise-head .gcwo-procurar-catalogo:hover { background:#dfeaff; }
 .gcwo-coifa-seguimento:empty { display:none; }
+
+
+/* Editor individual da fase de patologia (isolado do catálogo e do treino físico). */
+.gcwo-pat-exercicio-row:has(.gcwo-dose-v2){align-items:flex-start}
+.gcwo-pat-exercicio-info:has(.gcwo-dose-v2){flex:1}
+.gcwo-dose-v2{width:100%;margin-top:5px;color:#14243d;min-width:0}
+.gcwo-dose-v2>summary{cursor:pointer;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;font-weight:650;color:#1d56d4;padding:6px 9px;border:1px solid #d5e0f2;border-radius:8px;background:#f4f7fc;list-style:none;width:fit-content;max-width:100%}
+.gcwo-dose-v2>summary::-webkit-details-marker{display:none}
+.gcwo-dose-v2>summary::before{content:'›';font-size:17px;line-height:1;transition:transform .12s}
+.gcwo-dose-v2[open]>summary::before{transform:rotate(90deg)}
+.gcwo-dose-v2 .gcwo-dose-edit{color:#53647d;font-size:11px;font-weight:500}
+.gcwo-dose-v2 .gcwo-dose-panel{margin-top:8px;display:grid;gap:8px}
+.gcwo-dose-v2 .gcwo-dose-controls{display:flex;flex-wrap:wrap;align-items:flex-end;gap:9px;padding:10px;background:#edf3fb;border-radius:10px}
+.gcwo-dose-v2 .gcwo-dose-field{flex:1 1 98px;min-width:0}
+.gcwo-dose-v2 .gcwo-dose-field:has(.gcwo-dose-units){flex:1.55 1 160px}
+.gcwo-dose-v2 .gcwo-dose-label{font-size:11px;font-weight:700;display:block;margin-bottom:5px}
+.gcwo-dose-v2 .gcwo-dose-stepper,.gcwo-dose-v2 .gcwo-dose-units{display:flex;min-width:0;align-items:stretch;border:1px solid #aebed9;border-radius:8px;overflow:hidden;background:#fff;min-height:36px}
+.gcwo-dose-v2 .gcwo-dose-stepper button,.gcwo-dose-v2 .gcwo-dose-units button{border:0;border-radius:0;cursor:pointer;background:#f3f6fb;color:#14243d;font:inherit;font-weight:650;padding:0;min-height:36px}
+.gcwo-dose-v2 .gcwo-dose-stepper button{flex:0 0 29px;font-size:19px}
+.gcwo-dose-v2 .gcwo-dose-stepper button:hover,.gcwo-dose-v2 .gcwo-dose-units button:hover{background:#e2ebfa}
+.gcwo-dose-v2 .gcwo-dose-stepper input{flex:1;width:0;min-width:0;border:0;border-radius:0;padding:0 2px;background:#fff;font-size:16px;font-weight:750;color:#14243d;text-align:center;appearance:textfield;-moz-appearance:textfield}
+.gcwo-dose-v2 .gcwo-dose-stepper input::-webkit-inner-spin-button,.gcwo-dose-v2 .gcwo-dose-stepper input::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.gcwo-dose-v2 .gcwo-dose-stepper input::placeholder{font-size:10px;font-weight:500}
+.gcwo-dose-v2 .gcwo-dose-units button{flex:1;padding:0 7px;font-size:11px;white-space:nowrap;background:#fff}
+.gcwo-dose-v2 .gcwo-dose-units button[aria-pressed=true]{background:#1d55d8;color:#fff}
+.gcwo-dose-v2 .gcwo-dose-side{display:flex;align-items:center;gap:5px;font-size:12px;font-weight:600;white-space:nowrap;min-height:36px;cursor:pointer}
+.gcwo-dose-v2 .gcwo-dose-side input{width:17px;height:17px;accent-color:#1d55d8}
+.gcwo-dose-v2 .gcwo-dose-line{display:grid;grid-template-columns:minmax(105px,145px) minmax(0,1fr);align-items:center;gap:8px;padding:7px 9px;border:1px solid #d8e2f1;border-radius:9px;background:#fff;font-size:12px;font-weight:650}
+.gcwo-dose-v2 .gcwo-dose-line>span>span{color:#1d55d8;font-size:16px;margin-right:4px}
+.gcwo-dose-v2 .gcwo-dose-line>input,.gcwo-dose-v2 .gcwo-dose-line>textarea{box-sizing:border-box;width:100%;min-width:0;border:1px solid #b5c3d9;border-radius:7px;background:#fff;color:#14243d;padding:8px 9px;font:inherit;font-weight:400}
+.gcwo-dose-v2 .gcwo-dose-line>textarea{min-height:58px;resize:vertical}
+.gcwo-dose-v2 .gcwo-dose-notes{align-items:start}
+.gcwo-dose-v2 .gcwo-dose-notes>span{padding-top:7px}
+.gcwo-dose-v2 .gcwo-dose-hint,.gcwo-dose-v2 .gcwo-dose-error{margin:0;font-size:11px;line-height:1.4;color:#53647d}
+.gcwo-dose-v2 .gcwo-dose-error{color:#b91c1c}
+.gcwo-dose-v2 .gcwo-dose-error:empty{display:none}
+.gcwo-dose-v2 :is(button,input,textarea,summary):focus-visible{outline:2px solid #2463eb;outline-offset:-2px}
+@media(max-width:600px){.gcwo-dose-v2 .gcwo-dose-line{grid-template-columns:1fr;gap:4px}.gcwo-dose-v2 .gcwo-dose-notes>span{padding-top:0}.gcwo-dose-v2 .gcwo-dose-controls{gap:7px;padding:8px}.gcwo-dose-v2 .gcwo-dose-field{flex-basis:87px}.gcwo-dose-v2 .gcwo-dose-side{flex:1 1 80px}}
