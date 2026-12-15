@@ -60,6 +60,33 @@ dialog.gcm::backdrop{background:#102e5166}
 .gcm .gm-list{padding-block:1px}
 .gcm.gm-agenda .gm-list{max-height:300px}
 .gcm .gm-thread{max-height:42vh;overflow:auto}
+.gcm .gm-inbox-layout{display:flex;flex-wrap:wrap;min-width:0;align-items:stretch}
+.gcm .gm-conversations{flex:1 1 190px;min-width:0;max-height:300px;overflow:auto;padding:6px;box-sizing:border-box;background:#f8fbff}
+.gcm .gm-chat{flex:2 1 310px;min-width:0;display:flex;flex-direction:column;border-left:1px solid #e6ecf3;box-sizing:border-box}
+.gcm button.gm-preview,#gcAgendaWorkspace .gcm button.gm-preview{display:block;width:100%;text-align:left;color:#132f50;font:inherit;background:white;border:1px solid #e6ecf3;border-radius:9px;padding:8px 10px;margin-bottom:5px;min-width:0;box-sizing:border-box}
+.gcm button.gm-preview[aria-pressed=true],#gcAgendaWorkspace .gcm button.gm-preview[aria-pressed=true]{background:#e8f2ff;border-color:#96baf0}
+.gcm .gm-preview-top{display:flex;align-items:baseline;gap:6px;justify-content:space-between}
+.gcm .gm-preview-top b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.gcm .gm-preview-top small{font-size:10px;white-space:nowrap;flex-shrink:0}
+.gcm .gm-preview small.gm-preview-meta{display:block;font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin:3px 0}
+.gcm .gm-preview-text{display:block;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gcm .gm-direction{font-size:10px;font-weight:650;color:#1158ac}
+.gcm .gm-direction.gm-out{color:#08705b}
+.gcm .gm-chat-head{padding:10px 12px;border-bottom:1px solid #e6ecf3}
+.gcm .gm-chat-head small{display:block;margin-top:3px}
+.gcm .gm-chat-body{flex:1;min-height:80px;max-height:250px;overflow:auto;padding:2px 0}
+.gcm .gm-chat-body .gm-bubble{min-width:0;max-width:90%;margin:8px 12px;padding:9px 11px;box-sizing:border-box}
+.gcm .gm-chat-body .gm-mine{margin-left:auto}
+.gcm .gm-chat-footer{padding:8px 12px;border-top:1px solid #e6ecf3}
+.gcm:not(.gm-agenda) .gm-conversations{max-height:150px}
+.gcm:not(.gm-agenda) .gm-chat-body{max-height:210px}
+.gcm .gm-inbox-layout:has(.gm-conversations){container-type:inline-size}
+@container(max-width:540px){
+  .gcm .gm-conversations{flex:1 1 100%;max-height:145px;border-bottom:1px solid #e6ecf3}
+  .gcm .gm-chat{flex:1 1 100%;border-left:0}
+  .gcm .gm-chat-body{max-height:210px}
+}
+
 </style>`;
 export function messagesHTML(agenda=true){
   return styles+'<section id="gmInbox" class="gcm '+(agenda?'gm-agenda':'')+'">A carregar mensagens…</section>';
@@ -97,6 +124,31 @@ function patientPanel(s,ctx){
     <div class="gm-list">${rows.map(m=>bubble(s,m,true)).join('')||'<div class="gm-item">Sem mensagens pendentes.</div>'}</div>
     <div class="gm-item gm-row"><small>${e(clinicName(ctx.cid))}</small>${btn('history','Arquivo')}</div>`;
 }
+function preview(s,m,selected){
+  const mine=m.author_id===s.uid;
+  const peerId=mine?m.recipient_id:m.author_id;
+  const peer=s.names.get(m.clinic_id+':'+peerId)||'Utilizador da clínica';
+  const heading=m.patient_id?name(m):peer;
+  const label=mine?'Enviada · A aguardar resposta':'Recebida · Por tratar';
+  return `<button type="button" class="gm-preview" data-gm="select" data-id="${e(m.id)}" aria-pressed="${selected}">
+    <span class="gm-preview-top"><b>${e(heading)}</b><small>${stamp(m.created_at)}</small></span>
+    <small class="gm-preview-meta">${e(clinicName(m.clinic_id))}${m.patient_id?' · '+e(peer):' · Geral'}</small>
+    <span class="gm-direction ${mine?'gm-out':''}">${label}</span>
+    <span class="gm-preview-text">${e(m.body)}</span></button>`;
+}
+function inbox(s,rows){
+  if(!rows.length)return '<div class="gm-item">Sem mensagens nesta lista.</div>';
+  const selected=rows.find(m=>m.id===s.selected)||rows[0];
+  s.selected=selected.id;
+  const mine=selected.author_id===s.uid;
+  const peer=s.names.get(selected.clinic_id+':'+(mine?selected.recipient_id:selected.author_id))||'Utilizador da clínica';
+  return `<div class="gm-inbox-layout"><div class="gm-conversations" aria-label="Conversas em aberto">${rows.map(m=>preview(s,m,m.id===selected.id)).join('')}</div>
+    <section class="gm-chat" aria-label="Conversa selecionada">
+      <div class="gm-chat-head"><b>${e(selected.patient_id?name(selected):peer)}</b><small>${e(clinicName(selected.clinic_id))} · ${e(selected.patient_id?peer:'Geral')}</small></div>
+      <div class="gm-chat-body">${conversation(s,selected)}</div>
+      <div class="gm-chat-footer gm-row"><small>${pending(s,selected)?'Por tratar':'A aguardar resposta'}</small>${pending(s,selected)?actions(selected):archive(selected)}</div>
+    </section></div>`;
+}
 function paint(s){
   if(!valid(s))return;
   const rows=s.tips.filter(m=>m.status==='pending');
@@ -108,10 +160,11 @@ function paint(s){
   const hidden=s.agenda&&collapsed;
   s.host.innerHTML=`<div class="gm-row gm-head"><strong>${icon('mail')} Mensagens <span class="gm-chip">${rows.length}</span></strong>
     <div class="gm-actions">${s.agenda&&rows.length?btn('toggle',hidden?'Ver mensagens ⌄':'Recolher ⌃'):''}${newButton()}</div></div>
-    ${hidden||!rows.length?'':`<div class="gm-row gm-tabs">${tab('all','Em aberto')}${tab('received','Recebidas')}${tab('sent','Enviadas')}</div>
-    <div class="gm-list">${groups[filter].map(m=>'<div class="gm-entry">'+bubble(s,m,true)+'</div>').join('')||'<div class="gm-item">Sem mensagens nesta lista.</div>'}</div>`}
+    ${hidden||!rows.length?'':`<div class="gm-row gm-tabs">${tab('all','Em aberto')}${tab('received','Recebidas')}${tab('sent','Enviadas')}</div>${inbox(s,groups[filter])}`}
     <div class="gm-item gm-row"><small>${rows.length?received.length+' por tratar · '+sent.length+' a aguardar resposta':'Sem conversas em aberto'}</small>${btn('history',icon('clock')+' Arquivo')}</div>`;
   s.host.onclick=ev=>handle(s,ev);
+  const thread=s.host.querySelector('.gm-chat-body');
+  if(thread)thread.scrollTop=thread.scrollHeight;
   paintPatientMessages();
 }
 export function paintPatientMessages(){
@@ -198,6 +251,7 @@ function handle(s,ev,ctx){
   switch(b.dataset.gm){
     case 'close':s.dialog.close();break;
     case 'filter':s.filter=b.dataset.id;paint(s);break;
+    case 'select':if(m&&m.status==='pending'){s.selected=m.id;paint(s);[...s.host.querySelectorAll('.gm-preview')].find(x=>x.dataset.id===String(m.id))?.focus({preventScroll:true});}break;
     case 'toggle':collapsed=!collapsed;paint(s);break;
     case 'new':compose(s,ctx);break;
     case 'reply':compose(s,context(m),m);break;
