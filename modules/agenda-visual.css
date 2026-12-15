@@ -46,10 +46,10 @@
 @media(max-width:1250px){#gcAgendaWorkspace:has(#awDocuments:not([hidden])){grid-template-columns:minmax(0,1fr) 350px}#gcAgendaWorkspace .aw-approved-header{grid-template-columns:110px 180px;gap:12px}#gcAgendaWorkspace .aw-header-controls{grid-column:1/-1}#gcAgendaWorkspace .aw-row-main,#gcAgendaWorkspace .aw-table-head{grid-template-columns:80px minmax(135px,1fr) 90px 125px 28px 30px 35px 40px;min-width:710px}#gcAgendaWorkspace .aw-list{max-height:65vh}}
 @media(max-width:800px){#gcAgendaWorkspace:has(#awDocuments:not([hidden])){grid-template-columns:minmax(0,1fr)}#gcAgendaWorkspace #awDocuments{position:relative;max-height:none}#gcAgendaWorkspace .aw-approved-header{grid-template-columns:110px minmax(160px,1fr)}#gcAgendaWorkspace .aw-dates{flex-wrap:wrap}#gcAgendaWorkspace .aw-main-actions{flex-wrap:wrap}#gcAgendaWorkspace #awFinanceBody{width:90vw}}
 
-/* Proporções da referência; sem expandir o cabeçalho quando o painel fecha. */
+/* Expandir a Agenda quando o painel de documentos está fechado. */
 body:has(#gcAgendaWorkspace) .gc-content{padding:14px 16px;background:linear-gradient(120deg,#edf4f9,#f4f7fa)}
 #gcAgendaWorkspace{max-width:1500px;gap:24px;margin:0}
-#gcAgendaWorkspace:not(:has(#awDocuments:not([hidden]))){max-width:1000px}
+#gcAgendaWorkspace:not(:has(#awDocuments:not([hidden]))){width:100%;max-width:none;grid-template-columns:minmax(0,1fr)}
 #gcAgendaWorkspace:has(#awDocuments:not([hidden])){grid-template-columns:minmax(0,1fr) minmax(385px,30%)}
 #gcAgendaWorkspace .aw-approved-header{grid-template-columns:minmax(130px,.85fr) minmax(190px,1fr) minmax(390px,2fr);gap:24px;min-height:156px;margin:8px 4px 14px}
 #gcAgendaWorkspace .aw-title h1{font-size:28px;letter-spacing:-.7px}
