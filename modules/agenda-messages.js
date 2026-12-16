@@ -87,11 +87,19 @@ dialog.gcm::backdrop{background:#102e5166}
   .gcm .gm-chat-body{max-height:210px}
 }
 
+
+.gcm.gm-agenda .gm-panel-switch{display:flex;align-items:center;gap:4px;flex-wrap:wrap;min-width:0}
+.gcm.gm-agenda .gm-panel-switch button,#gcAgendaWorkspace .gcm.gm-agenda .gm-panel-switch button{font-size:14px;min-height:32px;padding:7px 10px;border:1px solid transparent;background:transparent;color:#132f50;white-space:nowrap;gap:5px}
+.gcm.gm-agenda .gm-panel-switch button[aria-expanded=true],#gcAgendaWorkspace .gcm.gm-agenda .gm-panel-switch button[aria-expanded=true]{background:white;border-color:#cfe0f5;font-weight:700}
+.gcm.gm-agenda .gm-panel-switch .gm-chip{margin-left:2px}
+.gcm.gm-agenda .gm-week-panel{padding:10px 12px 0;min-width:0;border-top:1px solid #e6ecf3}
+.gcm.gm-agenda .gm-week-meta{padding:0 2px 8px;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.gcm.gm-agenda .gm-week-host [data-aw-week-day]:focus-visible,.gcm.gm-agenda .gm-week-host [data-aw-week-appt]:focus-visible{outline:2px solid #1761b8;outline-offset:-2px}
 </style>`;
 export function messagesHTML(agenda=true){
   return styles+'<section id="gmInbox" class="gcm '+(agenda?'gm-agenda':'')+'">A carregar mensagens…</section>';
 }
-let current,collapsed=false;
+let current,agendaTab='messages';
 const valid=s=>current===s && s.host.isConnected && G.sessionUser?.id===s.uid;
 const stamp=v=>new Date(v).toLocaleString('pt-PT',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});
 const name=m=>m.patients?.full_name||'Doente associado';
@@ -149,6 +157,42 @@ function inbox(s,rows){
       <div class="gm-chat-footer gm-row"><small>${pending(s,selected)?'Por tratar':'A aguardar resposta'}</small>${pending(s,selected)?actions(selected):archive(selected)}</div>
     </section></div>`;
 }
+
+function agendaPanel(s,count,body){
+  if(!valid(s))return;
+  const panel=(id,label)=>`<button type="button" class="gm-panel-tab" data-gm="panel" data-id="${id}" aria-expanded="${agendaTab===id}" aria-controls="gmAgendaPanelBody">${label}</button>`;
+  s.host.innerHTML=`<div class="gm-row gm-head"><div class="gm-panel-switch" aria-label="Painéis da Agenda">${panel('messages',icon('mail')+' Mensagens <span class="gm-chip">'+count+'</span>')}${panel('calendar',icon('calendar')+' Calendário semanal')}</div>
+    <div class="gm-actions">${agendaTab!=='closed'?btn('panel','Recolher ⌃','closed'):''}${agendaTab==='messages'?newButton():''}</div></div>
+    <div id="gmAgendaPanelBody" ${agendaTab==='closed'?'hidden':''}>${agendaTab==='messages'?body:agendaTab==='calendar'?'<div class="gm-week-panel"><div class="gm-week-meta"><small>Semana do dia selecionado · Selecione um dia ou uma marcação para consultar a Agenda.</small><div class="gm-actions">'+btn('week-shift','‹ Semana anterior','-7')+btn('week-shift','Semana seguinte ›','7')+'</div></div><div class="gm-week-host" aria-live="polite">A carregar semana…</div></div>':''}</div>`;
+  s.host.onclick=ev=>handle(s,ev);
+  if(agendaTab==='calendar')loadWeeklyPanel(s);
+}
+function chooseAgendaDay(s,day){
+  if(!valid(s)||!/^\d{4}-\d{2}-\d{2}$/.test(day))return;
+  const input=document.querySelector('#gcAgendaWorkspace #awDate');
+  if(!input)return;
+  input.value=day;
+  input.dispatchEvent(new Event('change'));
+}
+async function loadWeeklyPanel(s){
+  const host=s.host.querySelector('.gm-week-host'),day=G.selectedDayISO;
+  if(!host)return;
+  const scope=messageScope();
+  const isCurrent=()=>valid(s)&&agendaTab==='calendar'&&host.isConnected&&s.host.contains(host)&&G.selectedDayISO===day&&messageScope()===scope;
+  try{
+    const {renderAgendaWeeklyCalendar}=await import('./gestaoagenda.js?v=20261216-week-tabs');
+    if(!isCurrent())return;
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(day)){host.textContent='Dia inválido.';return;}
+    await renderAgendaWeeklyCalendar({host,day,ids:s.ids,isCurrent,onSelectDay:iso=>{if(isCurrent())chooseAgendaDay(s,iso)}});
+  }catch(err){
+    if(isCurrent())host.textContent='Não foi possível carregar o calendário. Reabra a aba para tentar novamente.';
+  }
+}
+function repaintAgendaPanel(s){
+  if(s.tips)paint(s);
+  else agendaPanel(s,'—',s.failed?'<div class="gm-item">Mensagens indisponíveis. '+btn('retry','Tentar novamente')+'</div>':'<div class="gm-item">A carregar mensagens…</div>');
+}
+
 function paint(s){
   if(!valid(s))return;
   const rows=s.tips.filter(m=>m.status==='pending');
@@ -157,12 +201,13 @@ function paint(s){
   const groups={all:rows,received,sent};
   const filter=s.filter||'all';
   const tab=(id,label)=>`<button type="button" class="gm-link" data-gm="filter" data-id="${id}" aria-pressed="${filter===id}">${label} (${groups[id].length})</button>`;
-  const hidden=s.agenda&&collapsed;
-  s.host.innerHTML=`<div class="gm-row gm-head"><strong>${icon('mail')} Mensagens <span class="gm-chip">${rows.length}</span></strong>
-    <div class="gm-actions">${s.agenda&&rows.length?btn('toggle',hidden?'Ver mensagens ⌄':'Recolher ⌃'):''}${newButton()}</div></div>
-    ${hidden||!rows.length?'':`<div class="gm-row gm-tabs">${tab('all','Em aberto')}${tab('received','Recebidas')}${tab('sent','Enviadas')}</div>${inbox(s,groups[filter])}`}
+  const body=`${!rows.length?'':`<div class="gm-row gm-tabs">${tab('all','Em aberto')}${tab('received','Recebidas')}${tab('sent','Enviadas')}</div>${inbox(s,groups[filter])}`}
     <div class="gm-item gm-row"><small>${rows.length?received.length+' por tratar · '+sent.length+' a aguardar resposta':'Sem conversas em aberto'}</small>${btn('history',icon('clock')+' Arquivo')}</div>`;
-  s.host.onclick=ev=>handle(s,ev);
+  if(s.agenda)agendaPanel(s,rows.length,body);
+  else{
+    s.host.innerHTML=`<div class="gm-row gm-head"><strong>${icon('mail')} Mensagens <span class="gm-chip">${rows.length}</span></strong><div class="gm-actions">${newButton()}</div></div>${body}`;
+    s.host.onclick=ev=>handle(s,ev);
+  }
   const thread=s.host.querySelector('.gm-chat-body');
   if(thread)thread.scrollTop=thread.scrollHeight;
   paintPatientMessages();
@@ -205,6 +250,7 @@ export async function loadMessages(ids,agenda=false){
   const s=current={ids,agenda,host,uid,names:new Map()};
   host.textContent='A carregar mensagens…';
   if(!uid||!ids.length){host.textContent='Selecione uma clínica.';return}
+  if(agenda)agendaPanel(s,'—','<div class="gm-item">A carregar mensagens…</div>');
   try{
     const rows=[];
     const members=await Promise.all(ids.map(async cid=>[cid,await messageMembers(cid).catch(()=>[])]));
@@ -225,8 +271,11 @@ export async function loadMessages(ids,agenda=false){
   }catch{
     if(valid(s)){
       s.failed=true;
-      host.innerHTML='<div class="gm-item">Mensagens indisponíveis. '+btn('retry','Tentar novamente')+'</div>';
-      host.onclick=()=>loadMessages(ids,agenda);
+      if(agenda)repaintAgendaPanel(s);
+      else{
+        host.innerHTML='<div class="gm-item">Mensagens indisponíveis. '+btn('retry','Tentar novamente')+'</div>';
+        host.onclick=()=>loadMessages(ids,agenda);
+      }
       const detail=document.querySelector('.gm-detail');
       if(detail)detail.textContent='Mensagens indisponíveis.';
     }
@@ -247,12 +296,27 @@ function handle(s,ev,ctx){
   const b=ev.target.closest('[data-gm]');
   if(!b||!valid(s))return;
   ev.stopPropagation();
-  const m=s.byId.get(b.dataset.id);
+  const m=s.byId?.get(b.dataset.id);
   switch(b.dataset.gm){
     case 'close':s.dialog.close();break;
     case 'filter':s.filter=b.dataset.id;paint(s);break;
     case 'select':if(m&&m.status==='pending'){s.selected=m.id;paint(s);[...s.host.querySelectorAll('.gm-preview')].find(x=>x.dataset.id===String(m.id))?.focus({preventScroll:true});}break;
-    case 'toggle':collapsed=!collapsed;paint(s);break;
+    case 'panel':{
+      if(!s.agenda||!['messages','calendar','closed'].includes(b.dataset.id))break;
+      agendaTab=agendaTab===b.dataset.id?'closed':b.dataset.id;
+      repaintAgendaPanel(s);
+      break;
+    }
+    case 'week-shift':{
+      if(!s.agenda||agendaTab!=='calendar'||!['-7','7'].includes(b.dataset.id))break;
+      const d=new Date(G.selectedDayISO+'T12:00:00');
+      if(!Number.isFinite(d.getTime()))break;
+      d.setDate(d.getDate()+Number(b.dataset.id));
+      const iso=d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+      chooseAgendaDay(s,iso);
+      break;
+    }
+    case 'retry':loadMessages(s.ids,s.agenda);break;
     case 'new':compose(s,ctx);break;
     case 'reply':compose(s,context(m),m);break;
     case 'history':{
