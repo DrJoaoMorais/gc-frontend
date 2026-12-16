@@ -59,7 +59,8 @@ body:has(#gcAgendaWorkspace) .gc-content{padding:14px 16px;background:linear-gra
 #gcAgendaWorkspace .aw-segments{margin-left:10px;flex:1}
 #gcAgendaWorkspace .aw-segments button{padding:7px 10px;flex:1}
 #gcAgendaWorkspace .aw-main-actions{gap:12px}
-#gcAgendaWorkspace .aw-row-main,#gcAgendaWorkspace .aw-table-head{grid-template-columns:88px minmax(150px,1fr) 122px 140px 30px 36px 42px 48px;gap:7px}
+#gcAgendaWorkspace .aw-row-main,#gcAgendaWorkspace .aw-table-head{grid-template-columns:88px minmax(150px,1fr) 122px 140px 32px 42px 50px 54px;gap:9px}
+#gcAgendaWorkspace .aw-table-head>span{text-align:center;min-width:0}
 #gcAgendaWorkspace .aw-row{min-height:48px;padding:7px 10px}
 #gcAgendaWorkspace .aw-person button,#gcAgendaWorkspace .aw-time{font-size:13px}
 #gcAgendaWorkspace .aw-meta{font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
