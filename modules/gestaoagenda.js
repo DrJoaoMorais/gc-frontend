@@ -52,8 +52,7 @@ let _state = {
 let _clinicRevision = 0;
 const gaScope = () => `${_clinicRevision}|${_state.selectedDayISO}`;
 // Clinic IDs come from the visible-clinic list; global blocks apply to every clinic.
-function filterGAAppointments(query) {
-  const ids = _state.selectedClinicIds || [];
+function filterGAAppointments(query, ids = _state.selectedClinicIds || []) {
   return ids.length ? query.or(`clinic_id.in.(${ids.map(id => JSON.stringify(String(id))).join(',')}),and(clinic_id.is.null,mode.eq.bloqueio)`) : query.in('clinic_id', []);
 }
 let _ravRows = [];
@@ -1257,8 +1256,17 @@ async function _toggleSemana() {
   await _renderSemana();
 }
 
-async function _renderSemana() {
+async function _renderSemana(options = null) {
   const scope = gaScope();
+  const day = options ? options.day : _state.selectedDayISO;
+  const clinicIds = options ? options.ids : _state.selectedClinicIds;
+  const banner = options ? options.host : document.getElementById("gaSemanaBanner");
+  const isCurrent = () => options ? banner?.isConnected && options.isCurrent() : scope === gaScope();
+  if (!banner || !isCurrent()) return;
+  if (options && !clinicIds.length) { banner.textContent = "Selecione uma clínica."; return; }
+  const action = (kind, value, legacy) => options
+    ? 'data-aw-week-' + kind + '="' + escapeHtml(String(value)) + '" role="button" tabindex="0"'
+    : legacy;
   const CLINIC_COLORS = {
     "692c518d-a9e2-4eba-96a7-e13a08809b5b": { solid:"#1a56db", light:"#dbeafe", text:"#1e40af" },
     "1c18862e-0ab1-4488-8f52-1112b7e77405": { solid:"#0891b2", light:"#cffafe", text:"#155e75" },
@@ -1269,10 +1277,7 @@ async function _renderSemana() {
   };
   const DEFAULT_COLOR = { solid:"#64748b", light:"#f1f5f9", text:"#334155" };
 
-  const banner = document.getElementById("gaSemanaBanner");
-  if (!banner) return;
-  const clinicId = _state.selectedClinicId;
-  const d = new Date(_state.selectedDayISO + "T00:00:00");
+  const d = new Date(day + "T00:00:00");
   const dow = (d.getDay()+6)%7;
   const seg = new Date(d); seg.setDate(d.getDate()-dow);
 
@@ -1296,9 +1301,10 @@ async function _renderSemana() {
       .select("id, start_at, end_at, status, mode, patient_id, procedure_type, title, clinic_id")
       .gte("start_at", dias[0]+"T00:00:00"+_tzOff)
       .lte("start_at", dias[6]+"T23:59:59"+_tzOff);
-    _sq = filterGAAppointments(_sq);
-    const { data } = await _sq;
-    if (scope !== gaScope()) return;
+    _sq = filterGAAppointments(_sq, clinicIds || []);
+    const { data, error: apptError } = await _sq;
+    if (options && apptError) throw apptError;
+    if (!isCurrent()) return;
 
     // Excluir slots de disponibilidade (mode="slot") — a fonte de verdade são os horarios_recorrentes
     const appts = (data || []).filter(r => r.mode !== "slot");
@@ -1306,13 +1312,16 @@ async function _renderSemana() {
     const patientIds = appts.map(r => r.patient_id).filter(Boolean);
     let patientsById = {};
     if (patientIds.length) {
-      const { data: pts } = await window.sb.from("patients").select("id, full_name").in("id", patientIds);
-      if (scope !== gaScope()) return;
+      const { data: pts, error: patientError } = await window.sb.from("patients").select("id, full_name").in("id", patientIds);
+      if (options && patientError) throw patientError;
+      if (!isCurrent()) return;
       (pts||[]).forEach(p => { patientsById[p.id] = p; });
     }
 
-    window.__gaSemanaAppts    = appts;
-    window.__gaSemanaPatients = patientsById;
+    if (!options) {
+      window.__gaSemanaAppts    = appts;
+      window.__gaSemanaPatients = patientsById;
+    }
 
     // Indexar consultas por hora exata (com arrays para vários no mesmo minuto)
     const bySlot = {};
@@ -1329,11 +1338,12 @@ async function _renderSemana() {
     let horariosDisp = [];
     try {
       let hq = window.sb.from("horarios_recorrentes").select("*").eq("is_active", true);
-      hq = hq.in("clinic_id", _state.selectedClinicIds);
-      const { data: hd } = await hq;
-      if (scope !== gaScope()) return;
+      hq = hq.in("clinic_id", clinicIds);
+      const { data: hd, error: recurringError } = await hq;
+      if (options && recurringError) throw recurringError;
+      if (!isCurrent()) return;
       horariosDisp = hd || [];
-    } catch(_) {}
+    } catch(err) { if (options) throw err; }
 
     // Calcular slots de disponibilidade: Map key -> clinicId (para cor correcta por clínica)
     const slotsDispMap = new Map();
@@ -1352,15 +1362,16 @@ async function _renderSemana() {
     try {
       let _aq = window.sb.from("dias_consulta_avulsos").select("clinic_id,data,hora_inicio,hora_fim,duracao_min")
         .gte("data", dias[0]).lte("data", dias[6]);
-      _aq = _aq.in("clinic_id", _state.selectedClinicIds);
-      const { data: _avd } = await _aq;
-      if (scope !== gaScope()) return;
+      _aq = _aq.in("clinic_id", clinicIds);
+      const { data: _avd, error: occasionalError } = await _aq;
+      if (options && occasionalError) throw occasionalError;
+      if (!isCurrent()) return;
       (_avd || []).forEach(a => {
         _avulsosDurs.push(a.duracao_min);
         gerarSlots(a.hora_inicio.slice(0,5), a.hora_fim.slice(0,5), a.duracao_min)
           .forEach(s => slotsDispMap.set(a.data+"T"+s, a.clinic_id));
       });
-    } catch(_) {}
+    } catch(err) { if (options) throw err; }
 
     // Gerar linhas: union das horas de disponibilidade + horas reais dos appointments
     const horasSet = new Set();
@@ -1371,7 +1382,8 @@ async function _renderSemana() {
     });
     // Passo do padding: menor duração entre recorrentes + avulsos (fallback 15)
     const _todasDurs = [...horariosDisp.map(h => h.duracao_min), ..._avulsosDurs];
-    const _minDur = _todasDurs.length ? Math.min(..._todasDurs) : 15;
+    const _validDurs = options ? _todasDurs.map(Number).filter(n => Number.isFinite(n) && n >= 1) : _todasDurs;
+    const _minDur = _validDurs.length ? Math.min(..._validDurs) : 15;
     // Fallback: se não há nada, mostrar 8:00–20:00 no passo correcto
     if (!horasSet.size) {
       for (let m = 8*60; m < 20*60; m += _minDur) horasSet.add(pad2(Math.floor(m/60))+":"+pad2(m%60));
@@ -1401,12 +1413,12 @@ async function _renderSemana() {
     // Header
     const headerCols = dias.map((iso, i) => {
       const isHoje     = iso === hoje;
-      const isSelected = iso === _state.selectedDayISO;
+      const isSelected = iso === day;
       const dt = new Date(iso+"T00:00:00");
       const dayBg = isSelected ? "#eff6ff" : (isHoje ? "#f8fbff" : "transparent");
       const dateBg = isHoje ? "#1a56db" : (isSelected ? "#dbeafe" : "transparent");
       const dateColor = isHoje ? "#fff" : (isSelected ? "#1e40af" : "#475569");
-      return `<div onclick="window.__gaGoDay('${iso}')" style="min-width:0;text-align:center;padding:8px 2px 7px;border-right:0.5px solid #edf2f7;background:${dayBg};cursor:pointer;">
+      return `<div ${action("day", iso, `onclick="window.__gaGoDay('${iso}')"`)} style="min-width:0;text-align:center;padding:8px 2px 7px;border-right:0.5px solid #edf2f7;background:${dayBg};cursor:pointer;">
         <div style="font-size:9px;font-weight:650;letter-spacing:0.04em;text-transform:uppercase;color:${isHoje||isSelected?"#1a56db":"#94a3b8"};line-height:1;">${DAYS[i]}</div>
         <div style="width:24px;height:24px;margin:4px auto 0;border-radius:999px;background:${dateBg};color:${dateColor};font-size:12px;font-weight:650;display:flex;align-items:center;justify-content:center;">${dt.getDate()}</div>
       </div>`;
@@ -1425,11 +1437,11 @@ async function _renderSemana() {
         const cellEnd = new Date(cellStart.getTime()+_minDur*60000);
         const covering = appts.filter(b=>b.mode==='bloqueio'&&!['cancelled','rescheduled','no_show'].includes(b.status)&&overlaps(b,{start_at:cellStart,end_at:cellEnd}));
         rList = [...(rList||[]),...covering.filter(b=>!(rList||[]).some(r=>r.id===b.id))];
-        const isSelectedDay = iso === _state.selectedDayISO;
+        const isSelectedDay = iso === day;
 
         if (!rList || !rList.length) {
           const bg = slotCC ? slotCC.light : (isSelectedDay ? "#f8fbff" : "transparent");
-          return `<div onclick="window.__gaSlotClick('${iso}','${hora}')" style="border-right:0.5px solid #f3f6f9;padding:3px;height:${rowHeight}px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;cursor:pointer;background:${bg};transition:background 120ms ease;" onmouseover="this.style.background='#eef6ff'" onmouseout="this.style.background='${bg}'"></div>`;
+          return `<div ${options ? "" : `onclick="window.__gaSlotClick('${iso}','${hora}')"`} style="border-right:0.5px solid #f3f6f9;padding:3px;height:${rowHeight}px;box-sizing:border-box;display:flex;align-items:center;justify-content:center;cursor:pointer;background:${bg};transition:background 120ms ease;" onmouseover="this.style.background='#eef6ff'" onmouseout="this.style.background='${bg}'"></div>`;
         }
 
         const visibleAppts = rList.slice(0, 4);
@@ -1448,7 +1460,7 @@ async function _renderSemana() {
             : "";
           const fullLastCard = visibleAppts.length === 3 && index === 2;
           const cardBasis = visibleAppts.length === 1 || fullLastCard ? "100%" : "calc(50% - 1.5px)";
-          return `<div onclick="window.__gaSlotClickAppt('${r.id}')" style="min-width:0;flex:1 1 ${cardBasis};max-width:${cardBasis};height:28px;border-radius:7px;background:${bg};color:${color};box-shadow:0 1px 2px rgba(15,45,82,0.12);display:flex;align-items:center;gap:3px;padding:0 5px;box-sizing:border-box;overflow:hidden;cursor:pointer;" title="${escapeHtml(nome)} — ${hora}">
+          return `<div ${action("appt", r.id, `onclick="window.__gaSlotClickAppt('${r.id}')"`)} style="min-width:0;flex:1 1 ${cardBasis};max-width:${cardBasis};height:28px;border-radius:7px;background:${bg};color:${color};box-shadow:0 1px 2px rgba(15,45,82,0.12);display:flex;align-items:center;gap:3px;padding:0 5px;box-sizing:border-box;overflow:hidden;cursor:pointer;" title="${escapeHtml(nome)} — ${hora}">
             <span style="font-size:8px;font-weight:650;line-height:1;opacity:0.82;flex-shrink:0;">${hora}</span>
             <span style="min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:10px;font-weight:600;line-height:1;">${escapeHtml(nomeCurto)}</span>${hiddenBadge}
           </div>`;
@@ -1464,15 +1476,35 @@ async function _renderSemana() {
       </div>`;
     }).join("");
 
+    if (!isCurrent()) return;
     banner.innerHTML = `<div style="background:#fff;border:1px solid #e8eef5;border-radius:14px;box-shadow:0 1px 3px rgba(15,45,82,0.05);overflow:hidden;margin-bottom:10px;">
       <div style="display:grid;grid-template-columns:38px 1fr 1fr 1fr 1fr 1fr 0.5fr 0.5fr;background:rgba(255,255,255,0.97);border-bottom:1px solid #e8eef5;position:sticky;top:0;z-index:5;backdrop-filter:blur(6px);">
         <div style="border-right:0.5px solid #edf2f7;"></div>
         ${headerCols}
       </div>
-      <div id="gaSemanScroll" style="max-height:360px;overflow-y:auto;scrollbar-gutter:stable;">
+      <div ${options ? "data-aw-week-scroll" : 'id="gaSemanScroll"'} style="max-height:360px;overflow-y:auto;scrollbar-gutter:stable;">
         ${linhas}
       </div>
     </div>`;
+
+    if (options) {
+      const activate = target => {
+        if (!isCurrent()) return;
+        const el = target.closest("[data-aw-week-day],[data-aw-week-appt]");
+        if (!el || !banner.contains(el)) return;
+        const appointment = el.dataset.awWeekAppt && appts.find(a => String(a.id) === el.dataset.awWeekAppt);
+        const iso = el.dataset.awWeekDay || (appointment && new Date(appointment.start_at).toLocaleDateString("pt-PT",{timeZone:"Europe/Lisbon",year:"numeric",month:"2-digit",day:"2-digit"}).split("/").reverse().join("-"));
+        if (iso && dias.includes(iso)) options.onSelectDay(iso);
+      };
+      banner.onclick = event => activate(event.target);
+      banner.onkeydown = event => {
+        if (event.key === "Enter" || event.key === " ") {
+          if (!event.target.closest("[data-aw-week-day],[data-aw-week-appt]")) return;
+          event.preventDefault();
+          activate(event.target);
+        }
+      };
+    }
 
     // Scroll automático para a primeira hora de disponibilidade (ou primeiro appointment)
     const _primeiraDisp = [...slotsDispMap.keys()].map(k => k.slice(-5)).sort()[0];
@@ -1489,16 +1521,19 @@ async function _renderSemana() {
       const _idx = horas.findIndex(h => h >= _alvoStr);
       if (_idx > 0) {
         requestAnimationFrame(() => {
-          const sc = document.getElementById("gaSemanScroll");
+          if (!isCurrent()) return;
+          const sc = options ? banner.querySelector("[data-aw-week-scroll]") : document.getElementById("gaSemanScroll");
           if (sc) sc.scrollTop = horas.slice(0, _idx).reduce((total, hora) => total + _rowHeightFor(hora), 0);
         });
       }
     }
 
   } catch(e) {
-    if (scope !== gaScope()) return;
+    if (!isCurrent()) return;
     banner.innerHTML = `<div style="color:#b00020;font-size:13px;padding:12px;">Erro ao carregar semana.</div>`;
   }
+
+  if (options) return;
 
   window.__gaGoDay = (iso) => {
     _state.selectedDayISO = iso;
@@ -1516,6 +1551,11 @@ async function _renderSemana() {
     const r = (window.__gaSemanaAppts||[]).find(a => a.id === apptId);
     if (r) _renderPanel(r, window.__gaSemanaPatients||{});
   };
+}
+
+// Read-only embedded calendar. The management screen keeps its own state and callbacks.
+export function renderAgendaWeeklyCalendar(options) {
+  return _renderSemana(options);
 }
 
 /* ── Modal criar slots (tabs: Recorrente + Pontual) ───── */
