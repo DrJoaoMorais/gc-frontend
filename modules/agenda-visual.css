@@ -236,3 +236,11 @@ body:has(#gcAgendaWorkspace) .gc-content{padding:14px 16px;background:linear-gra
 .aw-message-composer [data-patients],.aw-message-composer [data-selected],.aw-message-composer label:has(textarea),.aw-message-composer .aw-message-task,.aw-message-composer [data-error],.aw-message-composer footer{grid-column:1/-1}
 .aw-message-composer [data-selected]:empty,.aw-message-composer [data-error]:empty{display:none}
 @media(max-width:550px){.aw-message-composer form{grid-template-columns:1fr}}
+
+
+/* Identificação da ação FT: preparar o link para partilha por WhatsApp. */
+#gcAgendaWorkspace .aw-row-main>button.aw-ft-whatsapp{color:#087b36;background:#eafaf0;border-color:#bde8cc;gap:2px;padding:4px 2px;font-weight:700}
+#gcAgendaWorkspace .aw-ft-whatsapp .aw-icon{width:14px;height:14px}
+#gcAgendaWorkspace .aw-ft-whatsapp:hover{background:#d8f5e3;border-color:#75ce99}
+#gcAgendaWorkspace .aw-ft-whatsapp:focus-visible{outline:2px solid #087b36;outline-offset:2px}
+#gcAgendaWorkspace .aw-ft-whatsapp:disabled{opacity:.55}
