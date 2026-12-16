@@ -4,7 +4,7 @@ import { mountMinhasMarcacoes } from './minhas-marcacoes.js?v=20261119-minhas-ma
 import { canAccessExercise } from './exercicio/permissoes.js';
 import { loadExerciseHome } from './exercicio/followup-home.js?v=20261213-compacto';
 import { normalizeClinicIds } from './clinic-picker.js';
-import { wireAgendaWorkspace } from './agenda-workspace.js?v=20261214-conversas';
+import { wireAgendaWorkspace } from './agenda-workspace.js?v=20261216-agenda-ft-v2';
 /**
  * boot.js — Passo 7
  * BLOCO 11B: Boot principal da aplicação
@@ -20,7 +20,7 @@ import { fetchProcedureTypes, loadAppointmentsForRange } from "./db.js";
 import {
   renderAppShell,
   hydrateShellHeader
-}                                          from "./shell.js?v=20261214-conversas";
+}                                          from "./shell.js?v=20261216-agenda-ft-v2";
 import {
   clinicalHome,
   setHomeDashboardPedidosOnline,
@@ -38,12 +38,12 @@ import {
   setAgendaSubtitleForSelectedDay,
   refreshAgenda,
   renderClinicsSelect
-}                                          from "./agenda.js?v=20261214-conversas";
-import { openApptModal }                   from "./agenda.js?v=20261214-conversas";
+}                                          from "./agenda.js?v=20261216-agenda-ft-v2";
+import { openApptModal }                   from "./agenda.js?v=20261216-agenda-ft-v2";
 import { openNewPatientMainModal }         from "./novo-doente.js";
 import { openClinicalDiary }               from "./diario-clinico.js";
 import { wireQuickPatientSearch }                      from "./pesquisa.js";
-import { openCalendarOverlay, openWeekView }           from "./agenda.js?v=20261214-conversas";
+import { openCalendarOverlay, openWeekView }           from "./agenda.js?v=20261216-agenda-ft-v2";
 import { wireLogout, ensureAAL2, __gcForceSessionLock, __gcIsAuthError, __gcSessionLockActive } from "./session.js";
 import { fmtDateISO, isoLocalDayRangeFromISODate } from "./helpers.js";
 import { renderDoentePanorama } from "./doente-admin.js";
