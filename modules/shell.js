@@ -10,11 +10,11 @@ import { canAccessExercise } from './exercicio/permissoes.js';
       03G.1  hydrateShellHeader()
    ======================================================== */
 
-import { agendaWorkspaceHTML } from './agenda-workspace.js?v=20261216-agenda-ft-v2';
+import { agendaWorkspaceHTML } from './agenda-workspace.js?v=20261216-week-tabs';
 import { G } from "./state.js";
 import { UI } from "./config.js";
 import { injectDesignSystem } from "./ui.js";
-import { homeDashboardHtml, homeDashboardStyles, wireHomeDashboard } from "./home-dashboard.js?v=20261214-conversas";
+import { homeDashboardHtml, homeDashboardStyles, wireHomeDashboard } from "./home-dashboard.js?v=20261216-week-tabs";
 
 /* ==== 03F — Render shell (HTML + CSS) ==== */
 
