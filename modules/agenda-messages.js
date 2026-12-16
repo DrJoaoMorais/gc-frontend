@@ -160,12 +160,17 @@ function inbox(s,rows){
 
 function agendaPanel(s,count,body){
   if(!valid(s))return;
+  const previousWeek=agendaTab==='calendar'&&s.host.querySelector('.gm-week-panel');
   const panel=(id,label)=>`<button type="button" class="gm-panel-tab" data-gm="panel" data-id="${id}" aria-expanded="${agendaTab===id}" aria-controls="gmAgendaPanelBody">${label}</button>`;
   s.host.innerHTML=`<div class="gm-row gm-head"><div class="gm-panel-switch" aria-label="Painéis da Agenda">${panel('messages',icon('mail')+' Mensagens <span class="gm-chip">'+count+'</span>')}${panel('calendar',icon('calendar')+' Calendário semanal')}</div>
     <div class="gm-actions">${agendaTab!=='closed'?btn('panel','Recolher ⌃','closed'):''}${agendaTab==='messages'?newButton():''}</div></div>
     <div id="gmAgendaPanelBody" ${agendaTab==='closed'?'hidden':''}>${agendaTab==='messages'?body:agendaTab==='calendar'?'<div class="gm-week-panel"><div class="gm-week-meta"><small>Semana do dia selecionado · Selecione um dia ou uma marcação para consultar a Agenda.</small><div class="gm-actions">'+btn('week-shift','‹ Semana anterior','-7')+btn('week-shift','Semana seguinte ›','7')+'</div></div><div class="gm-week-host" aria-live="polite">A carregar semana…</div></div>':''}</div>`;
   s.host.onclick=ev=>handle(s,ev);
-  if(agendaTab==='calendar')loadWeeklyPanel(s);
+  if(agendaTab==='calendar'){
+    const nextWeek=s.host.querySelector('.gm-week-panel');
+    if(previousWeek&&nextWeek)nextWeek.replaceWith(previousWeek);
+    else loadWeeklyPanel(s);
+  }
 }
 function chooseAgendaDay(s,day){
   if(!valid(s)||!/^\d{4}-\d{2}-\d{2}$/.test(day))return;
