@@ -245,3 +245,10 @@ body:has(#gcAgendaWorkspace) .gc-content{padding:14px 16px;background:linear-gra
 #gcAgendaWorkspace .aw-ft-whatsapp:hover{background:#d8f5e3;border-color:#75ce99}
 #gcAgendaWorkspace .aw-ft-whatsapp:focus-visible{outline:2px solid #087b36;outline-offset:2px}
 #gcAgendaWorkspace .aw-ft-whatsapp:disabled{opacity:.55}
+
+
+/* Ficha lateral: contactos à esquerda, ações compactas à direita. */
+#gcAgendaWorkspace #awDocuments > .aw-contact-lines{float:left;width:calc(100% - 112px);min-width:0;margin:0 0 8px}
+#gcAgendaWorkspace #awDocuments > .aw-contact-buttons{float:right;width:102px;display:flex;flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:4px;margin:0 0 8px}
+#gcAgendaWorkspace #awDocuments > .aw-contact-buttons > .aw-contact,#gcAgendaWorkspace #awDocuments > .aw-contact-buttons > button{width:100%;min-height:24px;padding:4px 6px;justify-content:center;gap:5px;font-size:11px;line-height:1.2;white-space:nowrap;display:inline-flex;align-items:center}
+#gcAgendaWorkspace #awDocuments > .aw-panel-tabs{clear:both}
