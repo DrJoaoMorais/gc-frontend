@@ -1,10 +1,10 @@
-import { loadMessages } from './agenda-messages.js?v=20261214-conversas';
-import { renderReception } from './home-reception.js?v=20261214-conversas';
+import { loadMessages } from './agenda-messages.js?v=20261216-week-tabs';
+import { renderReception } from './home-reception.js?v=20261216-week-tabs';
 import { mountMinhasMarcacoes } from './minhas-marcacoes.js?v=20261119-minhas-marcacoes';
 import { canAccessExercise } from './exercicio/permissoes.js';
 import { loadExerciseHome } from './exercicio/followup-home.js?v=20261213-compacto';
 import { normalizeClinicIds } from './clinic-picker.js';
-import { wireAgendaWorkspace } from './agenda-workspace.js?v=20261216-agenda-ft-v2';
+import { wireAgendaWorkspace } from './agenda-workspace.js?v=20261216-week-tabs';
 /**
  * boot.js — Passo 7
  * BLOCO 11B: Boot principal da aplicação
@@ -20,7 +20,7 @@ import { fetchProcedureTypes, loadAppointmentsForRange } from "./db.js";
 import {
   renderAppShell,
   hydrateShellHeader
-}                                          from "./shell.js?v=20261216-agenda-ft-v2";
+}                                          from "./shell.js?v=20261216-week-tabs";
 import {
   clinicalHome,
   setHomeDashboardPedidosOnline,
@@ -33,24 +33,24 @@ import {
   setHomeAcompanhamentoUnificadoStats,
   wireHomeAcompanhamentoUnificado,
   renderHomeAcompanhamentoUnificado,
-}                                          from "./home-dashboard.js?v=20261214-conversas";
+}                                          from "./home-dashboard.js?v=20261216-week-tabs";
 import {
   setAgendaSubtitleForSelectedDay,
   refreshAgenda,
   renderClinicsSelect
-}                                          from "./agenda.js?v=20261216-agenda-ft-v2";
-import { openApptModal }                   from "./agenda.js?v=20261216-agenda-ft-v2";
+}                                          from "./agenda.js?v=20261216-week-tabs";
+import { openApptModal }                   from "./agenda.js?v=20261216-week-tabs";
 import { openNewPatientMainModal }         from "./novo-doente.js";
 import { openClinicalDiary }               from "./diario-clinico.js";
 import { wireQuickPatientSearch }                      from "./pesquisa.js";
-import { openCalendarOverlay, openWeekView }           from "./agenda.js?v=20261216-agenda-ft-v2";
+import { openCalendarOverlay, openWeekView }           from "./agenda.js?v=20261216-week-tabs";
 import { wireLogout, ensureAAL2, __gcForceSessionLock, __gcIsAuthError, __gcSessionLockActive } from "./session.js";
 import { fmtDateISO, isoLocalDayRangeFromISODate } from "./helpers.js";
 import { renderDoentePanorama } from "./doente-admin.js";
 import { renderFinancas }                  from "./financas.js";
 import { renderScopedFinancas }            from "./financas-profissional.js?v=20261205-f3";
 import { renderGestao }                    from "./gestao.js?v=20261205-f3";
-import { initGestaoAgenda }               from "./gestaoagenda.js";
+import { initGestaoAgenda }               from "./gestaoagenda.js?v=20261216-week-tabs";
 
 // Import dinâmico e versionado (não estático): evita que o browser/CDN sirva
 // uma cópia antiga de prescricao.js depois de um deploy — mesmo problema que
