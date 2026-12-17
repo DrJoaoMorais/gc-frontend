@@ -197,7 +197,7 @@ function renderAnoClinica({row,ano,mesEscolhido,eur,escape,honorario,valorAtivid
 
 }
 
-const ICONE_FATURACAO = {ok:"✓",pending:"◷",late:"×",neutral:"—"};
+const ICONE_FATURACAO = {ok:"✓",pending:"◷",late:"×",neutral:"—",todo:"!",requested:"→",review:"?"};
 
 export function renderEstadoFaturacao(label,tom,escape) {
   return `<span class="rd-close-state rd-close-${tom}"><span class="rd-close-state-icon" aria-hidden="true">${ICONE_FATURACAO[tom]}</span><span>${escape(label)}</span></span>`;
@@ -242,12 +242,12 @@ function renderFechoAnterior({rows, fecho, eur, escape, honorario, valorAtividad
     const missingSent = ts.some(t=>t.reciboEmitido&&!sent(t)) || externalUnknown;
     const has = positivos.length>0 || ps.length>0;
     const atrasoEmissao = [...ts,...pedidosExternos].some(t=>emissaoMensalEmAtraso([t]));
-    let doc = !has ? sem() : incompleto || missingSent ? estado("Por verificar") : atrasoEmissao ? estado("Em atraso","late") : pendingDocs ? estado(pendingDocs===1?"Por enviar":`${pendingDocs} por enviar`) : pendingIssue ? estado("Enviado · emissão por confirmar") : estado(ps.length?"Envio confirmado":"Emissão confirmada","ok",true);
+    let doc = !has ? sem() : incompleto || missingSent ? estado("Por verificar","review") : atrasoEmissao ? estado("Em atraso","late") : pendingDocs ? estado(pendingDocs===1?"Por enviar":`${pendingDocs} por enviar`,"todo") : pendingIssue ? estado("Enviado · emissão por confirmar","requested") : estado(ps.length?"Envio confirmado":"Emissão confirmada","ok",true);
     let docOptions = ts.map(t=>{
-      const envio = sent(t) ? badge(estado("Enviado à contabilista","ok")) : t.reciboEmitido
-        ? badge(estado("Envio sem registo","neutral")) : badge(estado("Por enviar"));
+      const envio = sent(t) ? badge(estado("Enviado à contabilista","requested")) : t.reciboEmitido
+        ? badge(estado("Envio sem registo","review")) : badge(estado("Por enviar","todo"));
       const emissao = t.reciboEmitido ? badge(estado("Emissão confirmada","ok"))
-        : sent(t) ? (emissaoMensalEmAtraso([t]) ? badge(estado("Em atraso","late")) : badge(estado("Por confirmar (emissão)"))) : "";
+        : sent(t) ? (emissaoMensalEmAtraso([t]) ? badge(estado("Em atraso","late")) : badge(estado("Por confirmar (emissão)","requested"))) : "";
       return `<div class="rd-close-item"><strong>${escape(itemLabel(t))} · ${eur(t.valor)}</strong>
         <div class="rd-faturacao-estados">${envio}${emissao}</div>
         ${t.estado==="por_enviar"&&!sent(t)&&!t.reciboEmitido?action(t,"enviado_contabilista","Marcar pedido enviado"):""}
@@ -263,7 +263,7 @@ function renderFechoAnterior({rows, fecho, eur, escape, honorario, valorAtividad
     const paidPres = ps.filter(p=>p.financial_status==="pago");
     const nPaid = paidTasks.length+paidPres.length;
     const nAll = ts.length+ps.length;
-    let pay = !has ? sem() : incompleto || !nAll ? estado("Por verificar") : nPaid===nAll ? estado("Pago","ok",true) : nPaid ? estado("Parcialmente confirmado") : estado("Por confirmar");
+    let pay = !has ? sem() : incompleto || !nAll ? estado("Por verificar","review") : nPaid===nAll ? estado("Pago","ok",true) : nPaid ? estado("Parcialmente confirmado") : estado("Por confirmar");
     let payOptions = ts.map(t=>`<div class="rd-close-item"><strong>${escape(itemLabel(t))} · ${eur(t.valor)}</strong><small>${t.estado==="pago"?"Pagamento confirmado":"Por confirmar"}</small>${t.estado!=="pago"?action(t,"pago","Confirmar recebimento"):""}</div>`).join("") + ps.map(p=>`<div class="rd-close-item"><strong>${escape(p.data_inicio)} · ${eur(valorAtividade(p))}</strong><small>${p.financial_status==="pago"?"Pagamento confirmado":"Por confirmar"}</small>${p.financial_status!=="pago"?presenceAction(p,true):""}</div>`).join("");
     if (incompleto) payOptions += '<small>Existem honorários sem movimento de pagamento associado. Conferir antes de fechar.</small>';
     const dates = new Map();
@@ -285,7 +285,7 @@ function renderFechoAnterior({rows, fecho, eur, escape, honorario, valorAtividad
       const atrasoNovoCuidar = pedidos.some(h=>emissaoMensalEmAtraso([{enviadoEm:h.enviado_contabilista_at,reciboEmitido:Boolean(h.recibo_emitido_at)}]));
       doc = !relevant.length&&!has ? sem() : emitidos.length===relevant.length&&relevant.length ? estado("Emissão confirmada (Novo Cuidar)","ok",true)
         : atrasoNovoCuidar || (!web && atrasoEmissao) ? estado("Em atraso","late")
-        : enviados.length===relevant.length&&relevant.length ? estado("Pedido enviado · emissão por confirmar (Novo Cuidar)") : estado("Conferir circuito Novo Cuidar");
+        : enviados.length===relevant.length&&relevant.length ? estado("Pedido enviado · emissão por confirmar (Novo Cuidar)","requested") : estado("Conferir circuito Novo Cuidar","review");
       docOptions = `<small>Pedido de faturação à Novo Cuidar; não comprova envio à contabilista.</small>`+dias.map(([d])=>`<div class="rd-close-item"><strong>${escape(d.split("-").reverse().join("-"))}</strong>${circuito(row,d)}</div>`).join("");
       if (web) {
         const paid = relevant.filter(r=>r.web_honorarios_recebidos_at).length;
@@ -312,7 +312,7 @@ function renderFechoAnterior({rows, fecho, eur, escape, honorario, valorAtividad
   const closed = rendered.filter(r=>r.doc.applicable&&r.pay.applicable&&r.doc.done&&r.pay.done).length;
   return {
     summary:`<section class="rd-close-summary"><h2>Fecho administrativo · ${periodo}</h2>${fecho.erro?'<p>Não foi possível carregar o mês anterior. Os honorários do período selecionado mantêm-se disponíveis.</p>':`<div class="rd-close-counts"><div><small>Documentação a conferir</small><strong>${docs}</strong></div><div><small>Pagamento a conferir</small><strong>${pays}</strong></div><div><small>Entidades concluídas</small><strong>${closed}</strong></div></div><small>Contagem de entidades, não de recibos.</small>`}</section>`,
-    table:`<section class="rd-panel rd-close-panel"><div class="rd-panel-head"><h2>Clínicas e serviços (todas)</h2></div><div class="rd-table-wrap"><table class="rd-close-table"><colgroup><col class="rd-col-entity"><col class="rd-col-income"><col class="rd-col-prev"><col class="rd-col-doc"><col class="rd-col-actions"><col class="rd-col-pay"></colgroup><thead><tr><th rowspan="2">Clínica / entidade</th><th class="rd-close-income-head">Rendimentos do mês</th><th colspan="4" class="rd-close-admin-head">Gestão administrativa · ${periodo}</th></tr><tr><th class="rd-num rd-close-income-head">Honorários</th><th class="rd-num rd-close-admin-head rd-close-border">Honorários anteriores</th><th class="rd-close-admin-head">Documentação</th><th class="rd-close-admin-head">Ações</th><th class="rd-close-admin-head">Pagamento</th></tr></thead><tbody>${rendered.map(r=>r.html).join("")||'<tr><td colspan="6">Sem entidades disponíveis.</td></tr>'}</tbody></table></div><p class="rd-close-legend">✓ Confirmado · ◷ Por conferir · — Sem registos. Gerar um PDF não confirma envio. Os estados são calculados a partir dos movimentos registados; não há confirmação em massa.</p></section><dialog class="rd-close-dialog"><form method="dialog"><button type="submit">Fechar e atualizar</button></form><div data-rd-close-host></div></dialog>`
+    table:`<section class="rd-panel rd-close-panel"><div class="rd-panel-head"><h2>Clínicas e serviços (todas)</h2></div><div class="rd-table-wrap"><table class="rd-close-table"><colgroup><col class="rd-col-entity"><col class="rd-col-income"><col class="rd-col-prev"><col class="rd-col-doc"><col class="rd-col-actions"><col class="rd-col-pay"></colgroup><thead><tr><th rowspan="2">Clínica / entidade</th><th class="rd-close-income-head">Rendimentos do mês</th><th colspan="4" class="rd-close-admin-head">Gestão administrativa · ${periodo}</th></tr><tr><th class="rd-num rd-close-income-head">Honorários</th><th class="rd-num rd-close-admin-head rd-close-border">Honorários anteriores</th><th class="rd-close-admin-head">Documentação</th><th class="rd-close-admin-head">Ações</th><th class="rd-close-admin-head">Pagamento</th></tr></thead><tbody>${rendered.map(r=>r.html).join("")||'<tr><td colspan="6">Sem entidades disponíveis.</td></tr>'}</tbody></table></div><p class="rd-close-legend">! Por enviar · → Pedido enviado · ✓ Confirmado · ? Conferir · × Em atraso · — Sem registos · ◷ Pagamento por confirmar. Gerar um PDF não confirma envio. Os estados são calculados a partir dos movimentos registados; não há confirmação em massa.</p></section><dialog class="rd-close-dialog"><form method="dialog"><button type="submit">Fechar e atualizar</button></form><div data-rd-close-host></div></dialog>`
   };
 }
 
@@ -817,6 +817,23 @@ function dashboardStyles(){ return `<style>
 .rd-dashboard-close .rd-close-ok{color:#177047}.rd-dashboard-close .rd-close-ok .rd-close-state-icon{background:#e2f5e8;color:#177047}
 .rd-dashboard-close .rd-close-pending{color:#87540a}.rd-dashboard-close .rd-close-pending .rd-close-state-icon{background:#fff0d1;color:#9b6208}
 .rd-dashboard-close .rd-close-neutral{color:#657589}.rd-dashboard-close .rd-close-neutral .rd-close-state-icon{background:#eaf0f6;color:#657589}
+
+/* Fecho administrativo: cores por etapa documental, sem alterar os estados de negócio. */
+.rd-dashboard-close :is(.rd-close-todo,.rd-close-trigger-state:has(.rd-close-todo)){--rd-status-fg:#9a3412;--rd-status-bg:#fff0df;--rd-status-border:#fdba74;--rd-status-icon:#fed7aa}
+.rd-dashboard-close :is(.rd-close-requested,.rd-close-trigger-state:has(.rd-close-requested)){--rd-status-fg:#174a9d;--rd-status-bg:#e8f2ff;--rd-status-border:#9cc5f6;--rd-status-icon:#cfe3ff}
+.rd-dashboard-close :is(.rd-close-review,.rd-close-trigger-state:has(.rd-close-review)){--rd-status-fg:#6b21a8;--rd-status-bg:#f3e8ff;--rd-status-border:#d8b4fe;--rd-status-icon:#e9d5ff}
+.rd-dashboard-close :is(.rd-close-ok,.rd-close-trigger-state:has(.rd-close-ok)){--rd-status-fg:#166534;--rd-status-bg:#e5f7ea;--rd-status-border:#a7d7b6;--rd-status-icon:#c8eed3}
+.rd-dashboard-close :is(.rd-close-late,.rd-close-trigger-state:has(.rd-close-late)){--rd-status-fg:#991b1b;--rd-status-bg:#fee2e2;--rd-status-border:#f4a5a5;--rd-status-icon:#fecaca}
+.rd-dashboard-close :is(.rd-close-neutral,.rd-close-trigger-state:has(.rd-close-neutral)){--rd-status-fg:#526171;--rd-status-bg:#eef2f6;--rd-status-border:#d6dfe8;--rd-status-icon:#dde5ed}
+.rd-dashboard-close :is(.rd-close-pending,.rd-close-trigger-state:has(.rd-close-pending)){--rd-status-fg:#854d0e;--rd-status-bg:#fff5d6;--rd-status-border:#e8c66c;--rd-status-icon:#fce5a2}
+.rd-dashboard-close .rd-close-trigger-state:has(.rd-close-state){background:var(--rd-status-bg,#fff);border-color:var(--rd-status-border,#dbe5ef);color:var(--rd-status-fg,#132d4b)}
+.rd-dashboard-close .rd-close-trigger-state:has(.rd-close-state):hover,.rd-dashboard-close .rd-close-trigger-state:has(.rd-close-state):has(+.rd-close-options:popover-open){border-color:var(--rd-status-fg,#6e9ac4);background:var(--rd-status-bg,#fff)}
+.rd-dashboard-close .rd-close-state{color:var(--rd-status-fg,#526171);font-weight:650}
+.rd-dashboard-close .rd-close-state .rd-close-state-icon{background:var(--rd-status-icon,#dde5ed);color:var(--rd-status-fg,#526171)}
+.rd-dashboard-close .rd-close-trigger-state:has(.rd-close-state) .rd-close-chevron{color:var(--rd-status-fg,#526171)}
+.rd-dashboard-close .rd-close-table td>.rd-close-state,.rd-dashboard-close .rd-faturacao-estados .rd-close-state{background:var(--rd-status-bg,#fff);border:1px solid var(--rd-status-border,#dbe5ef);border-radius:7px;min-height:25px;padding:3px 7px}
+.rd-dashboard-close .rd-close-table td>.rd-close-state{width:100%}
+
 .rd-dashboard-close .rd-close-options[popover]{position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(330px,calc(100vw - 24px));min-width:0;max-height:min(350px,calc(100vh - 24px));overflow:auto;padding:0;border:1px solid #ccdae8;border-radius:10px;background:#fff;color:#132d4b;box-shadow:0 10px 32px #102e4c30;white-space:normal;text-align:left;overscroll-behavior:contain}
 .rd-dashboard-close .rd-close-pophead{position:sticky;top:0;z-index:1;background:#edf4fc;border-bottom:1px solid #dce5ef;padding:9px 11px;font-size:12px;font-weight:700;line-height:1.35}
 .rd-dashboard-close .rd-close-popbody{padding:4px 10px 8px}
