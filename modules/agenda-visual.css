@@ -252,3 +252,12 @@ body:has(#gcAgendaWorkspace) .gc-content{padding:14px 16px;background:linear-gra
 #gcAgendaWorkspace #awDocuments > .aw-contact-buttons{float:right;width:102px;display:flex;flex-direction:column;flex-wrap:nowrap;align-items:stretch;gap:4px;margin:0 0 8px}
 #gcAgendaWorkspace #awDocuments > .aw-contact-buttons > .aw-contact,#gcAgendaWorkspace #awDocuments > .aw-contact-buttons > button{width:100%;min-height:24px;padding:4px 6px;justify-content:center;gap:5px;font-size:11px;line-height:1.2;white-space:nowrap;display:inline-flex;align-items:center}
 #gcAgendaWorkspace #awDocuments > .aw-panel-tabs{clear:both}
+
+/* Agenda: os dois painéis devem ter aparência de botões, mesmo quando fechados. */
+#gcAgendaWorkspace .gcm.gm-agenda .gm-panel-switch{gap:8px}
+#gcAgendaWorkspace .gcm.gm-agenda .gm-panel-switch button.gm-panel-tab{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:36px;padding:6px 12px;border:1px solid #91afd2;border-radius:8px;background:#fff;color:#1559a8;font-size:14px;font-weight:700;line-height:1.2;cursor:pointer}
+#gcAgendaWorkspace .gcm.gm-agenda .gm-panel-switch button.gm-panel-tab[aria-expanded=true]{background:#1559b8;border-color:#1559b8;color:#fff}
+#gcAgendaWorkspace .gcm.gm-agenda .gm-panel-switch button.gm-panel-tab[aria-expanded=false]:hover{background:#e8f2ff;border-color:#1559b8;filter:none}
+#gcAgendaWorkspace .gcm.gm-agenda .gm-panel-switch button.gm-panel-tab[aria-expanded=true]:hover{background:#104c9e;border-color:#104c9e;filter:none}
+#gcAgendaWorkspace .gcm.gm-agenda .gm-panel-switch button.gm-panel-tab:focus-visible{outline:2px solid #1559b8;outline-offset:2px}
+#gcAgendaWorkspace .gcm.gm-agenda .gm-panel-switch button.gm-panel-tab[aria-expanded=true] .gm-chip{background:#e6f1ff;color:#104c9e}
