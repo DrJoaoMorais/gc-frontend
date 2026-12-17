@@ -1,7 +1,8 @@
+import {renderWeek,weeklyCSS,usageWeekBounds,renderUsageWeek} from './clinical-week.js?v=20261217-semanal';
 import {indicatorCells} from './clinical-indicators.js';
 import { canLeaveFollowup } from './followup-drafts.js?v=20261110-clinico';
 import { clinicalItems } from './clinical-context.js?v=20261213';
-import { currentSignals, historicalSignals } from './followup-episodes.js?v=20261009-listas';
+import { currentSignals, historicalSignals, withinEpisode } from './followup-episodes.js?v=20261009-listas';
 import { buildTimelineSessions, classifySession, resolveSessionDate } from './acompanhamento/acompanhamento.js?v=20261110-clinico';
 import { lisbonDate } from './followup-model.js?v=20261112-compacto';
 
@@ -112,8 +113,46 @@ export function createClinicalWorkspace({root,rows,clinics,clinicIds,logs,readin
     root.querySelector('[data-history-list]').innerHTML=history.slice(historyPage*10,historyPage*10+10).map(p=>`<p><button type="button" data-history="${esc(p.patientId)}">${esc(p.name)} · consultar registos anteriores</button></p>`).join('');
     root.querySelector('[data-history-pages]').innerHTML=history.length>10?`<div class="gc-fh-pages"><button type="button" data-clinical-history-prev ${historyPage===0?'disabled':''}>Anterior</button><span>${historyPage+1} / ${historyMax}</span><button type="button" data-clinical-history-next ${historyPage===historyMax-1?'disabled':''}>Seguinte</button></div>`:'';
   }
+  async function loadUsage(c,offset=0){
+    const panel=[...root.querySelectorAll('[data-gc-usage]')].find(el=>el.dataset.gcUsage===c.key);
+    if(!panel)return;
+    const token=String(offset)+':'+Date.now();panel.dataset.usageRequest=token;
+    panel.innerHTML='<small>A carregar utilização da semana…</small>';
+    const bounds=usageWeekBounds(offset);
+    try{
+      const records=[];
+      for(let page=0;;page+=500){
+        const {data:batch,error}=await window.sb.from('gc_portal_usage_visits').select('id,patient_id,clinic_id,surface,opened_at,last_seen_at,last_hidden_at,visible_seconds').eq('clinic_id',c.clinicId).eq('patient_id',c.patientId).gte('opened_at',bounds.queryFrom+'T00:00:00Z').lt('opened_at',bounds.queryTo+'T00:00:00Z').order('opened_at').order('id').range(page,page+499);
+        if(error)throw error;
+        records.push(...(batch||[]));
+        if(!panel.isConnected||panel.dataset.usageRequest!==token)return;
+        if(!batch||batch.length<500)break;
+      }
+      if(panel.isConnected&&panel.dataset.usageRequest===token)panel.innerHTML=renderUsageWeek(records.filter(v=>v.patient_id===c.patientId&&v.clinic_id===c.clinicId&&withinEpisode(v.opened_at,c.episode)),offset,esc);
+    }catch(_){if(panel.isConnected&&panel.dataset.usageRequest===token)panel.innerHTML='<small>Histórico de acessos indisponível. Não interpretar como ausência de acessos.</small>';}
+  }
+  async function loadWeekSnapshots(c,offset=0){
+    const panel=[...root.querySelectorAll('[data-gc-week-panel]')].find(el=>el.dataset.gcWeekPanel===c.key);
+    if(!panel||!c.rx.length)return;
+    const token=String(offset)+':'+Date.now();panel.dataset.snapshotRequest=token;
+    const bounds=usageWeekBounds(offset),ids=c.rx.map(rx=>rx.id);
+    try{
+      const payload=[];
+      for(let page=0;;page+=500){
+       const {data:batch,error}=await window.sb.from('wo_session_prescription_snapshots').select('id,prescription_id,patient_id,clinic_id,session_id,session_date,snapshot,frozen_at,removed_at').eq('clinic_id',c.clinicId).eq('patient_id',c.patientId).in('prescription_id',ids).gte('session_date',bounds.start).lte('session_date',bounds.end).order('id').range(page,page+499);
+       if(error)throw error;
+       payload.push(...(batch||[]));
+       if(!panel.isConnected||panel.dataset.snapshotRequest!==token)return;
+       if(!batch||batch.length<500)break;
+      }
+      const merged=new Map(snapshots.map(v=>[v.id,v]));
+      for(const row of payload)if(row.patient_id===c.patientId&&row.clinic_id===c.clinicId&&ids.includes(row.prescription_id))merged.set(row.id,row);
+      if(panel.isConnected&&panel.dataset.snapshotRequest===token)panel.innerHTML=renderWeek(c,{...data,snapshots:[...merged.values()]},offset,esc);
+    }catch(_){/* Keep the reliable metadata-only view; unknown frozen durations remain unknown. */}
+  }
   function patientSummary(c){
-    const detail=c.clinical,pending=tasks(c),o=observation(c);
+    queueMicrotask(()=>{void loadUsage(c);void loadWeekSnapshots(c);});
+    const detail=c.clinical,pending=tasks(c),o=observation(c),total=o.recorded+o.started+o.unreported;
     const signalRow=s=>`<div class="ca-review"><div><strong>${esc(s.label)}</strong><small>${date(s.at)}${reviewDate(s.decisionNote)?' · Rever em '+date(reviewDate(s.decisionNote)):''}${s.historical?' · Histórico':''}</small></div><button type="button" data-review="${esc(c.key)}" data-index="${s.reviewIndex}">Rever e decidir</button></div>`;
     const dates=detail.dates.filter(d=>!d.reviewed).sort((a,b)=>a.date.localeCompare(b.date));
     const deadline=d=>`<div class="ca-deadline"><span>${esc(d.label)}${d.key.startsWith('med:')?' · '+esc(d.detail):''}</span><b>${date(d.date)}</b></div>`;
@@ -121,16 +160,25 @@ export function createClinicalWorkspace({root,rows,clinics,clinicIds,logs,readin
       <div><section class="ca-card"><h3>A rever · ${pending.length}</h3>
       <div data-compact data-short>${pending.map(signalRow).join('')||'<p>Sem intervenções pendentes.</p>'}</div></section>
       <section class="ca-card"><h3>Sessões do episódio · ${days} dias</h3>
-      <div class="ca-volume">${[[o.recorded,'Com registo final'],[o.started,'Iniciadas sem conclusão'],[o.unreported,'Sem registo']].map(([n,label])=>`<div><b>${n}</b><small>${label}</small></div>`).join('')}</div>
-      <details><summary>Consultar registos das sessões</summary><div data-compact>${o.observations.slice().reverse().map(r=>`<p><b>${date(r.date)}</b> · Bem-estar antes / depois ${esc(r.pre??'—')} / ${esc(r.well??'—')} · RPE ${esc(r.rpe??'—')}<small>${esc([r.symptoms,r.note].filter(Boolean).join(' · '))}</small></p>`).join('')||'<p>Sem registos no período.</p>'}</div></details></section></div>
+      <div class="ca-volume">${[[o.recorded,'Com registo final','done'],[o.started,'Iniciadas sem conclusão','started'],[o.unreported,'Sem registo','missing']].map(([n,label,cls])=>`<div class="gc-week-kpi ${cls}"><b>${n}</b><small>${label}</small></div>`).join('')}</div>
+      <div class="gc-week-activity"><h4>Atividade no link</h4><small>${detail.lastPortalOpen?'Última abertura registada: '+esc(new Date(detail.lastPortalOpen).toLocaleString('pt-PT',{timeZone:'Europe/Lisbon',dateStyle:'short',timeStyle:'short'})):'Última abertura: sem informação disponível'}</small><div data-gc-usage="${esc(c.key)}"></div></div>
+      <details class="gc-week-shell" open><summary>Registo semanal das sessões</summary><div data-gc-week-panel="${esc(c.key)}" data-week-offset="0">${renderWeek(c,data,0,esc)}</div></details></section></div>
       <div><section class="ca-card"><h3>Plano do episódio</h3><p>${labels(c,'all').map(esc).join('<br>')||'Sem protocolo prescrito'}</p><small>${esc(plan(c))}</small>
       ${detail.origins.length?'<small>Transição de fase por confirmar</small>':''}
       ${detail.medications.map(m=>`<p>${esc(m.nome)} · ${esc(m.dose)}</p>`).join('')}
       <button type="button" data-open="${esc(c.key)}">Abrir prescrição e calendário</button></section>
       <section class="ca-card"><h3>Prazos</h3><div data-compact data-short>${dates.map(deadline).join('')||'<p>Sem prazos pendentes.</p>'}</div></section>
+      <section class="ca-card"><h3>Registo do plano · ${days} dias</h3><div class="gc-week-adherence"><b>${total?Math.round(o.recorded/total*100)+'%':'—'}</b>${total?`<progress max="${total}" value="${o.recorded}" aria-label="Sessões com registo final"></progress><small>${o.recorded} de ${total} sessões contabilizadas com registo final</small>`:'<small>Sem sessões contabilizáveis</small>'}</div><small>Indicador de conclusão do registo, não de execução efetiva.</small></section>
       <button type="button" data-manage="${esc(c.key)}">Gerir episódio</button></div></div>`;
   }
   function handle(button) {
+    if(button.hasAttribute('data-gc-week-shift')){
+      const panel=button.closest('[data-gc-week-panel]');
+      const c=panel&&rows.flatMap(p=>visibleContexts(p)).find(c=>c.key===panel.dataset.gcWeekPanel);
+      if(!c)return true;
+      const shift=Number(button.dataset.gcWeekShift),offset=shift===0?0:Number(panel.dataset.weekOffset||0)+shift;
+      panel.dataset.weekOffset=String(offset);panel.innerHTML=renderWeek(c,data,offset,esc);void loadUsage(c,offset);void loadWeekSnapshots(c,offset);return true;
+    }
     if(button.hasAttribute('data-close-editor')){clearEditor();root.querySelectorAll('[data-context-row]').forEach(r=>r.classList.remove('is-selected'));return true;}
     if(button.hasAttribute('data-clinical-navigate')){onNavigate?.();return true;}
     if(button.dataset.area){area=button.dataset.area;view='patients';page=historyPage=0;render();return true;}
@@ -151,7 +199,7 @@ export function clinicalWorkspaceHTML({clinics,clinicIds,summary=false,inconsist
   return `<div class="gc-cc"><div class="gc-fh-heading"><div><h2>Acompanhamento clínico</h2></div><button type="button" data-refresh>Atualizar</button></div><nav class="gc-fh-tabs gc-areas" aria-label="Área de acompanhamento"><button type="button" data-area="all">Visão geral <span></span><small></small></button><button type="button" data-area="rehab">Reabilitação <span></span><small></small></button><button type="button" data-area="exercise">Exercício <span></span><small></small></button></nav><div class="gc-fh-controls gc-clinical-filters"><label>Pesquisa<input type="search" data-clinical-search placeholder="Doente, protocolo ou modalidade…"></label><label>Clínica<select data-clinical-clinic><option value="">Todas as clínicas</option>${clinics.filter(c=>clinicIds.includes(c.id)).map(c=>`<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('')}</select></label><label>Episódio<select data-clinical-episode><option value="active">Em curso</option><option value="all">Todos, exceto testes</option><option value="completed">Concluídos</option><option value="interrupted">Interrompidos</option><option value="archived">Arquivo</option><option value="test">Registos de teste</option></select></label></div><nav class="gc-fh-tabs gc-cc-primary" aria-label="Prioridade da lista"><button type="button" data-clinical-view="alerts">Alertas clínicos <span data-view-count></span></button><button type="button" data-clinical-view="attention">A rever <span data-view-count></span></button><button type="button" data-clinical-view="deadlines">Prazos <span data-view-count></span></button><button type="button" data-clinical-view="patients">Todos <span data-view-count></span></button></nav><details class="gc-cc-more"><summary>Evolução, intervenções e filtros adicionais</summary><nav class="gc-fh-tabs" aria-label="Consultas detalhadas"><button type="button" data-clinical-view="evolution">Evolução</button><button type="button" data-clinical-view="tasks">Intervenções</button></nav><div class="gc-fh-controls"><label>Observações<select data-clinical-days><option value="14">Últimos 14 dias</option><option value="30">Últimos 30 dias</option><option value="90">Últimos 90 dias</option></select></label><label>Intervenção<select data-clinical-need><option value="all">Com ou sem intervenção</option><option value="pending">Com intervenção pendente</option><option value="clear">Sem intervenção pendente</option></select></label></div></details>${inconsistentCount?`<details class="gc-cc-warning"><summary>${inconsistentCount} registo(s) excluídos · verificar associação</summary><p>A clínica ou o doente não coincide com a prescrição. Os originais mantêm-se.</p></details>`:''}<div class="gc-cc-layout" data-clinical-layout><div class="gc-cc-list"><div data-list></div><div class="gc-fh-pages" data-pages></div></div><dialog class="gc-cc-drawer" data-editor aria-label="Detalhes do acompanhamento"></dialog></div><div class="gc-cc-footer"><p data-clinical-count role="status" aria-live="polite"></p><p>Prioridade clínica → prazo</p></div><details data-pending-history hidden><summary data-history-count></summary><div data-history-list></div><div data-history-pages></div></details></div>`;
 }
 
-export const clinicalWorkspaceCSS=`
+export const clinicalWorkspaceCSS=weeklyCSS+`
 .gc-window{display:flex;flex-wrap:wrap;justify-content:space-between;color:#435e79;font-size:12px;padding:12px 0}
 .gc-measure b{font-size:15px;color:#143857;font-variant-numeric:tabular-nums}
 .gc-measure+.gc-measure,.gc-cc-table progress+.gc-measure{margin-top:9px}

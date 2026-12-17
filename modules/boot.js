@@ -2,7 +2,7 @@ import { loadMessages } from './agenda-messages.js?v=20261216-week-tabs';
 import { renderReception } from './home-reception.js?v=20261216-week-tabs';
 import { mountMinhasMarcacoes } from './minhas-marcacoes.js?v=20261119-minhas-marcacoes';
 import { canAccessExercise } from './exercicio/permissoes.js';
-import { loadExerciseHome } from './exercicio/followup-home.js?v=20261213-compacto';
+import { loadExerciseHome } from './exercicio/followup-home.js?v=20261217-semanal';
 import { normalizeClinicIds } from './clinic-picker.js';
 import { wireAgendaWorkspace } from './agenda-workspace.js?v=20261216-week-tabs';
 /**

@@ -96,7 +96,7 @@ export function enrichClinicalContexts(rows,{medications=[],medicationEvents=[],
       const modality=String(session.modality||'').trim();
       exerciseLabels.add(/^(ginásio|ginasio|força|fortalecimento)$/i.test(modality)?'Fortalecimento':modality||'Atividade física');
     }
-    c.clinical={exerciseLabels:[...exerciseLabels],components,origins:origin,medications:meds,medicationEvents:medEvents,dates:current?dates:[],latest:activityRows[0]||null,phaseStatus:origin.length?'Fase conforme origem prescrita · transição por confirmar':'Sem protocolo prescrito',today,soon};
+    c.clinical={lastPortalOpen:links.map(l=>l.last_opened_at).filter(t=>t&&withinEpisode(t,c.episode)).sort().at(-1)||null,exerciseLabels:[...exerciseLabels],components,origins:origin,medications:meds,medicationEvents:medEvents,dates:current?dates:[],latest:activityRows[0]||null,phaseStatus:origin.length?'Fase conforme origem prescrita · transição por confirmar':'Sem protocolo prescrito',today,soon};
   }
   return rows;
 }

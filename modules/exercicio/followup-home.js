@@ -1,6 +1,6 @@
-import { mountAnalysisPage } from './clinical-analysis.js?v=20261213-compacto';
-import { enrichClinicalContexts } from './clinical-context.js?v=20261213';
-import { createClinicalWorkspace, clinicalWorkspaceHTML, clinicalWorkspaceCSS } from './clinical-workspace.js?v=20261213-compacto';
+import { mountAnalysisPage } from './clinical-analysis.js?v=20261217-semanal';
+import { enrichClinicalContexts } from './clinical-context.js?v=20261217-semanal';
+import { createClinicalWorkspace, clinicalWorkspaceHTML, clinicalWorkspaceCSS } from './clinical-workspace.js?v=20261217-semanal';
 import { canLeaveFollowup, installFollowupDraftGuard } from './followup-drafts.js?v=20261110-clinico';
 import { canAccessExercise } from './permissoes.js';
 import { buildFollowup } from './followup-model.js?v=20261112-compacto';
@@ -29,7 +29,7 @@ export async function loadExerciseHome({clinics=[],clinicIds=[],onOpen,onOwnersh
    all(scoped('wo_followup_events','id,patient_id,clinic_id,kind,state,reason,decision,source_key,source_version,episode_id,created_at,patients(full_name)')),
    all(scoped('wo_followup_episode_events','id,episode_id,patient_id,clinic_id,state,interruption_kind,is_test,reason,started_at,closed_at,prescription_ids,questionnaire_ids,created_at,patients(full_name)')),
    all(scoped('patient_diary_tokens','id,patient_id,clinic_id,status,created_at,starts_at,expires_at,patients(full_name)')),
-   all(()=>window.sb.from('patient_portal_links').select('id,patient_id,created_clinic_id,revoked_at,access_expires_at,access_modules,patients(full_name)').in('created_clinic_id',clinicIds).order('id')),
+   all(()=>window.sb.from('patient_portal_links').select('id,patient_id,created_clinic_id,revoked_at,access_expires_at,access_modules,last_opened_at,patients(full_name)').in('created_clinic_id',clinicIds).order('id')),
    all(scoped('patient_medication','id,link_id,clinic_id,nome,dose,data_inicio,data_fim,enabled')),
    all(scoped('patient_medication_events','id,medication_id,clinic_id,event_date,event_type,dose,instructions,status'))
   ]);

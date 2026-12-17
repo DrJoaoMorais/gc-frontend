@@ -9,6 +9,7 @@
   <link rel="icon" href="/favicon-32.png">
   <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="/patient-access.js?v=20261113-access"></script>
+<script src="/patient-usage.js?v=20261217"></script>
   <script>
     window.sb = window.supabase.createClient(
       "https://nxfnzzcuqzxmzsihbrtp.supabase.co",
@@ -84,7 +85,7 @@
 <section class="portal-domain"><h2>A minha reabilitação</h2><article class="card" id="pathologyCard"><div class="icon"></div><div><h2>A minha reabilitação</h2><p id="pathologyText">O programa aparecerá aqui quando for prescrito.</p></div><span class="state" id="pathologyState">Não prescritos</span></article></section><section class="portal-domain"><h2>🏃 Reabilitação Metabólica</h2><article class="card" id="diaryCard"><div class="icon">📓</div><div><h2>Diário</h2><p id="diaryText">Alimentação, sono, movimento e como se sente.</p></div><span class="state" id="diaryState">Não ativo</span></article><article class="card" id="exerciseCard"><div class="icon">🏃</div><div><h2>Exercício</h2><p id="exerciseText">O plano aparecerá aqui quando for prescrito.</p></div><span class="state" id="exerciseState">Não prescrita</span></article><article class="card" id="medCard"><div class="icon">💊</div><div><h2>Medicação</h2><p id="medText">Ainda não adicionada ao acompanhamento.</p></div><span class="state" id="medState">Não ativa</span></article><article class="card" id="questionCard"><div class="icon">📋</div><div><h2>Questionários</h2><p id="questionText">Quando existir um questionário pendente, aparecerá aqui.</p></div><span class="state" id="questionState">Sem pedidos</span></article></section>
       </div>
       <section id="compactDetails" class="compact-details" hidden aria-live="polite"></section><section id="compactDiscover" class="compact-discover" hidden></section><details class="inactive-areas" id="inactiveAreas" hidden><summary>Outras áreas do acompanhamento</summary><div id="inactiveCards"></div></details>
-      <div class="notice"><b>Conteúdo clínico pessoal.</b> Não partilhe esta ligação ou imagens deste acompanhamento.<br><br>Isto não é um serviço de emergência. Em caso de urgência, ligue 112.</div>
+      <div class="notice"><b>Conteúdo clínico pessoal.</b> Não partilhe esta ligação ou imagens deste acompanhamento.<br><br>As aberturas e o tempo aproximado de utilização do portal são registados para acompanhar o tratamento.<br><br>Isto não é um serviço de emergência. Em caso de urgência, ligue 112.</div>
       <div class="foot">João Morais · Reabilitação Metabólica</div>
     </div>
   </main>
@@ -306,6 +307,7 @@
       try{
         const { data, error } = await window.sb.rpc('get_acompanhamento_home', { p_token: token }); home=data;
         if(error || !home?.valid){ await showLinkState(); return; }
+        window.gcStartPatientUsage?.('portal',token);
         document.getElementById('name').textContent = home.first_name || '';
         setWatermark(patientName||home.first_name||'Doente');
         if(home.diario?.enabled){const row=home.diario,duration=Math.max(1,Number(row.duration_days)||7),start=new Date(row.started_at);
