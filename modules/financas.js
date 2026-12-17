@@ -36,7 +36,7 @@ import { bindExternalClinic, openExternalAgendaImages } from "./rendimentos-exte
 import { emailURL } from "./agenda-contactos.js";
 import { lisbonDay, monthBounds, ACCOUNTANT } from "./agenda-fecho-model.js";
 import { buildMonthlyInvoice, monthlyInvoiceText, monthlyInvoiceHTML, internalActivityBody, emissaoMensalEmAtraso } from "./faturacao-mensal.js";
-import { renderRendimentosDashboard, buildReciboMensalHTML, renderEstadoFaturacao } from "./rendimentos-dashboard.js";
+import { renderRendimentosDashboard, buildReciboMensalHTML, renderEstadoFaturacao } from "./rendimentos-dashboard.js?v=20261217-doc-states";
 import { escapeHtml } from "./helpers.js";
 import { canViewAgendaFinance } from "./agenda-permissoes.js";
 
