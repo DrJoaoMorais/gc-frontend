@@ -86,7 +86,7 @@ import {
 }                                           from "./modules/session.js";
 
 // Finanças
-import { initFinancas }                      from "./modules/financas.js";
+import { initFinancas }                      from "./modules/financas.js?v=20261217-doc-states";
 import { initGestaoAgenda }                  from "./modules/gestaoagenda.js?v=20261216-week-tabs";
 
 // Relatórios
