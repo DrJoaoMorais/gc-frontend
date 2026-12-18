@@ -12,6 +12,7 @@ import { fetchPrivatePdf } from "../../_shared/doctor-signature.js";
 
 import { buildShellV2, loadClinicById, loadCurrentDoctor, getVinhetaDataUrl, buildFriendlyFileName, openAndDownloadPdf } from '../_shell/shell-v2.js?v=2026-10-08-pdf-nomes';
 import { buildPatientCard } from '../_components/patient-card.js?v=2026-10-06-seguros-v2';
+import { buildReumaReport } from './reuma-report.js?v=20261218-reuma-copy';
 
 const escAttr = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
   '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
@@ -48,7 +49,7 @@ function ensureIntakeViewerCss() {
   if (document.querySelector('link[data-gcv2-iv]')) return;
   const lnk = document.createElement('link');
   lnk.rel = 'stylesheet';
-  lnk.href = new URL('./intake-viewer.css', import.meta.url).href;
+  lnk.href = new URL('./intake-viewer.css?v=20261218-reuma-copy', import.meta.url).href;
   lnk.dataset.gcv2Iv = '1';
   document.head.appendChild(lnk);
 }
@@ -161,7 +162,7 @@ function formatAnswer(p, val) {
 // -----------------------------------------------------------------
 // Corpo do documento (preview + PDF)
 // -----------------------------------------------------------------
-function buildIntakeBody({ patient, tokenRow, cfg, answersByQid, reumaScores }) {
+function buildIntakeBody({ patient, tokenRow, cfg, answersByQid, reumaReport }) {
   const patientCard = buildPatientCard({ patient, mode: 'full' });
 
   const metaHtml = `
@@ -187,7 +188,7 @@ function buildIntakeBody({ patient, tokenRow, cfg, answersByQid, reumaScores }) 
       </div>`;
   }).join('');
 
-  const scoreHtml = reumaScores ? `<div class="gcv2-iv-sec"><div class="gcv2-iv-slabel">Resultados calculados — por rever</div><p>${cfg.reumaVersion===2?'Registo clínico com perguntas reformuladas, não uma versão digital validada dos instrumentos.':'Registo de respostas aos formulários originais.'} A pontuação não corresponde a uma percentagem médico-legal de incapacidade.</p>${reumaScores.some(r=>r.id==='haq_di')?'<p>HAQ-DI: registo com referência ao original em inglês; não constitui uma versão portuguesa validada.</p>':''}${reumaScores.map(r=>`<div class="gcv2-iv-q"><strong>${escHtml(r.title)}</strong>: ${r.value===null?'Incompleto':escHtml(String(r.value).replace('.',','))+' / '+r.max}</div>`).join('')}</div>` : '';
+  const scoreHtml = reumaReport ? `<div class="gcv2-iv-sec gcv2-iv-synthesis"><div class="gcv2-iv-slabel">Síntese clínica automática — por rever</div>${reumaReport.entries.map(r=>`<div class="gcv2-iv-q"><strong>${escHtml(r.name)}: ${escHtml(r.score)}</strong><p>${escHtml(r.detail)}</p></div>`).join('')}<div class="gcv2-iv-synthesis-notes">${reumaReport.notes.map(note=>`<p>${escHtml(note)}</p>`).join('')}</div></div>` : '';
   return `${patientCard}${metaHtml}${scoreHtml}${seccoesHtml}`;
 }
 
@@ -235,6 +236,8 @@ export async function openIntakeResponseModal({ patientId, clinicId, tokenRow, o
   const dataRef = (tokenRow.completed_at || tokenRow.created_at || '').slice(0, 10);
   const reumaScores = reuma ? reuma.scoreSummary(cfg,Object.fromEntries(answersByQid)) : null;
 
+  const reumaReport = reuma ? buildReumaReport({cfg,scores:reumaScores,answers:answersByQid,completedAt:tokenRow.completed_at,isValidScaleAnswer:reuma.isValidScaleAnswer}) : null;
+  const copyText = reumaReport?.text;
   const overlay = document.createElement('div');
   overlay.className = 'gcv2-iv-overlay';
   overlay.innerHTML = `
@@ -248,15 +251,24 @@ export async function openIntakeResponseModal({ patientId, clinicId, tokenRow, o
         <div id="gcv2-iv-preview-host"></div>
       </main>
 
-      <div class="gcv2-iv-actions">
+      ${reuma ? `<div class="gcv2-iv-export">
+        <div class="gcv2-iv-export-note">Respostas registadas no GC. Pode arquivar o PDF ou copiar o resumo clínico.</div>
+        <div id="gcv2-iv-export-status" role="status" aria-live="polite"></div>
+        <div id="gcv2-iv-copy-fallback" hidden>
+          <label for="gcv2-iv-copy-text">Resumo para copiar manualmente</label>
+          <textarea id="gcv2-iv-copy-text" readonly rows="5"></textarea>
+        </div>
+      </div>` : ''}
+      <div class="gcv2-iv-actions${reuma?' gcv2-iv-actions-reuma':''}">
         <button class="gcv2-btn gcv2-btn-secondary" id="gcv2-iv-fechar">Fechar</button>
-        <button class="gcv2-btn gcv2-btn-primary" id="gcv2-iv-pdf">Gerar PDF</button>
+        <button class="gcv2-btn ${reuma?'gcv2-btn-secondary':'gcv2-btn-primary'}" id="gcv2-iv-pdf">${reuma?'Guardar PDF no GC':'Gerar PDF'}</button>
+        ${reuma ? '<button class="gcv2-btn gcv2-btn-primary" id="gcv2-iv-copy">Copiar resultados</button>' : ''}
       </div>
     </div>`;
   document.body.appendChild(overlay);
 
   function renderPreview() {
-    const body = buildIntakeBody({ patient, tokenRow, cfg, answersByQid, reumaScores });
+    const body = buildIntakeBody({ patient, tokenRow, cfg, answersByQid, reumaReport });
     const shellHtml = buildShellV2({
       clinic, doctor,
       config: {
@@ -279,6 +291,24 @@ export async function openIntakeResponseModal({ patientId, clinicId, tokenRow, o
   overlay.addEventListener('click', e => { if (e.target === overlay) closeModal(); });
   overlay.querySelector('.gcv2-iv-close').addEventListener('click', closeModal);
   overlay.querySelector('#gcv2-iv-fechar').addEventListener('click', closeModal);
+
+  // -------- Copiar resumo (sem nova gravação no GC) --------
+  const exportStatus = overlay.querySelector('#gcv2-iv-export-status');
+  if (reuma) overlay.querySelector('#gcv2-iv-copy').addEventListener('click', async () => {
+    const fallback = overlay.querySelector('#gcv2-iv-copy-fallback');
+    const field = overlay.querySelector('#gcv2-iv-copy-text');
+    try {
+      await navigator.clipboard.writeText(copyText);
+      fallback.hidden = true;
+      exportStatus.textContent = 'Resultados copiados. Pode colá-los no outro programa.';
+    } catch (err) {
+      fallback.hidden = false;
+      field.value = copyText;
+      field.focus();
+      field.select();
+      exportStatus.textContent = 'Não foi possível copiar automaticamente. Utilize Ctrl+C ou Cmd+C para copiar o texto selecionado.';
+    }
+  });
 
   // -------- Gerar PDF + guardar --------
   overlay.querySelector('#gcv2-iv-pdf').addEventListener('click', async (e) => {
@@ -307,7 +337,7 @@ export async function openIntakeResponseModal({ patientId, clinicId, tokenRow, o
       const blob = new Blob([buf], { type: 'application/pdf' });
 
       const friendlyFileName = buildFriendlyFileName('Questionario', patient?.full_name, dataRef);
-      openAndDownloadPdf(blob, friendlyFileName);
+      if (!reuma) openAndDownloadPdf(blob, friendlyFileName);
 
       // Guardar em documents/
       const ts = new Date().toISOString().replace(/[:.]/g, '-');
@@ -330,13 +360,23 @@ export async function openIntakeResponseModal({ patientId, clinicId, tokenRow, o
       });
       if (insErr) throw new Error(`Falha ao registar em documents: ${insErr.message || insErr}`);
 
-      btn.disabled = false;
-      btn.textContent = 'Gerar PDF';
+      if (reuma) {
+        btn.textContent = 'PDF guardado';
+        exportStatus.textContent = 'PDF guardado nos documentos do doente no GC.';
+        // A gravação já foi confirmada; uma falha ao abrir não altera esse estado.
+        try { openAndDownloadPdf(blob, friendlyFileName); } catch (err) {
+          exportStatus.textContent = 'PDF guardado no GC; não foi possível abri-lo automaticamente.';
+        }
+      } else {
+        btn.disabled = false;
+        btn.textContent = 'Gerar PDF';
+      }
     } catch (err) {
       console.error('[intake-viewer] erro a gerar PDF:', err);
+      if (reuma) exportStatus.textContent = 'Não foi possível confirmar a gravação do PDF no GC. As respostas originais mantêm-se.';
       alert('Erro a gerar PDF: ' + (err?.message || err));
       btn.disabled = false;
-      btn.textContent = 'Gerar PDF';
+      btn.textContent = reuma?'Guardar PDF no GC':'Gerar PDF';
     }
   });
 }

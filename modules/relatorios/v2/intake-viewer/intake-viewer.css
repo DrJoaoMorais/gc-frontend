@@ -157,3 +157,22 @@
   border-bottom: 1px dotted #e5e7eb;
 }
 .gcv2-iv-grelha td:first-child { color: #4b5563; }
+
+/* Exportação clínica — apenas no leitor de reumatologia. */
+.gcv2-iv-export {padding: 12px 24px 0; background:#f9fafb; border-top:1px solid #e5e7eb; flex-shrink:0; color:#334155; font-size:13px;}
+.gcv2-iv-export-note {line-height:1.45;}
+#gcv2-iv-export-status:not(:empty) {margin-top:6px; font-weight:600; color:#0f5261; line-height:1.45;}
+.gcv2-iv-actions.gcv2-iv-actions-reuma {border-top:0; flex-wrap:wrap; flex-shrink:0; align-items:center;}
+.gcv2-iv-actions-reuma #gcv2-iv-fechar {margin-right:auto;}
+#gcv2-iv-copy-fallback:not([hidden]) {display:grid; gap:5px; margin-top:8px;}
+#gcv2-iv-copy-text {box-sizing:border-box; width:100%; min-width:0; max-height:110px; resize:vertical; border:1px solid #cbd5e1; border-radius:6px; padding:8px; font:inherit; background:#fff; color:#0f172a;}
+@media (max-width:560px) {
+  .gcv2-iv-export {padding:10px 12px 0;}
+  .gcv2-iv-actions.gcv2-iv-actions-reuma {padding:10px 12px; gap:6px;}
+  .gcv2-iv-actions-reuma #gcv2-iv-fechar {margin-right:0;}
+  .gcv2-iv-actions-reuma #gcv2-iv-copy {flex:1 1 100%;}
+}
+
+.gcv2-iv-synthesis .gcv2-iv-q p {margin:5px 0 0; line-height:1.55; color:#334155; font-size:14px;}
+.gcv2-iv-synthesis-notes {margin-top:12px; color:#475569; font-size:12px; line-height:1.5;}
+.gcv2-iv-synthesis-notes p {margin:4px 0;}

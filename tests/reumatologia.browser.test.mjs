@@ -23,13 +23,16 @@ ${staff}
 await fdRenderIntakeForm(document.getElementById('body'),'synthetic-clinic',[],()=>{},'reumatologia');
 </script>`;
 const viewerPath='/modules/relatorios/v2/intake-viewer/intake-viewer.js';
-const viewerHtml=`<!doctype html><meta charset="utf-8"><script type="module">import {openIntakeResponseModal} from '${viewerPath}';
+const viewerHtml=`<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#e2e8f0;font:14px system-ui}.gcv2-btn{font:600 14px system-ui;padding:10px 15px;border-radius:8px;cursor:pointer;border:1px solid #cbd5e1}.gcv2-btn-primary{background:#0f5261;color:white}.gcv2-btn-secondary{background:white;color:#0f2d52}.gcv2-btn:disabled{opacity:.6;cursor:default}.synthetic-paper{box-sizing:border-box;width:100%;max-width:760px;background:white;padding:28px;border-radius:4px}</style><script type="module">import {openIntakeResponseModal} from '${viewerPath}';
 import {buildReumaConfig} from '/modules/intake/configs/reumatologia-v2.js';
-const wrong=new URLSearchParams(location.search).get('wrong')==='1';window.queries=[];
-const values=buildReumaConfig('reumatologia_v2_15').seccoes.flatMap(sec=>sec.perguntas.map(p=>({question_id:p.id,answer:p.binary?0:p.min})));
-window.sb={from(name){const filters=[];const q={select(){return q},eq(k,v){filters.push([k,v]);return q},single:async()=>{queries.push({name,filters});if(name==='intake_tokens'){if(wrong||!filters.some(([k,v])=>k==='patient_id'&&v==='synthetic-patient'))return {data:null,error:{message:'not found'}};return {data:{id:'synthetic-token',patient_id:'synthetic-patient',clinic_id:'synthetic-clinic',questionnaire_type:'reumatologia_v2_15',status:'completed',created_at:'2026-12-18T00:00:00Z',completed_at:'2026-12-18T01:00:00Z'}}}if(name==='patients')return {data:{id:'synthetic-patient',full_name:'Fictício'}};throw Error(name)},then(resolve){queries.push({name,filters});resolve({data:values})}};return q}};
+const params=new URLSearchParams(location.search),wrong=params.get('wrong')==='1';window.queries=[];window.writes=[];window.copied=null;
+const type=params.get('type')||'reumatologia_v2_15';
+const config=buildReumaConfig(type);
+const values=(config?.seccoes||[]).flatMap(sec=>sec.perguntas.map(p=>({question_id:p.id,answer:params.has('sample')?(p.binary?0:p.id==='basdai_6_min'?120:sec.id==='basfi'?2:sec.id==='basdai'?4:sec.id==='haq_di'?1:3):p.min}))).filter(p=>!params.has('incomplete')||p.question_id!=='basfi_1');
+Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{if(params.has('blocked'))throw Error('denied');window.copied=text;}}});
+window.sb={storage:{from(name){return {upload:async(path,blob)=>{writes.push({name,path,size:blob.size});return {error:params.has('uploadFail')?{message:'test failure'}:null};}}}},from(name){const filters=[];const q={select(){return q},eq(k,v){filters.push([k,v]);return q},insert:async row=>{writes.push({name,row});return {error:null}},single:async()=>{queries.push({name,filters});if(name==='intake_tokens'){if(wrong||!filters.some(([k,v])=>k==='patient_id'&&v==='synthetic-patient'))return {data:null,error:{message:'not found'}};return {data:{id:'synthetic-token',patient_id:'synthetic-patient',clinic_id:'synthetic-clinic',questionnaire_type:type,status:'completed',created_at:'2026-12-18T00:00:00Z',completed_at:'2026-12-18T01:00:00Z'}}}if(name==='patients')return {data:{id:'synthetic-patient',full_name:'Fictício'}};throw Error(name)},then(resolve){queries.push({name,filters});resolve({data:values})}};return q}};
 window.alert=message=>{document.body.dataset.warning=message;};
-await openIntakeResponseModal({patientId:'synthetic-patient',clinicId:'synthetic-clinic',tokenRow:{id:'synthetic-token',questionnaire_type:'reumatologia_v2_15'}});
+await openIntakeResponseModal({patientId:'synthetic-patient',clinicId:'synthetic-clinic',tokenRow:{id:'synthetic-token',questionnaire_type:type}});
 </script><body></body>`;
 let browser,server,url;
 before(async()=>{
@@ -38,11 +41,11 @@ before(async()=>{
   if(p==='/test'){res.setHeader('content-type','text/html');return res.end(base)}
   if(p==='/staff'){res.setHeader('content-type','text/html');return res.end(staffHtml)}
   if(p==='/viewer'){res.setHeader('content-type','text/html');return res.end(viewerHtml)}
-  if(p.endsWith('/doctor-signature.js')){res.setHeader('content-type','text/javascript');return res.end('export function fetchPrivatePdf(){throw Error("PDF not part of this test")}')}
-  if(p.endsWith('/shell-v2.js')){res.setHeader('content-type','text/javascript');return res.end('export const buildShellV2=({contentHtml})=>contentHtml,loadClinicById=async id=>({id}),loadCurrentDoctor=async()=>({}),getVinhetaDataUrl=async()=>null,buildFriendlyFileName=()=>"",openAndDownloadPdf=()=>{};')}
+  if(p.endsWith('/doctor-signature.js')){res.setHeader('content-type','text/javascript');return res.end('export async function fetchPrivatePdf(){return new Response("synthetic-pdf",{status:200})}')}
+  if(p.endsWith('/shell-v2.js')){res.setHeader('content-type','text/javascript');return res.end('export const buildShellV2=({contentHtml})=>`<article class="synthetic-paper">${contentHtml}</article>`,loadClinicById=async id=>({id}),loadCurrentDoctor=async()=>({}),getVinhetaDataUrl=async()=>null,buildFriendlyFileName=()=>"",openAndDownloadPdf=()=>{};')}
   if(p.endsWith('/patient-card.js')){res.setHeader('content-type','text/javascript');return res.end('export const buildPatientCard=()=>"";')}
-  if(!p.startsWith('/modules/intake/') && p!==viewerPath){res.statusCode=404;return res.end()}
-  try{const c=await fs.readFile(path.join(root,p));res.setHeader('content-type','text/javascript');res.end(c)}catch{res.statusCode=404;res.end()}
+  if(!p.startsWith('/modules/intake/') && p!==viewerPath && !p.endsWith('/reuma-report.js') && !p.endsWith('/intake-viewer.css')){res.statusCode=404;return res.end()}
+  try{const c=await fs.readFile(path.join(root,p));res.setHeader('content-type',p.endsWith('.css')?'text/css':'text/javascript');res.end(c)}catch{res.statusCode=404;res.end()}
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  url='http://127.0.0.1:'+server.address().port;
@@ -182,9 +185,9 @@ test('leitor apresenta as quatro pontuações e exige associação ao doente',as
  const p=await pageFor('/viewer');
  await p.locator('#gcv2-iv-preview-host').waitFor();
  const text=await p.locator('#gcv2-iv-preview-host').innerText();
- for(const pattern of [/BASFI: 0 \/ 10/,/HAQ-DI: 0 \/ 3/,/BASDAI: 0 \/ 10/,/QuickDASH: 0 \/ 100/])assert.match(text,pattern);
+ for(const pattern of [/BASFI: 0,00\/10/,/HAQ-DI: 0,000\/3/,/BASDAI: 0,00\/10/,/QuickDASH: 0\/100/])assert.match(text,pattern);
  assert.match(text,/por rever/);
- assert.match(text,/não constitui uma versão portuguesa validada/);
+ assert.match(text,/não uma versão portuguesa validada/);
  assert.equal(await p.evaluate(()=>queries.some(q=>q.name==='intake_responses'&&q.filters.some(([k,v])=>k==='token_id'&&v==='synthetic-token'))),true);
  await p.close();
  const other=await pageFor('/viewer?wrong=1');
@@ -192,4 +195,55 @@ test('leitor apresenta as quatro pontuações e exige associação ao doente',as
  assert.match(await other.locator('body').getAttribute('data-warning'),/não disponível/);
  assert.equal(await other.evaluate(()=>queries.some(q=>q.name==='intake_responses')),false);
  await other.close();
+});
+
+test('copiar resumo: seleção, zeros, ausência de identificadores e de gravações',async()=>{
+ const p=await pageFor('/viewer');await p.locator('#gcv2-iv-copy').click();
+ const value=await p.evaluate(()=>copied);
+ for(const pattern of [/18-12-2026/,/BASFI: 0,00\/10/,/BASDAI: 0,00\/10/,/HAQ-DI: 0,000\/3/,/QuickDASH: 0\/100/,/intensidade da rigidez matinal 0\/10; duração 0 min/,/não formalmente validados/])assert.match(value,pattern);
+ assert.doesNotMatch(value,/Fictício|synthetic-patient|synthetic-token/);
+ assert.equal(await p.evaluate(()=>writes.length),0);
+ assert.match(await p.locator('#gcv2-iv-export-status').innerText(),/Resultados copiados/);
+ await p.close();
+ const subset=await pageFor('/viewer?type=reumatologia_v2_1&incomplete=1');
+ await subset.locator('#gcv2-iv-copy').click();
+ const partial=await subset.evaluate(()=>copied);
+ assert.match(partial,/BASFI: Incompleto/);assert.match(partial,/9\/10/);assert.doesNotMatch(partial,/HAQ-DI|BASDAI|QuickDASH/);
+ await subset.close();
+});
+test('copiar resumo: falha clipboard oferece texto selecionado, com resultados sintéticos',async()=>{
+ const p=await pageFor('/viewer?sample=1&blocked=1');await p.locator('#gcv2-iv-copy').click();
+ const field=p.locator('#gcv2-iv-copy-text');await field.waitFor();
+ const value=await field.inputValue();assert.match(value,/BASFI: 2,00\/10/);assert.match(value,/BASDAI: 4,60\/10/);assert.match(value,/duração ≥ 120 min/);assert.match(value,/HAQ-DI: 1,000\/3/);assert.match(value,/QuickDASH: 50\/100/);
+ assert.equal(await field.evaluate(e=>e.readOnly&&e.selectionStart===0&&e.selectionEnd===e.value.length),true);
+ assert.match(await p.locator('#gcv2-iv-export-status').innerText(),/Não foi possível copiar automaticamente/);
+ assert.equal(await p.evaluate(()=>writes.length),0);assert.equal(await p.evaluate(()=>copied),null);
+ await p.close();
+});
+test('guardar PDF separado da cópia: confirmação só após Storage e documents',async()=>{
+ const p=await pageFor('/viewer?sample=1');await p.locator('#gcv2-iv-pdf').click();
+ await p.waitForFunction(()=>document.querySelector('#gcv2-iv-pdf')?.textContent==='PDF guardado');
+ assert.equal(await p.locator('#gcv2-iv-pdf').isDisabled(),true);
+ const writes=await p.evaluate(()=>window.writes);assert.equal(writes.length,2);
+ assert.equal(writes[0].name,'documents');assert.match(writes[0].path,/patient_synthetic-patient/);
+ assert.equal(writes[1].row.category,'questionario');assert.equal(writes[1].row.patient_id,'synthetic-patient');
+ assert.doesNotMatch(writes[1].row.html,/Copiar resultados|gcv2-iv-export-status/);
+ await p.locator('#gcv2-iv-copy').click();assert.equal(await p.evaluate(()=>window.writes.length),2);
+ await p.close();
+ const failure=await pageFor('/viewer?uploadFail=1');await failure.locator('#gcv2-iv-pdf').click();
+ await failure.waitForFunction(()=>document.body.dataset.warning);
+ assert.match(await failure.locator('#gcv2-iv-export-status').innerText(),/Não foi possível confirmar/);
+ assert.equal(await failure.locator('#gcv2-iv-pdf').isDisabled(),false);assert.equal(await failure.evaluate(()=>writes.length),1);
+ await failure.close();
+});
+test('outros questionários mantêm o botão Gerar PDF e não apresentam a cópia de reumatologia',async()=>{
+ const p=await pageFor('/viewer?type=pre_consulta_v2');await p.locator('#gcv2-iv-pdf').waitFor();
+ assert.equal(await p.locator('#gcv2-iv-pdf').innerText(),'Gerar PDF');assert.equal(await p.locator('#gcv2-iv-copy').count(),0);await p.close();
+});
+test('pré-visualização do leitor, desktop e mobile',async()=>{
+ const p=await pageFor('/viewer?sample=1');await p.setViewportSize({width:1100,height:850});await p.locator('#gcv2-iv-copy').waitFor();
+ if(process.env.COPY_PREVIEW_DIR){await p.screenshot({path:process.env.COPY_PREVIEW_DIR+'/GC_resultados_copiar.png'});}
+ await p.setViewportSize({width:390,height:844});
+ const copy=await p.locator('#gcv2-iv-copy').boundingBox();assert.ok(copy.x>=0&&copy.x+copy.width<=390);
+ await p.close();
 });
