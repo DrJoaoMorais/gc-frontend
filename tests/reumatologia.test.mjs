@@ -62,3 +62,32 @@ test('IDs sem colisões e referências HTTPS',()=>{
  assert.equal(keys.length,55);
  assert.ok(c.seccoes.every(s=>s.source.startsWith('https://')));
 });
+
+test('v2: novas combinações, perguntas completas e alternativas de resposta; v1 preservada',async()=>{
+ const v2=await import('../modules/intake/configs/reumatologia-v2.js');
+ for(let mask=1;mask<=15;mask++){
+   const ids=SCALE_CATALOG.filter(s=>mask&s.bit).map(s=>s.id);
+   assert.equal(v2.questionnaireType(ids),'reumatologia_v2_'+mask);
+   assert.deepEqual(v2.parseScaleType('reumatologia_v2_'+mask).map(s=>s.id),ids);
+   assert.deepEqual(v2.buildReumaConfig('reumatologia_v1_'+mask),buildReumaConfig('reumatologia_v1_'+mask));
+   const a=v2.buildReumaConfig('reumatologia_v2_'+mask);
+   assert.deepEqual(a.seccoes.flatMap(s=>s.perguntas.map(p=>p.id)),buildReumaConfig('reumatologia_v1_'+mask).seccoes.flatMap(s=>s.perguntas.map(p=>p.id)));
+   for(const s of a.seccoes) for(const p of s.perguntas){
+     assert.match(p.label,/\?$/); 
+     if(p.duration){assert.equal(p.max,120);continue;}
+     assert.equal(p.choices.length,p.max-p.min+1);
+     assert.equal(p.choices[0].value,p.min);
+     assert.equal(p.choices.at(-1).value,p.max);
+     for(const c of p.choices)assert.ok(v2.isValidScaleAnswer(p,c.value));
+   }
+ }
+ const s=v2.buildReumaConfig('reumatologia_v2_15').seccoes;
+ assert.deepEqual(s[0].perguntas[0].anchors,['Fácil','Impossível']);
+ assert.equal(s[1].perguntas[0].choices.at(-1).label,'Não consigo fazer');
+ assert.equal(s[2].perguntas[0].choices[10].value,10);
+ assert.equal(s[3].perguntas[10].choices.at(-1).label,'Não consegui dormir');
+ for(const sec of s){
+   assert.equal(v2.getScore(sec,all(sec,p=>p.min)),0);
+   assert.equal(v2.getScore(sec,all(sec,p=>p.max)),v2.SCALE_CATALOG.find(x=>x.id===sec.id).max);
+ }
+});

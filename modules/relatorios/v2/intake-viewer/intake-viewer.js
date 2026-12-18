@@ -100,6 +100,10 @@ function formatAnswer(p, val) {
       if (typeof val !== 'number' || !Number.isFinite(val) || val < p.min || val > p.max ||
           Math.abs(val/p.step-Math.round(val/p.step))>1e-8) return '<span class="gcv2-iv-empty">— resposta não válida —</span>';
       if (p.binary) return val===1?'Sim':'Não';
+      if(p.choices && !p.anchors){
+        const choice=p.choices.find(c=>c.value===val);
+        if(choice)return escHtml(choice.label)+' ('+val+')';
+      }
       return escHtml(String(val).replace('.',',')) + (p.id==='basdai_6_min'?' min':'');
     }
     case 'numero': {
@@ -183,7 +187,7 @@ function buildIntakeBody({ patient, tokenRow, cfg, answersByQid, reumaScores }) 
       </div>`;
   }).join('');
 
-  const scoreHtml = reumaScores ? `<div class="gcv2-iv-sec"><div class="gcv2-iv-slabel">Resultados calculados — por rever</div><p>Registo de respostas aos formulários originais. A pontuação não corresponde a uma percentagem médico-legal de incapacidade.</p>${reumaScores.some(r=>r.id==='haq_di')?'<p>HAQ-DI: registo com referência ao original em inglês; não constitui uma versão portuguesa validada.</p>':''}${reumaScores.map(r=>`<div class="gcv2-iv-q"><strong>${escHtml(r.title)}</strong>: ${r.value===null?'Incompleto':escHtml(String(r.value).replace('.',','))+' / '+r.max}</div>`).join('')}</div>` : '';
+  const scoreHtml = reumaScores ? `<div class="gcv2-iv-sec"><div class="gcv2-iv-slabel">Resultados calculados — por rever</div><p>${cfg.reumaVersion===2?'Registo clínico com perguntas reformuladas, não uma versão digital validada dos instrumentos.':'Registo de respostas aos formulários originais.'} A pontuação não corresponde a uma percentagem médico-legal de incapacidade.</p>${reumaScores.some(r=>r.id==='haq_di')?'<p>HAQ-DI: registo com referência ao original em inglês; não constitui uma versão portuguesa validada.</p>':''}${reumaScores.map(r=>`<div class="gcv2-iv-q"><strong>${escHtml(r.title)}</strong>: ${r.value===null?'Incompleto':escHtml(String(r.value).replace('.',','))+' / '+r.max}</div>`).join('')}</div>` : '';
   return `${patientCard}${metaHtml}${scoreHtml}${seccoesHtml}`;
 }
 
@@ -200,8 +204,8 @@ export async function openIntakeResponseModal({ patientId, clinicId, tokenRow, o
   const tipo = tokenRow.questionnaire_type;
   let cfgMod, reuma = null;
   try {
-    if (/^reumatologia_v1_(?:[1-9]|1[0-5])$/.test(tipo)) {
-      reuma = await import('../../../intake/configs/reumatologia-v1.js?v=20261218');
+    if (/^reumatologia_v[12]_(?:[1-9]|1[0-5])$/.test(tipo)) {
+      reuma = await import('../../../intake/configs/reumatologia-v2.js?v=20261218-reuma-v2');
       cfgMod = { default: reuma.buildReumaConfig(tipo) };
       // Verify this request is genuinely for this patient before retrieving responses.
       const {data: verified, error} = await window.sb.from('intake_tokens')

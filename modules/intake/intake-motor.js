@@ -134,8 +134,8 @@ async function _iniciarQuestionario(root) {
   const tipo = _ctx.questionnaire_type;
   let mod;
   try {
-    if (/^reumatologia_v1_(?:[1-9]|1[0-5])$/.test(tipo)) {
-      _reuma = await import('./configs/reumatologia-v1.js?v=20261218');
+    if (/^reumatologia_v[12]_(?:[1-9]|1[0-5])$/.test(tipo)) {
+      _reuma = await import('./configs/reumatologia-v2.js?v=20261218-reuma-v2');
       mod = { default: _reuma.buildReumaConfig(tipo) };
     } else {
       _reuma = null;
@@ -204,29 +204,34 @@ function _render() {
   const pct = Math.round(((_secaoIdx + 1) / total) * 100);
   const ultima = _secaoIdx === total - 1;
 
-  let h = '<div class="app">';
+  const compact = _cfg.reumaVersion===2;
+  const answered = compact ? sec.perguntas.filter(_perguntaRespondida).length : 0;
+  const currentPct = compact ? Math.round(answered/sec.perguntas.length*100) : pct;
+  let h = '<div class="app'+(compact?' reuma-compact':'')+'">';
   h += '<header class="topbar">' +
-    '<button class="progress-tap" id="progressTap">' +
-    '<div class="progress-bar"><div class="progress-fill" style="width:' + pct + '%"></div></div>' +
-    '<div class="progress-label">Secção ' + (_secaoIdx + 1) + ' de ' + total + ' <span class="chevron">▾</span></div>' +
-    '</button></header>';
+    '<button class="progress-tap" id="progressTap" aria-label="Abrir índice de secções">' +
+    '<div class="progress-bar"><div class="progress-fill" style="width:' + currentPct + '%"></div></div>' +
+    '<div class="progress-label">' +
+    (compact?'<span>Secção '+(_secaoIdx+1)+' de '+total+' <span class="chevron">▾</span></span><span id="reumaProgressLabel">'+answered+'/'+sec.perguntas.length+' respondidas</span>':'Secção ' + (_secaoIdx + 1) + ' de ' + total + ' <span class="chevron">▾</span>') +
+    '</div></button></header>';
 
-  if (_secaoIdx === 0 && _cfg.intro) {
+  if (_secaoIdx === 0 && _cfg.intro && !compact) {
     h += '<div class="questionario-intro">' + _cfg.intro.split('\n\n').map(function(p){ return '<p>' + p + '</p>'; }).join('') + '</div>';
   }
 
-  h += '<div class="secao-head"><div class="secao-kicker">SECÇÃO ' + (_secaoIdx + 1) + ' DE ' + total + '</div><h2>' + sec.titulo + '</h2></div>';
+  h += '<div class="secao-head">'+(compact?'':'<div class="secao-kicker">SECÇÃO ' + (_secaoIdx + 1) + ' DE ' + total + '</div>')+'<h2>' + sec.titulo + '</h2></div>';
 
-  if (sec.intro) h += '<p class="secao-intro">' + sec.intro + '</p>';
-  if (_cfg.reuma && sec.source) h += '<p><a class="reuma-source" href="' + sec.source + '" target="_blank" rel="noopener noreferrer">' + sec.sourceLabel + ' ↗</a></p>';
+  if (sec.intro) h += '<p class="secao-intro'+(compact?' reuma-intro':'')+'">' + sec.intro + '</p>';
+  if (_cfg.reuma && !_cfg.reumaVersion && sec.source) h += '<p><a class="reuma-source" href="' + sec.source + '" target="_blank" rel="noopener noreferrer">' + sec.sourceLabel + ' ↗</a></p>';
 
   h += '<div class="perguntas">';
   sec.perguntas.forEach(function (p) {
-    if (p.grupo) h += '<h3>' + p.grupo + '</h3>';
+    if (p.grupo) h += '<h3'+(_cfg.reuma?' class="reuma-group"':'')+'>' + p.grupo + '</h3>';
     h += '<div data-pergunta="' + p.id + '"' + (_perguntaVisivel(p) ? '' : ' hidden') + '>' + _renderPergunta(p) + '</div>';
   });
   h += '</div>';
-  if (sec.nota) h += '<p class="secao-nota">' + sec.nota + '</p>';
+  if (sec.nota) h += '<p class="secao-nota'+(_cfg.reumaVersion===2?' reuma-note':'')+'">' + sec.nota + '</p>';
+  if (_cfg.reumaVersion===2 && sec.source) h += '<p class="reuma-reference"><a class="reuma-source" href="'+sec.source+'" target="_blank" rel="noopener noreferrer">'+sec.sourceLabel+' ↗</a></p>';
 
   h += '<div class="navbar">' +
     '<button id="btnAnterior" class="nav-btn ghost"' + (_secaoIdx === 0 ? ' disabled' : '') + '>Anterior</button>' +
@@ -352,7 +357,7 @@ async function _guardarReuma(sections) {
     if (v !== undefined && v !== null && !_reuma.isValidScaleAnswer(p,v)) throw new Error('Resposta inválida');
     return [p.id, v ?? null];
   }));
-  const controls=[..._root.querySelectorAll('.perguntas input,.perguntas select')];
+  const controls=[..._root.querySelectorAll('.perguntas input,.perguntas select,.reuma-tick')];
   controls.forEach(el=>el.disabled=true);
   try {
     for(let i=0;i<snapshot.length;i+=6) {
@@ -360,6 +365,7 @@ async function _guardarReuma(sections) {
         window.sb.rpc('intake_gravar_resposta',{p_token:_token,p_question_id:id,p_answer:value})));
       if(results.some(r=>r.error || r.data!==true)) throw new Error('Gravação recusada');
     }
+    document.getElementById('intake-erro-gravacao')?.remove();
   } finally { controls.forEach(el=>el.disabled=false); }
 }
 
@@ -367,6 +373,29 @@ function _renderReumaResposta(p) {
   const raw = _valorAtual(p.id);
   const val = _reuma.isValidScaleAnswer(p,raw) ? raw : '';
   const label = '<label class="q-lbl" for="q_' + p.id + '">' + p.label + '</label>';
+  if ((p.choices && !p.binary) || p.duration) {
+    const categorical=!!p.choices&&!p.anchors;
+    const anchors=p.anchors || (p.duration?['Sem rigidez','2 h ou mais']:[p.choices[0].label,p.choices.at(-1).label]);
+    const midpoint=Math.round((p.min+p.max)/2);
+    const description=val===''?'Por responder':p.duration?val+' min':categorical?p.choices.find(c=>c.value===val).label:val===p.min?anchors[0]:val===p.max?anchors[1]:'';
+    const ticks=p.duration?[{value:0,label:'0'},{value:30,label:'30'},{value:60,label:'60'},{value:90,label:'90'},{value:120,label:'120+'}]:p.choices;
+    const tickHtml=ticks.map(c=>'<button type="button" class="reuma-tick'+(val===c.value?' selected':'')+'" data-scale-value="'+c.value+'" aria-pressed="'+(val===c.value?'true':'false')+'"><strong>'+c.value+(p.duration&&c.value===120?'+':'')+'</strong>'+(categorical?'<small>'+c.label+'</small>':'')+'</button>').join('');
+    return '<fieldset class="q reuma-question reuma-line-question'+(val!==''?' answered':'')+'" data-id="'+p.id+'"><legend class="reuma-sr-only" id="label_'+p.id+'">'+p.label+'</legend>'+
+      '<div class="reuma-question-head"><div class="reuma-question-text" aria-hidden="true">'+p.label+'</div><label class="reuma-value-label" for="q_'+p.id+'"><span class="reuma-sr-only">'+(p.duration?'Minutos':'Valor')+'</span><input type="number" class="reuma-number" id="q_'+p.id+'" inputmode="numeric" min="'+p.min+'" max="'+p.max+'" step="'+p.step+'" placeholder="—" value="'+val+'" aria-label="Introduzir '+(p.duration?'minutos':'valor')+'" aria-describedby="label_'+p.id+'"></label></div>'+
+      (p.duration?_renderApoio(p):'')+
+      (categorical?'':'<div class="reuma-anchors"><span>'+p.min+' — '+anchors[0]+'</span><span>'+p.max+' — '+anchors[1]+'</span></div>')+
+      '<input class="reuma-range'+(val===''?' unanswered':'')+'" type="range" id="range_'+p.id+'" min="'+p.min+'" max="'+p.max+'" step="'+p.step+'" value="'+(val===''?midpoint:val)+'" aria-labelledby="label_'+p.id+'" aria-valuetext="'+(val===''?'Por responder':val+(description?' — '+description:''))+'">'+
+      '<div class="reuma-ticks'+(categorical?' categorical':'')+'" style="--ticks:'+ticks.length+'">'+tickHtml+'</div>'+
+      '<span class="reuma-value-text reuma-sr-only" aria-live="polite">'+(description||'Valor selecionado')+'</span><p class="reuma-input-error" hidden>Escolha um valor entre '+p.min+' e '+p.max+'.</p>'+
+      '</fieldset>';
+  }
+  if (p.choices) {
+    const choices=p.choices.map(c=>{
+      const id='q_'+p.id+'_'+c.value;
+      return '<label class="reuma-option" for="'+id+'"><input type="radio" name="q_'+p.id+'" id="'+id+'" value="'+c.value+'"'+(val===c.value?' checked':'')+'><span>'+c.label+'</span></label>';
+    }).join('');
+    return '<fieldset class="q reuma-question" data-id="'+p.id+'"><legend class="q-lbl">'+p.label+'</legend><div class="reuma-options">'+choices+'</div></fieldset>';
+  }
   if (p.binary || (p.step===1 && p.max<=5)) {
     const opts = Array.from({length:p.max-p.min+1},(_,i)=>p.min+i).map(n=>'<option value="'+n+'"'+(val===n?' selected':'')+'>'+(p.binary?(n===1?'Sim':'Não'):p.haqChoice?['0 — Sem dificuldade','1 — Alguma dificuldade','2 — Muita dificuldade','3 — Incapaz'][n]:n)+'</option>').join('');
     return '<div class="q" data-id="'+p.id+'">'+label+'<select class="q-select" id="q_'+p.id+'"><option value="">—</option>'+opts+'</select></div>';
@@ -609,12 +638,62 @@ function _wireSemanaTreino(el, id) {
   atualizarBotoes();
 }
 
+function _updateReumaProgress() {
+  if (_cfg?.reumaVersion!==2) return;
+  const sec=_cfg.seccoes[_secaoIdx];
+  const answered=sec.perguntas.filter(_perguntaRespondida).length;
+  const label=document.getElementById('reumaProgressLabel');
+  if(label)label.textContent=answered+'/'+sec.perguntas.length+' respondidas';
+  const fill=_root.querySelector('.progress-fill');
+  if(fill)fill.style.width=Math.round(answered/sec.perguntas.length*100)+'%';
+}
+
 /* ════════ WIRING PERGUNTAS + GRAVAÇÃO ════════ */
 function _wirePergunta(p) {
   const el = document.querySelector('.q[data-id="' + p.id + '"]');
   if (!el) return;
   if (p.tipo === 'semana_treino') return _wireSemanaTreino(el, p.id);
   if (p.tipo === 'reuma_resposta') {
+    const range=el.querySelector('input[type="range"]');
+    if(range){
+      const number=el.querySelector('.reuma-number');
+      const status=el.querySelector('.reuma-value-text');
+      const categorical=!!p.choices&&!p.anchors;
+      const sync=(value,fromNumber=false)=>{
+        const valid=_reuma.isValidScaleAnswer(p,value);
+        const description=valid?(p.duration?value+' min':categorical?p.choices.find(c=>c.value===value).label:value===p.min?p.anchors[0]:value===p.max?p.anchors[1]:'Valor selecionado'):(value===null?'Por responder':'Introduza um valor válido de '+p.min+' a '+p.max);
+        _respostas[p.id]=value;
+        if(!fromNumber)number.value=valid?String(value):'';
+        if(valid)range.value=String(value);
+        else range.value=String(Math.round((p.min+p.max)/2));
+        range.classList.toggle('unanswered',!valid);
+        el.classList.toggle('answered',valid);
+        el.querySelector('.reuma-input-error').hidden=value===null||valid;
+        _updateReumaProgress();
+        range.setAttribute('aria-valuetext',valid?value+' — '+description:description);
+        status.textContent=description;
+        number.setAttribute('aria-invalid',String(value!==null&&!valid));
+        el.querySelectorAll('[data-scale-value]').forEach(btn=>{
+          const active=valid&&Number(btn.dataset.scaleValue)===value;
+          btn.classList.toggle('selected',active);btn.setAttribute('aria-pressed',String(active));
+        });
+      };
+      const fromSlider=()=>sync(Number(range.value));
+      range.addEventListener('input',fromSlider);
+      range.addEventListener('change',fromSlider);
+      range.addEventListener('click',fromSlider);
+      range.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&range.classList.contains('unanswered')){e.preventDefault();fromSlider();}});
+      number.addEventListener('input',()=>sync(number.value===''?null:Number(number.value),true));
+      number.addEventListener('change',()=>sync(number.value===''?null:Number(number.value),true));
+      el.querySelectorAll('[data-scale-value]').forEach(btn=>btn.addEventListener('click',()=>sync(Number(btn.dataset.scaleValue))));
+      return;
+    }
+    if(p.choices){
+      el.querySelectorAll('input[type="radio"]').forEach(input=>input.addEventListener('change',()=>{
+        if(input.checked){_respostas[p.id]=Number(input.value);el.classList.add('answered');_updateReumaProgress();}
+      }));
+      return;
+    }
     const input=el.querySelector('input,select');
     const capture=()=>{ const v=input.value===''?null:Number(input.value); _respostas[p.id]=v; };
     input.addEventListener('input',capture); input.addEventListener('change',capture);

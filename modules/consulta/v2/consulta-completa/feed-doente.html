@@ -1081,8 +1081,8 @@
     import { openConsentHub } from '../../../consentimentos_hub.js';
     import { fetchMyRole } from '../../../auth.js';
     import { buildFriendlyFileName } from '../../../relatorios/v2/_shell/shell-v2.js?v=2026-10-08-pdf-nomes';
-    import { openIntakeResponseModal } from '../../../relatorios/v2/intake-viewer/intake-viewer.js?v=20261218-reumatologia-v1';
-    import { SCALE_CATALOG, questionnaireType, reumaTitle } from '../../../intake/configs/reumatologia-v1.js?v=20261218';
+    import { openIntakeResponseModal } from '../../../relatorios/v2/intake-viewer/intake-viewer.js?v=20261218-reumatologia-v2';
+    import { SCALE_CATALOG, questionnaireType, reumaTitle } from '../../../intake/configs/reumatologia-v2.js?v=20261218-reuma-v2';
     import { initObjetivosCatalogo } from './objetivos-catalogo.js?v=2026-10-24-horizontal';
     import { gerarFraseObjectivos } from './objetivos-frase.js';
 
@@ -3857,7 +3857,7 @@
             <div style="font-size:12px;color:#64748b;margin:0 0 8px;">Um único link para as selecionadas.</div>
             ${SCALE_CATALOG.map(s=>`<label style="display:flex;align-items:flex-start;gap:8px;padding:7px 0;border-bottom:1px solid #edf2f7;cursor:pointer;"><input type="checkbox" data-reuma-scale value="${esc(s.id)}" style="margin-top:3px;"><span><strong>${esc(s.title)}</strong><small style="display:block;color:#64748b;">${esc(s.purpose)}</small></span></label>`).join('')}
             <p id="intakeHaqConfirmWrap" hidden style="padding:8px 0;font-size:12px;color:#92400e;">HAQ-DI: registo com referência ao original em inglês, não uma tradução validada.</p>
-            <p style="margin:8px 0 0;font-size:12px;color:#64748b;">Registo numerado das respostas com acesso às referências originais.</p>
+            <p style="margin:8px 0 0;font-size:12px;color:#64748b;">Perguntas em português com respostas orientadas. Registo clínico reformulado com acesso aos formulários de referência; não equivale a uma versão digital validada.</p>
           </fieldset>
 
           <label style="display:block;font-size:12.5px;color:#64748b;margin-bottom:4px;">Data limite para responder *</label>
