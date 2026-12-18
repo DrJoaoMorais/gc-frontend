@@ -49,7 +49,7 @@ function ensureIntakeViewerCss() {
   if (document.querySelector('link[data-gcv2-iv]')) return;
   const lnk = document.createElement('link');
   lnk.rel = 'stylesheet';
-  lnk.href = new URL('./intake-viewer.css?v=20261218-reuma-copy', import.meta.url).href;
+  lnk.href = new URL('./intake-viewer.css?v=20261218-questionarios-workspace', import.meta.url).href;
   lnk.dataset.gcv2Iv = '1';
   document.head.appendChild(lnk);
 }
@@ -195,7 +195,9 @@ function buildIntakeBody({ patient, tokenRow, cfg, answersByQid, reumaReport }) 
 // -----------------------------------------------------------------
 // Modal principal
 // -----------------------------------------------------------------
-export async function openIntakeResponseModal({ patientId, clinicId, tokenRow, onClose } = {}) {
+export async function openIntakeResponseModal({ patientId, clinicId, tokenRow, onClose, mount } = {}) {
+  const inline = !!mount;
+  if (inline && !mount.isConnected) return;
   if (!patientId || !tokenRow?.id) { console.warn('[intake-viewer] parâmetros em falta'); return; }
 
   ensureShellCss();
@@ -212,14 +214,15 @@ export async function openIntakeResponseModal({ patientId, clinicId, tokenRow, o
       const {data: verified, error} = await window.sb.from('intake_tokens')
         .select('id,patient_id,clinic_id,questionnaire_type,status,created_at,completed_at,rgpd_accepted_at')
         .eq('id',tokenRow.id).eq('patient_id',patientId).eq('questionnaire_type',tipo).eq('status','completed').single();
-      if(error || !verified) { alert('Pedido não disponível para este doente.'); return; }
+      if (inline && !mount.isConnected) return;
+      if(error || !verified) { if (!inline) alert('Pedido não disponível para este doente.'); return; }
       tokenRow=verified;
       clinicId=verified.clinic_id;
     } else {
       cfgMod = await import('../../../intake/configs/' + tipo + '.js?v=2026-11-08-disponibilidade-passo5');
     }
   } catch (e) {
-    alert('Tipo de questionário desconhecido: ' + tipo);
+    if (!inline) alert('Tipo de questionário desconhecido: ' + tipo);
     return;
   }
   const cfg = cfgMod.default;
@@ -238,16 +241,27 @@ export async function openIntakeResponseModal({ patientId, clinicId, tokenRow, o
 
   const reumaReport = reuma ? buildReumaReport({cfg,scores:reumaScores,answers:answersByQid,completedAt:tokenRow.completed_at,isValidScaleAnswer:reuma.isValidScaleAnswer}) : null;
   const copyText = reumaReport?.text;
+  if (inline && !mount.isConnected) return;
   const overlay = document.createElement('div');
-  overlay.className = 'gcv2-iv-overlay';
+  overlay.className = inline ? 'gcv2-iv-inline' : 'gcv2-iv-overlay';
   overlay.innerHTML = `
     <div class="gcv2-iv-modal">
       <header class="gcv2-iv-head">
         <h2>${escHtml(cfg.titulo || 'Questionário')}</h2>
-        <button class="gcv2-iv-close" aria-label="Fechar">×</button>
+        ${inline ? '<span class="gcv2-iv-completed">Concluído</span>' : '<button class="gcv2-iv-close" aria-label="Fechar">×</button>'}
       </header>
 
-      <main class="gcv2-iv-preview">
+      ${inline && reumaReport ? `<div class="gcv2-iv-view-tabs" aria-label="Visualização dos resultados">
+        <button type="button" class="is-active" data-iv-view="summary" aria-pressed="true">Síntese e pontuações</button>
+        <button type="button" data-iv-view="pdf" aria-pressed="false">Ver relatório / PDF</button>
+      </div>
+      <section class="gcv2-iv-screen-summary">
+        <div class="gcv2-iv-score-grid">${reumaReport.entries.map(r=>`<article class="gcv2-iv-score"><strong>${escHtml(r.name)}</strong><span>${escHtml(r.score)}</span></article>`).join('')}</div>
+        <h3>Síntese clínica automática — por rever</h3>
+        ${reumaReport.entries.map(r=>`<div class="gcv2-iv-screen-entry"><b>${escHtml(r.name)}</b><p>${escHtml(r.detail)}</p></div>`).join('')}
+        <div class="gcv2-iv-synthesis-notes">${reumaReport.notes.map(note=>`<p>${escHtml(note)}</p>`).join('')}</div>
+      </section>` : ''}
+      <main class="gcv2-iv-preview" ${inline && reumaReport ? 'hidden' : ''}>
         <div id="gcv2-iv-preview-host"></div>
       </main>
 
@@ -260,12 +274,13 @@ export async function openIntakeResponseModal({ patientId, clinicId, tokenRow, o
         </div>
       </div>` : ''}
       <div class="gcv2-iv-actions${reuma?' gcv2-iv-actions-reuma':''}">
-        <button class="gcv2-btn gcv2-btn-secondary" id="gcv2-iv-fechar">Fechar</button>
+        ${inline ? '' : '<button class="gcv2-btn gcv2-btn-secondary" id="gcv2-iv-fechar">Fechar</button>'}
         <button class="gcv2-btn ${reuma?'gcv2-btn-secondary':'gcv2-btn-primary'}" id="gcv2-iv-pdf">${reuma?'Guardar PDF no GC':'Gerar PDF'}</button>
         ${reuma ? '<button class="gcv2-btn gcv2-btn-primary" id="gcv2-iv-copy">Copiar resultados</button>' : ''}
       </div>
     </div>`;
-  document.body.appendChild(overlay);
+  if (inline) mount.replaceChildren(overlay);
+  else document.body.appendChild(overlay);
 
   function renderPreview() {
     const body = buildIntakeBody({ patient, tokenRow, cfg, answersByQid, reumaReport });
@@ -283,14 +298,41 @@ export async function openIntakeResponseModal({ patientId, clinicId, tokenRow, o
     if (host) host.innerHTML = shellHtml;
   }
   renderPreview();
+  // Fit the unmodified A4 document to the available panel width. Only the
+  // outer preview host is zoomed; exported PDF still uses its original HTML.
+  function fitInlinePreview() {
+    if (!inline || !overlay.isConnected) return;
+    const preview=overlay.querySelector('.gcv2-iv-preview');
+    const paperHost=overlay.querySelector('#gcv2-iv-preview-host');
+    if (!preview || preview.hidden || !preview.clientWidth || !paperHost.querySelector('.gcv2-page')) return;
+    const a4Width=210*96/25.4;
+    paperHost.style.zoom=String(Math.min(1,Math.max(0.25,(preview.clientWidth-24)/a4Width)));
+  }
+  if (inline) {
+    fitInlinePreview();
+    if (typeof ResizeObserver !== 'undefined') {
+      const resizeObserver=new ResizeObserver(()=>{if(!overlay.isConnected)resizeObserver.disconnect();else fitInlinePreview();});
+      resizeObserver.observe(overlay.querySelector('.gcv2-iv-preview'));
+    }
+  }
 
   function closeModal() {
     overlay.remove();
     if (typeof onClose === 'function') onClose();
   }
-  overlay.addEventListener('click', e => { if (e.target === overlay) closeModal(); });
-  overlay.querySelector('.gcv2-iv-close').addEventListener('click', closeModal);
-  overlay.querySelector('#gcv2-iv-fechar').addEventListener('click', closeModal);
+  if (!inline) {
+    overlay.addEventListener('click', e => { if (e.target === overlay) closeModal(); });
+    overlay.querySelector('.gcv2-iv-close').addEventListener('click', closeModal);
+    overlay.querySelector('#gcv2-iv-fechar').addEventListener('click', closeModal);
+  } else if (reumaReport) {
+    overlay.querySelectorAll('[data-iv-view]').forEach(button => button.addEventListener('click', () => {
+      const summary = button.dataset.ivView === 'summary';
+      overlay.querySelector('.gcv2-iv-screen-summary').hidden = !summary;
+      overlay.querySelector('.gcv2-iv-preview').hidden = summary;
+      if (!summary) fitInlinePreview();
+      overlay.querySelectorAll('[data-iv-view]').forEach(b=>{b.classList.toggle('is-active',b===button);b.setAttribute('aria-pressed',String(b===button));});
+    }));
+  }
 
   // -------- Copiar resumo (sem nova gravação no GC) --------
   const exportStatus = overlay.querySelector('#gcv2-iv-export-status');
@@ -364,7 +406,7 @@ export async function openIntakeResponseModal({ patientId, clinicId, tokenRow, o
         btn.textContent = 'PDF guardado';
         exportStatus.textContent = 'PDF guardado nos documentos do doente no GC.';
         // A gravação já foi confirmada; uma falha ao abrir não altera esse estado.
-        try { openAndDownloadPdf(blob, friendlyFileName); } catch (err) {
+        try { if (!inline) openAndDownloadPdf(blob, friendlyFileName); } catch (err) {
           exportStatus.textContent = 'PDF guardado no GC; não foi possível abri-lo automaticamente.';
         }
       } else {
@@ -379,6 +421,7 @@ export async function openIntakeResponseModal({ patientId, clinicId, tokenRow, o
       btn.textContent = reuma?'Guardar PDF no GC':'Gerar PDF';
     }
   });
+  return overlay;
 }
 
 // Expor globalmente (padrão dos outros geradores v2)

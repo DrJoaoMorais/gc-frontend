@@ -12,18 +12,14 @@ const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..');
 const intakeHtml=await fs.readFile(path.join(root,'intake.html'),'utf8');
 const intakeStyles=(intakeHtml.match(/<style>[\s\S]*?<\/style>/g)||[]).join('');
 const base='<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'+intakeStyles+'</head><body><div class="phone"><div id="intake-root"></div></div><script>window.answers={};window.calls=[];window.reject=false;window.sb={rpc:async(name,args)=>{calls.push({name,args});if(name==="intake_get_context")return {data:[{status:"ok",questionnaire_type:new URLSearchParams(location.search).get("type"),rgpd_accepted_at:"2026-12-18T00:00:00Z",respostas:JSON.parse(sessionStorage.getItem("test-answers")||"{}")}],error:null};if(name==="intake_gravar_resposta"){if(window.reject)return {data:false};answers[args.p_question_id]=args.p_answer;sessionStorage.setItem("test-answers",JSON.stringify({...JSON.parse(sessionStorage.getItem("test-answers")||"{}"),...answers}));return {data:true}}if(name==="intake_concluir")return {data:true};throw new Error(name)}};</script><script type="module" src="/modules/intake/intake-motor.js"></script></body></html>';
-const html=await fs.readFile(path.join(root,'modules/consulta/v2/consulta-completa/feed-doente.html'),'utf8');
-const staffStart=html.indexOf('    const FD_INTAKE_TIPOS =');
-const staffEnd=html.indexOf('    async function abrirModalIntake',staffStart);
-const staff=html.slice(staffStart,staffEnd);
-const staffHtml=`<!doctype html><meta charset="utf-8"><div id="body"></div><script type="module">import {SCALE_CATALOG,questionnaireType,reumaTitle} from '/modules/intake/configs/reumatologia-v2.js';
-window.creates=[];const PATIENT_ID='synthetic-patient';const esc=s=>String(s??'').replace(/[<>&"']/g,'');
-window.sb={auth:{getUser:async()=>({data:{user:{id:"synthetic-doctor"}}})},from(name){if(name==='appointments')return {select(){return this},eq(){return this},gte(){return this},order(){return this},limit:async()=>({data:[]})};if(name==='intake_tokens')return {insert:async row=>{window.creates.push(row);return {error:null}}};throw Error(name)}};
-${staff}
-await fdRenderIntakeForm(document.getElementById('body'),'synthetic-clinic',[],()=>{},'reumatologia');
+const staffPath='/modules/consulta/v2/consulta-completa/questionarios-workspace.js';
+const staffHtml=`<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="/modules/consulta/v2/consulta-completa/questionarios-workspace.css"><section id="fd-questionarios"></section><script type="module">import {mountQuestionariosWorkspace} from '${staffPath}';
+window.creates=[];window.opens=[];window.rows=[{id:'completed',clinic_id:'synthetic-clinic',questionnaire_type:'reumatologia_v2_15',status:'completed',created_at:'2026-12-18T00:00:00Z',completed_at:'2026-12-18T12:00:00Z'},{id:'expired',clinic_id:'synthetic-clinic',questionnaire_type:'reumatologia_v1_1',status:'expired',created_at:'2026-12-17T00:00:00Z',expires_at:'2026-12-18T00:00:00Z'}];
+window.sb={auth:{getUser:async()=>({data:{user:{id:"synthetic-doctor"}}})},from(name){if(name==='appointments')return {select(){return this},eq(){return this},gte(){return this},order(){return this},limit:async()=>({data:[]})};if(name==='intake_tokens')return {select(){return this},eq(){return this},order:async()=>({data:window.rows}),insert:async row=>{window.creates.push(row);window.rows.unshift({...row,id:'created-'+window.creates.length,created_at:new Date().toISOString(),status:'pending_rgpd'});return {error:null}}};throw Error(name)}};
+window.workspace=mountQuestionariosWorkspace({host:document.getElementById('fd-questionarios'),patientId:'synthetic-patient',clinicId:'synthetic-clinic',openResponse:async({mount,tokenRow})=>{window.opens.push(tokenRow.id);const el=document.createElement('div');el.textContent='Resultado de teste';mount.replaceChildren(el);return el;}});await window.workspace.ready;
 </script>`;
 const viewerPath='/modules/relatorios/v2/intake-viewer/intake-viewer.js';
-const viewerHtml=`<!doctype html><meta charset="utf-8"><style>body{margin:0;background:#e2e8f0;font:14px system-ui}.gcv2-btn{font:600 14px system-ui;padding:10px 15px;border-radius:8px;cursor:pointer;border:1px solid #cbd5e1}.gcv2-btn-primary{background:#0f5261;color:white}.gcv2-btn-secondary{background:white;color:#0f2d52}.gcv2-btn:disabled{opacity:.6;cursor:default}.synthetic-paper{box-sizing:border-box;width:100%;max-width:760px;background:white;padding:28px;border-radius:4px}</style><script type="module">import {openIntakeResponseModal} from '${viewerPath}';
+const viewerHtml=`<!doctype html><meta charset="utf-8"><div id="inline-host"></div><style>body{margin:0;background:#e2e8f0;font:14px system-ui}.gcv2-btn{font:600 14px system-ui;padding:10px 15px;border-radius:8px;cursor:pointer;border:1px solid #cbd5e1}.gcv2-btn-primary{background:#0f5261;color:white}.gcv2-btn-secondary{background:white;color:#0f2d52}.gcv2-btn:disabled{opacity:.6;cursor:default}.synthetic-paper{box-sizing:border-box;width:100%;max-width:760px;background:white;padding:28px;border-radius:4px}</style><script type="module">import {openIntakeResponseModal} from '${viewerPath}';
 import {buildReumaConfig} from '/modules/intake/configs/reumatologia-v2.js';
 const params=new URLSearchParams(location.search),wrong=params.get('wrong')==='1';window.queries=[];window.writes=[];window.copied=null;
 const type=params.get('type')||'reumatologia_v2_15';
@@ -32,7 +28,7 @@ const values=(config?.seccoes||[]).flatMap(sec=>sec.perguntas.map(p=>({question_
 Object.defineProperty(navigator,'clipboard',{value:{writeText:async text=>{if(params.has('blocked'))throw Error('denied');window.copied=text;}}});
 window.sb={storage:{from(name){return {upload:async(path,blob)=>{writes.push({name,path,size:blob.size});return {error:params.has('uploadFail')?{message:'test failure'}:null};}}}},from(name){const filters=[];const q={select(){return q},eq(k,v){filters.push([k,v]);return q},insert:async row=>{writes.push({name,row});return {error:null}},single:async()=>{queries.push({name,filters});if(name==='intake_tokens'){if(wrong||!filters.some(([k,v])=>k==='patient_id'&&v==='synthetic-patient'))return {data:null,error:{message:'not found'}};return {data:{id:'synthetic-token',patient_id:'synthetic-patient',clinic_id:'synthetic-clinic',questionnaire_type:type,status:'completed',created_at:'2026-12-18T00:00:00Z',completed_at:'2026-12-18T01:00:00Z'}}}if(name==='patients')return {data:{id:'synthetic-patient',full_name:'Fictício'}};throw Error(name)},then(resolve){queries.push({name,filters});resolve({data:values})}};return q}};
 window.alert=message=>{document.body.dataset.warning=message;};
-await openIntakeResponseModal({patientId:'synthetic-patient',clinicId:'synthetic-clinic',tokenRow:{id:'synthetic-token',questionnaire_type:type}});
+await openIntakeResponseModal({patientId:'synthetic-patient',clinicId:'synthetic-clinic',tokenRow:{id:'synthetic-token',questionnaire_type:type},mount:params.has('inline')?document.getElementById('inline-host'):undefined});
 </script><body></body>`;
 let browser,server,url;
 before(async()=>{
@@ -44,7 +40,7 @@ before(async()=>{
   if(p.endsWith('/doctor-signature.js')){res.setHeader('content-type','text/javascript');return res.end('export async function fetchPrivatePdf(){return new Response("synthetic-pdf",{status:200})}')}
   if(p.endsWith('/shell-v2.js')){res.setHeader('content-type','text/javascript');return res.end('export const buildShellV2=({contentHtml})=>`<article class="synthetic-paper">${contentHtml}</article>`,loadClinicById=async id=>({id}),loadCurrentDoctor=async()=>({}),getVinhetaDataUrl=async()=>null,buildFriendlyFileName=()=>"",openAndDownloadPdf=()=>{};')}
   if(p.endsWith('/patient-card.js')){res.setHeader('content-type','text/javascript');return res.end('export const buildPatientCard=()=>"";')}
-  if(!p.startsWith('/modules/intake/') && p!==viewerPath && !p.endsWith('/reuma-report.js') && !p.endsWith('/intake-viewer.css')){res.statusCode=404;return res.end()}
+  if(!p.startsWith('/modules/intake/') && p!==viewerPath && p!==staffPath && !p.endsWith('/questionarios-model.js') && !p.endsWith('/questionarios-workspace.css') && !p.endsWith('/reuma-report.js') && !p.endsWith('/intake-viewer.css')){res.statusCode=404;return res.end()}
   try{const c=await fs.readFile(path.join(root,p));res.setHeader('content-type',p.endsWith('.css')?'text/css':'text/javascript');res.end(c)}catch{res.statusCode=404;res.end()}
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -71,9 +67,7 @@ const fill=async(page,section,fn)=>{
 test('médico seleciona as quatro escalas e gera apenas um pedido/link',async()=>{
  const p=await pageFor('/staff');
  await p.locator('#intakeReuma').waitFor({state:'visible'});
- await p.locator('#intakeExpira').fill('2026-12-31');
- await p.locator('#intakeGerar').click();
- assert.match(await p.locator('#intakeGerarErro').innerText(),/Selecione/);
+ assert.equal(await p.locator('#intakeGerar').isDisabled(),true);
  for(const box of await p.locator('[data-reuma-scale]').all())await box.check();
  assert.equal(await p.locator('#intakeHaqConfirmWrap').isVisible(),true);
  await p.locator('#intakeGerar').click();
@@ -245,5 +239,42 @@ test('pré-visualização do leitor, desktop e mobile',async()=>{
  if(process.env.COPY_PREVIEW_DIR){await p.screenshot({path:process.env.COPY_PREVIEW_DIR+'/GC_resultados_copiar.png'});}
  await p.setViewportSize({width:390,height:844});
  const copy=await p.locator('#gcv2-iv-copy').boundingBox();assert.ok(copy.x>=0&&copy.x+copy.width<=390);
+ await p.close();
+});
+
+test('área dedicada: histórico, filtros, versões anteriores e resposta sem modal',async()=>{
+ const p=await pageFor('/staff');
+ await p.locator('[data-q-tab="history"]').click();
+ await p.getByText('Resultado de teste').waitFor();
+ assert.equal(await p.locator('.gcv2-iv-overlay').count(),0);
+ assert.equal(await p.locator('[data-history-q="completed"]').count(),1);
+ await p.locator('[data-q-filter="expired"]').click();
+ assert.match(await p.locator('#gcq-history-list').innerText(),/versão anterior/);
+ assert.equal(await p.locator('[data-history-q="completed"]').count(),0);
+ assert.match(await p.locator('#gcq-result').innerText(),/prazo terminou/);
+ await p.locator('[data-q-tab="catalog"]').click();
+ await p.locator('#gcq-select-all').click();
+ assert.equal(await p.locator('[data-reuma-scale]:checked').count(),4);
+ await p.locator('[data-q-id="pre_consulta_v2"] input').check();
+ assert.equal(await p.locator('[data-reuma-scale]:checked').count(),0);
+ await p.close();
+});
+test('leitor incorporado: síntese por defeito, PDF alternável e exportação intacta',async()=>{
+ const p=await pageFor('/viewer?inline=1&sample=1');
+ await p.locator('.gcv2-iv-score-grid').waitFor();
+ assert.equal(await p.locator('.gcv2-iv-overlay').count(),0);
+ assert.equal(await p.locator('.gcv2-iv-score').count(),4);
+ assert.equal(await p.locator('.gcv2-iv-preview').isVisible(),false);
+ await p.locator('[data-iv-view="pdf"]').click();
+ assert.equal(await p.locator('.gcv2-iv-preview').isVisible(),true);
+ assert.match(await p.locator('#gcv2-iv-preview-host').innerText(),/Síntese clínica automática/);
+ await p.locator('[data-iv-view="summary"]').click();
+ await p.locator('#gcv2-iv-copy').click();
+ assert.match(await p.evaluate(()=>window.copied),/BASFI/);
+ await p.locator('#gcv2-iv-pdf').click();
+ await p.waitForFunction(()=>document.querySelector('#gcv2-iv-pdf')?.textContent==='PDF guardado');
+ const writes=await p.evaluate(()=>window.writes);
+ assert.equal(writes.length,2);
+ assert.doesNotMatch(writes[1].row.html,/gcv2-iv-screen-summary|Ver relatório \/ PDF/);
  await p.close();
 });

@@ -176,3 +176,29 @@
 .gcv2-iv-synthesis .gcv2-iv-q p {margin:5px 0 0; line-height:1.55; color:#334155; font-size:14px;}
 .gcv2-iv-synthesis-notes {margin-top:12px; color:#475569; font-size:12px; line-height:1.5;}
 .gcv2-iv-synthesis-notes p {margin:4px 0;}
+
+/* Modo incorporado na ficha do doente. O modal usado por outros módulos
+   e o HTML exportado para PDF não são alterados. */
+.gcv2-iv-inline{min-width:0;background:#fff;color:#0f2d52}
+.gcv2-iv-inline [hidden]{display:none!important}
+.gcv2-iv-inline .gcv2-iv-modal{width:100%;max-height:none;box-shadow:none;border-radius:12px;overflow:hidden}
+.gcv2-iv-inline .gcv2-iv-head{background:#fff;padding:17px 19px;gap:10px}
+.gcv2-iv-inline .gcv2-iv-head h2{font-family:inherit;font-size:18px;font-weight:650;line-height:1.35}
+.gcv2-iv-inline .gcv2-iv-completed{background:#e6f4ec;color:#146441;white-space:nowrap;border-radius:5px;padding:4px 8px;font-size:11px;font-weight:650}
+.gcv2-iv-inline .gcv2-iv-view-tabs{display:flex;gap:7px;padding:12px 19px 0;border-bottom:1px solid #e6edf5}
+.gcv2-iv-inline .gcv2-iv-view-tabs button{border:0;border-bottom:2px solid transparent;background:#fff;color:#687b90;font-family:inherit;font-size:12px;font-weight:650;padding:8px 7px;cursor:pointer}
+.gcv2-iv-inline .gcv2-iv-view-tabs button.is-active{color:#1a56db;border-bottom-color:#1a56db}
+.gcv2-iv-inline .gcv2-iv-screen-summary{padding:16px 19px 20px}
+.gcv2-iv-inline .gcv2-iv-score-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:16px}
+.gcv2-iv-inline .gcv2-iv-score{border:1px solid #dde6f0;background:#f8fafc;border-radius:8px;padding:12px;min-width:0}
+.gcv2-iv-inline .gcv2-iv-score strong{display:block;font-size:12px;font-weight:650}
+.gcv2-iv-inline .gcv2-iv-score span{display:block;color:#173b69;font-weight:650;font-size:clamp(16px,2vw,25px);overflow-wrap:anywhere;line-height:1.4;margin-top:3px}
+.gcv2-iv-inline .gcv2-iv-screen-summary h3{margin:0 0 10px;font-size:13px;font-weight:650;color:#0f2d52}
+.gcv2-iv-inline .gcv2-iv-screen-entry{border-top:1px solid #e9eef4;padding:9px 0;font-size:13px;line-height:1.5}
+.gcv2-iv-inline .gcv2-iv-screen-entry p{margin:4px 0 0;color:#465b72}
+.gcv2-iv-inline .gcv2-iv-preview{padding:12px;max-height:70vh;overflow:auto;min-width:0}
+.gcv2-iv-inline #gcv2-iv-preview-host{display:block;min-width:0}
+.gcv2-iv-inline .gcv2-iv-actions{justify-content:flex-end;flex-wrap:wrap;padding:13px 15px}
+.gcv2-iv-inline .gcv2-iv-export{padding:12px 15px 0}
+.gcv2-iv-inline .gcv2-iv-actions .gcv2-btn{flex:1;min-width:0}
+@media(max-width:560px){.gcv2-iv-inline .gcv2-iv-head{padding:14px 12px}.gcv2-iv-inline .gcv2-iv-screen-summary{padding:13px 12px}.gcv2-iv-inline .gcv2-iv-view-tabs{padding:8px 10px 0}.gcv2-iv-inline .gcv2-iv-actions .gcv2-btn{flex:1 1 100%}}

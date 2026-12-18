@@ -724,6 +724,7 @@
     .fd-copy-anterior:disabled { opacity:.45;cursor:default; }
   </style>
   <link rel="stylesheet" href="../../../comparativo/evolutivo.css" />
+  <link rel="stylesheet" href="./questionarios-workspace.css?v=20261218-questionarios-workspace" />
 </head>
 <body>
 <div class="fd-app">
@@ -797,7 +798,7 @@
       <div id="fd-sec-links-doente">
         <div class="fd-sb-titulo">Acompanhamento digital</div>
         <button class="fd-sb-item" id="fdBtnDiario"><span class="fd-sb-ic">📱</span>Acompanhamento digital</button>
-        <button class="fd-sb-item" id="fdBtnIntake"><span class="fd-sb-ic">📋</span>Questionários</button>
+        <button class="fd-sb-item" id="fdBtnIntake"><span class="fd-sb-ic">📋</span>Questionários e escalas</button>
         <div class="fd-sb-divisor"></div>
       </div>
 
@@ -1045,6 +1046,8 @@
     <div id="fd-feed"></div>
   </div><!-- /fd-page -->
 
+  <section id="fd-questionarios" hidden aria-label="Questionários e escalas"></section>
+
   <!-- COLUNA ANTECEDENTES (só ecrãs largos) -->
   <div class="fd-antec-rail" id="fd-antec-rail">
     <div class="fd-nota-marcacao" id="fd-nota-marcacao-wide" style="margin-bottom:14px;">
@@ -1081,8 +1084,7 @@
     import { openConsentHub } from '../../../consentimentos_hub.js';
     import { fetchMyRole } from '../../../auth.js';
     import { buildFriendlyFileName } from '../../../relatorios/v2/_shell/shell-v2.js?v=2026-10-08-pdf-nomes';
-    import { openIntakeResponseModal } from '../../../relatorios/v2/intake-viewer/intake-viewer.js?v=20261218-reuma-copy';
-    import { SCALE_CATALOG, questionnaireType, reumaTitle } from '../../../intake/configs/reumatologia-v2.js?v=20261218-reuma-v2';
+    import { mountQuestionariosWorkspace } from './questionarios-workspace.js?v=20261218-questionarios-workspace';
     import { initObjetivosCatalogo } from './objetivos-catalogo.js?v=2026-10-24-horizontal';
     import { gerarFraseObjectivos } from './objetivos-frase.js';
 
@@ -1165,6 +1167,8 @@
       const off = calcOffset();
       const page = document.getElementById('fd-page');
       if (page) page.style.paddingTop = (off + 8) + 'px';
+      const questionarios = document.getElementById('fd-questionarios');
+      if (questionarios) questionarios.style.paddingTop = (off + 8) + 'px';
       const sb = document.querySelector('.fd-sb');
       if (sb) sb.style.paddingTop = (off + 8) + 'px';
       const rail = document.getElementById('fd-antec-rail');
@@ -3704,265 +3708,47 @@
       location.href = `/modules/acompanhamento-clinico.html?${qs.toString()}`;
     });
 
-    /* ── Questionários pré-consulta (intake) ── */
-    const FD_INTAKE_TIPOS = { pre_consulta: 'Pré-Consulta', pre_consulta_v2: 'Pré-Consulta' };
-    const fdIntakeTipoLabel = tipo => FD_INTAKE_TIPOS[tipo] || reumaTitle(tipo) || tipo;
-
-    function fdGerarTokenHex(nBytes) {
-      const bytes = new Uint8Array(nBytes);
-      crypto.getRandomValues(bytes);
-      return Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+    /* ── Questionários e escalas: área dedicada, sem substituir o feed ── */
+    let fdQuestionariosWorkspace = null;
+    const fdQuestionariosHost = document.getElementById('fd-questionarios');
+    const fdQuestionariosButton = document.getElementById('fdBtnIntake');
+    const fdQuestionariosLayout = document.querySelector('.fd-layout');
+    function fdCloseQuestionarios() {
+      if (!fdQuestionariosWorkspace) return;
+      fdQuestionariosWorkspace.destroy();
+      fdQuestionariosWorkspace = null;
+      fdQuestionariosHost.hidden = true;
+      fdQuestionariosLayout.classList.remove('gcq-open');
+      fdQuestionariosButton.classList.remove('gcq-active');
+      fdQuestionariosButton.removeAttribute('aria-current');
+      aplicarOffsets();
     }
-
-    function fdFmtDataCurta(iso) {
-      return new Date(iso).toLocaleDateString('pt-PT', { day: '2-digit', month: '2-digit', year: 'numeric' });
-    }
-
-    function fdIntakeEstado(row) {
-      if (row.status === 'completed') return { texto: 'Concluído', cor: '#14532d', bg: '#eaf3de' };
-      if (row.status === 'expired' || new Date(row.expires_at) < new Date()) return { texto: 'Expirado', cor: '#991b1b', bg: '#fcebeb' };
-      if (row.status === 'in_progress') return { texto: 'Em curso', cor: '#1a56db', bg: '#eaf0fd' };
-      return { texto: 'Aguarda RGPD', cor: '#92400e', bg: '#fff6ea' };
-    }
-
-    function fdRenderIntakeHistorico(historico) {
-      if (!historico || !historico.length) return '<p style="color:#94a3b8;font-size:12.5px;">Sem questionários anteriores.</p>';
-      return historico.map(r => {
-        const est = fdIntakeEstado(r);
-        return `<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #f1f5f9;font-size:12.5px;">
-          <div style="flex:1;">
-            <div style="color:#0f2d52;font-weight:600;">${esc(fdIntakeTipoLabel(r.questionnaire_type))}</div>
-            <div style="color:#94a3b8;">Pedido ${fdFmtDataCurta(r.created_at)} · Limite ${fdFmtDataCurta(r.expires_at)}</div>
-          </div>
-          <span style="padding:3px 8px;border-radius:20px;font-size:11px;font-weight:600;white-space:nowrap;background:${est.bg};color:${est.cor};">${est.texto}</span>
-        </div>`;
-      }).join('');
-    }
-
-    // Lista principal do painel — todos os questionários do doente, com estado
-    // e datas. Linhas de questionários concluídos são clicáveis e abrem o
-    // leitor de respostas (intake-viewer.js).
-    function fdRenderIntakeLista(historico) {
-      if (!historico || !historico.length) return '<p style="margin:16px 0;color:#94a3b8;font-size:13px;">Sem questionários enviados a este doente.</p>';
-      return historico.map(r => {
-        const est = fdIntakeEstado(r);
-        const clicavel = r.status === 'completed';
-        return `<div class="fd-intake-row" data-token-id="${esc(r.id)}" data-clicavel="${clicavel ? '1' : '0'}"
-            style="display:flex;align-items:center;gap:8px;padding:10px 4px;border-top:1px solid #f1f5f9;font-size:12.5px;${clicavel ? 'cursor:pointer;' : ''}">
-          <div style="flex:1;">
-            <div style="color:#0f2d52;font-weight:600;">${esc(fdIntakeTipoLabel(r.questionnaire_type))}</div>
-            <div style="color:#94a3b8;">Pedido ${fdFmtDataCurta(r.created_at)}${r.completed_at ? ` · Concluído ${fdFmtDataCurta(r.completed_at)}` : ` · Limite ${fdFmtDataCurta(r.expires_at)}`}</div>
-          </div>
-          <span style="padding:3px 8px;border-radius:20px;font-size:11px;font-weight:600;white-space:nowrap;background:${est.bg};color:${est.cor};">${est.texto}</span>
-          ${clicavel ? '<span style="color:#c7d2e5;font-size:15px;">›</span>' : ''}
-        </div>`;
-      }).join('');
-    }
-
-    // Ecrã principal do painel: lista + botão "Enviar novo questionário".
-    async function fdMostrarListaIntake(body, clinicId, patientName) {
-      const sb = window.sb;
-      body.innerHTML = '<p style="margin:16px 0;color:#9ca3af;font-size:13px;">A carregar questionários…</p>';
-
-      const { data: historico, error: histErr } = await sb.from('intake_tokens')
-        .select('id, questionnaire_type, status, expires_at, created_at, completed_at, rgpd_accepted_at')
-        .eq('patient_id', PATIENT_ID)
-        .order('created_at', { ascending: false });
-
-      if (histErr) {
-        body.innerHTML = `<p style="color:#991b1b;font-size:13px;">Erro ao consultar questionários: ${esc(histErr.message)}</p>`;
-        return;
-      }
-
-      body.innerHTML = `
-        <div id="intakeLista">${fdRenderIntakeLista(historico)}</div>
-        <button id="intakeNovoBtn" style="width:100%;margin-top:16px;padding:11px;border-radius:10px;border:none;background:#1a56db;color:#fff;font-weight:600;cursor:pointer;">Enviar novo questionário</button>
-        <button id="intakeReumaBtn" style="width:100%;margin-top:8px;padding:11px;border-radius:10px;border:1px solid #c8d8ed;background:#f8fafc;color:#0f2d52;font-weight:600;cursor:pointer;">Enviar escalas de Reumatologia</button>
-      `;
-
-      body.querySelectorAll('.fd-intake-row[data-clicavel="1"]').forEach(row => {
-        row.addEventListener('click', () => {
-          const tokenRow = (historico || []).find(r => r.id === row.dataset.tokenId);
-          if (!tokenRow) return;
-          openIntakeResponseModal({ patientId: PATIENT_ID, clinicId, tokenRow });
-        });
-      });
-
-      body.querySelector('#intakeReumaBtn').onclick = () => fdRenderIntakeForm(body, clinicId, historico, () => fdMostrarListaIntake(body,clinicId,patientName), 'reumatologia');
-      body.querySelector('#intakeNovoBtn').onclick = () => {
-        fdIniciarEnvioIntake(body, clinicId, patientName, historico);
-      };
-    }
-
-    // Fluxo de envio (acção separada, dentro do mesmo painel): verifica
-    // questionários activos e decide entre gate de substituição ou formulário directo.
-    async function fdIniciarEnvioIntake(body, clinicId, patientName, historico) {
-      const sb = window.sb;
-      const voltar = () => fdMostrarListaIntake(body, clinicId, patientName);
-      const voltarBtnHtml = '<button id="intakeVoltar" style="border:none;background:none;color:#1a56db;font-size:12.5px;font-weight:600;cursor:pointer;padding:0 0 12px 0;">← Voltar à lista</button>';
-
-      const agora = new Date();
-      const ativos = (historico || []).filter(r => ['pending_rgpd', 'in_progress'].includes(r.status) && new Date(r.expires_at) > agora);
-
-      if (ativos.length) {
-        const ativo = ativos[0];
-        body.innerHTML = `
-          ${voltarBtnHtml}
-          <p style="font-size:13px;color:#475569;line-height:1.5;">Este doente já tem um questionário <strong>${esc(fdIntakeTipoLabel(ativo.questionnaire_type))}</strong> ativo, enviado em ${fdFmtDataCurta(ativo.created_at)}, válido até ${fdFmtDataCurta(ativo.expires_at)}.</p>
-          <div style="display:flex;flex-direction:column;gap:8px;margin-top:14px;">
-            <button id="intakeSubstituir" style="padding:11px;border-radius:10px;border:none;background:#1a56db;color:#fff;font-weight:600;cursor:pointer;">Substituir (o link antigo deixa de funcionar)</button>
-            <button id="intakeManterAmbos" style="padding:11px;border-radius:10px;border:1.5px solid #e5e7eb;background:#fff;color:#0f2d52;cursor:pointer;">Manter os dois</button>
-          </div>`;
-        body.querySelector('#intakeVoltar').onclick = voltar;
-        body.querySelector('#intakeSubstituir').onclick = async () => {
-          const btn = body.querySelector('#intakeSubstituir');
-          btn.disabled = true; btn.textContent = 'A substituir…';
-          const { error } = await sb.from('intake_tokens').update({ status: 'expired' }).eq('id', ativo.id);
-          if (error) { alert('Erro ao substituir: ' + error.message); btn.disabled = false; return; }
-          ativo.status = 'expired';
-          await fdRenderIntakeForm(body, clinicId, historico, voltar);
-        };
-        body.querySelector('#intakeManterAmbos').onclick = async () => {
-          await fdRenderIntakeForm(body, clinicId, historico, voltar);
-        };
-        return;
-      }
-
-      await fdRenderIntakeForm(body, clinicId, historico, voltar);
-    }
-
-    async function fdRenderIntakeForm(body, clinicId, historico, onVoltar, initialType = 'pre_consulta_v2') {
-      const sb = window.sb;
-      const { data: marcacoes } = await sb.from('appointments')
-        .select('id, start_at')
-        .eq('patient_id', PATIENT_ID)
-        .gte('start_at', new Date().toISOString())
-        .order('start_at', { ascending: true })
-        .limit(10);
-
-      const opcoesMarcacao = (marcacoes || []).map(a =>
-        `<option value="${esc(a.id)}">${fdFmtDataCurta(a.start_at)} ${new Date(a.start_at).toLocaleTimeString('pt-PT', { hour: '2-digit', minute: '2-digit' })}</option>`
-      ).join('');
-
-      body.innerHTML = `
-        ${onVoltar ? '<button id="intakeFormVoltar" style="border:none;background:none;color:#1a56db;font-size:12.5px;font-weight:600;cursor:pointer;padding:0 0 12px 0;">← Voltar à lista</button>' : ''}
-        <div style="margin-top:8px;">
-          <label style="display:block;font-size:12.5px;color:#64748b;margin-bottom:4px;">Tipo de questionário</label>
-          <select id="intakeTipo" style="width:100%;box-sizing:border-box;border:1px solid #e5e7eb;border-radius:10px;padding:9px 11px;font-size:14px;margin-bottom:12px;">
-            <option value="pre_consulta_v2">Pré-Consulta (V2)</option>
-            <optgroup label="Escalas clínicas"><option value="reumatologia">Reumatologia / Doença inflamatória</option></optgroup>
-          </select>
-          <fieldset id="intakeReuma" hidden style="border:1px solid #d6e0ed;border-radius:12px;padding:12px;margin:0 0 14px;min-width:0;">
-            <legend style="color:#0f2d52;font-weight:700;font-size:13px;">Selecionar escalas</legend>
-            <div style="font-size:12px;color:#64748b;margin:0 0 8px;">Um único link para as selecionadas.</div>
-            ${SCALE_CATALOG.map(s=>`<label style="display:flex;align-items:flex-start;gap:8px;padding:7px 0;border-bottom:1px solid #edf2f7;cursor:pointer;"><input type="checkbox" data-reuma-scale value="${esc(s.id)}" style="margin-top:3px;"><span><strong>${esc(s.title)}</strong><small style="display:block;color:#64748b;">${esc(s.purpose)}</small></span></label>`).join('')}
-            <p id="intakeHaqConfirmWrap" hidden style="padding:8px 0;font-size:12px;color:#92400e;">HAQ-DI: registo com referência ao original em inglês, não uma tradução validada.</p>
-            <p style="margin:8px 0 0;font-size:12px;color:#64748b;">Perguntas em português com respostas orientadas. Registo clínico reformulado com acesso aos formulários de referência; não equivale a uma versão digital validada.</p>
-          </fieldset>
-
-          <label style="display:block;font-size:12.5px;color:#64748b;margin-bottom:4px;">Data limite para responder *</label>
-          <input id="intakeExpira" type="date" style="width:100%;box-sizing:border-box;border:1px solid #e5e7eb;border-radius:10px;padding:9px 11px;font-size:14px;margin-bottom:12px;">
-
-          <label style="display:block;font-size:12.5px;color:#64748b;margin-bottom:4px;">Ligar a uma consulta (opcional)</label>
-          <select id="intakeConsulta" style="width:100%;box-sizing:border-box;border:1px solid #e5e7eb;border-radius:10px;padding:9px 11px;font-size:14px;margin-bottom:14px;">
-            <option value="">Nenhuma</option>
-            ${opcoesMarcacao}
-          </select>
-
-          <div id="intakeGerarErro" style="color:#991b1b;font-size:12.5px;margin-bottom:8px;display:none;"></div>
-          <button id="intakeGerar" style="width:100%;padding:11px;border-radius:10px;border:none;background:#1a56db;color:#fff;font-weight:600;cursor:pointer;">Gerar link</button>
-          <div id="intakeResultado"></div>
-        </div>
-        <div style="margin-top:20px;border-top:1px solid #e5e7eb;padding-top:14px;">
-          <div style="font-size:12px;font-weight:800;text-transform:uppercase;letter-spacing:0.05em;color:#94a3b8;margin-bottom:8px;">Histórico</div>
-          ${fdRenderIntakeHistorico(historico)}
-        </div>`;
-
-      if (onVoltar) body.querySelector('#intakeFormVoltar').onclick = onVoltar;
-
-      const typeSelect = body.querySelector('#intakeTipo');
-      typeSelect.value = initialType;
-      const reumaFields = body.querySelector('#intakeReuma');
-      const haqWrap = body.querySelector('#intakeHaqConfirmWrap');
-      const selectedReuma = () => [...body.querySelectorAll('[data-reuma-scale]:checked')].map(x=>x.value);
-      const syncReuma = () => {
-        reumaFields.hidden = typeSelect.value !== 'reumatologia';
-        haqWrap.hidden = !selectedReuma().includes('haq_di');
-      };
-      typeSelect.onchange = syncReuma;
-      reumaFields.addEventListener('change',syncReuma);
-      syncReuma();
-      body.querySelector('#intakeGerar').onclick = async () => {
-        let tipo = typeSelect.value;
-        const expiraVal = body.querySelector('#intakeExpira').value;
-        const consultaId = body.querySelector('#intakeConsulta').value || null;
-        const errEl = body.querySelector('#intakeGerarErro');
-        errEl.style.display = 'none';
-        if (tipo === 'reumatologia') {
-          const selected = selectedReuma();
-          if (!selected.length) { errEl.textContent = 'Selecione pelo menos uma escala.'; errEl.style.display = 'block'; return; }
-          tipo = questionnaireType(selected);
-        }
-        if (!expiraVal) { errEl.textContent = 'Indique a data limite.'; errEl.style.display = 'block'; return; }
-        const expiresAt = new Date(expiraVal + 'T23:59:59').toISOString();
-
-        const btn = body.querySelector('#intakeGerar');
-        btn.disabled = true; btn.textContent = 'A gerar…';
-
-        const token = fdGerarTokenHex(18);
-        const { data: userRes } = await sb.auth.getUser();
-        const { error } = await sb.from('intake_tokens').insert({
-          token, patient_id: PATIENT_ID, clinic_id: clinicId, appointment_id: consultaId,
-          questionnaire_type: tipo, expires_at: expiresAt, created_by: userRes?.user?.id,
-        });
-        if (error) {
-          errEl.textContent = 'Erro ao gerar: ' + error.message;
-          errEl.style.display = 'block';
-          btn.disabled = false; btn.textContent = 'Gerar link';
-          return;
-        }
-        const link = `https://gc.joaomorais.pt/intake.html?t=${token}`;
-        body.querySelector('#intakeResultado').innerHTML = `
-          <div style="margin-top:14px;padding:12px;border:1px solid #e5e7eb;border-radius:10px;background:#f8fafc;">
-            <div style="font-size:12.5px;color:#64748b;margin-bottom:6px;">Link gerado</div>
-            <div style="font-size:12.5px;color:#0f2d52;word-break:break-all;margin-bottom:8px;">${esc(link)}</div>
-            <button id="intakeCopiar" style="width:100%;padding:9px;border-radius:8px;border:none;background:#0f2d52;color:#fff;font-weight:600;cursor:pointer;">Copiar link</button>
-          </div>`;
-        body.querySelector('#intakeCopiar').onclick = async () => {
-          await navigator.clipboard.writeText(link);
-          const cbtn = body.querySelector('#intakeCopiar');
-          cbtn.textContent = 'Copiado ✓';
-          setTimeout(() => { cbtn.textContent = 'Copiar link'; }, 1800);
-        };
-        btn.style.display = 'none';
-      };
-    }
-
-    async function abrirModalIntake(clinicId, patientName) {
-      const overlay = document.createElement('div');
-      overlay.style.cssText = 'position:fixed;inset:0;background:rgba(15,45,82,.35);z-index:9999;display:flex;align-items:center;justify-content:center;padding:20px;';
-      overlay.innerHTML = `
-        <div style="background:#fff;border-radius:16px;max-width:440px;width:100%;max-height:88vh;overflow:auto;padding:24px;font-family:inherit;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
-            <div style="font-weight:900;font-size:16px;color:#0f2d52;">Questionários — ${esc(patientName)}</div>
-            <button id="intakeModalClose" style="border:none;background:none;font-size:20px;cursor:pointer;color:#64748b;">×</button>
-          </div>
-          <div id="intakeModalBody"><p style="margin:16px 0;color:#9ca3af;font-size:13px;">A carregar…</p></div>
-        </div>`;
-      document.body.appendChild(overlay);
-      const close = () => overlay.remove();
-      overlay.addEventListener('click', e => { if (e.target === overlay) close(); });
-      overlay.querySelector('#intakeModalClose').addEventListener('click', close);
-      const body = overlay.querySelector('#intakeModalBody');
-      await fdMostrarListaIntake(body, clinicId, patientName);
-    }
-
-    document.getElementById('fdBtnIntake')?.addEventListener('click', () => {
+    function fdOpenQuestionarios(initialTab = 'catalog') {
       const clinicId = TODAY_APPT_CLINIC_ID || PATIENT_CLINIC_ID || null;
       if (!clinicId) { alert('Clínica do doente não identificada — não é possível gerar o link.'); return; }
-      const patientName = fdPatientData?.full_name || 'Doente';
-      abrirModalIntake(clinicId, patientName);
-    });
+      if (fdQuestionariosWorkspace) { fdQuestionariosWorkspace.showTab(initialTab); return; }
+      fdQuestionariosHost.hidden = false;
+      fdQuestionariosLayout.classList.add('gcq-open');
+      fdQuestionariosButton.classList.add('gcq-active');
+      fdQuestionariosButton.setAttribute('aria-current','page');
+      document.getElementById('fd-mobile-sidebar')?.classList.remove('gc-mobile-open');
+      document.getElementById('fd-mobile-options')?.setAttribute('aria-expanded','false');
+      aplicarOffsets();
+      fdQuestionariosWorkspace = mountQuestionariosWorkspace({
+        host: fdQuestionariosHost, patientId: PATIENT_ID, clinicId, initialTab, onClose: fdCloseQuestionarios
+      });
+      window.scrollTo({top:0,behavior:'auto'});
+    }
+    fdQuestionariosButton?.addEventListener('click', () => fdOpenQuestionarios());
+    // O feed e os seus editores não são destruídos. As restantes ações
+    // retomam a ficha normal antes do respetivo handler, inclusive no móvel.
+    document.getElementById('fd-mobile-sidebar')?.addEventListener('click', event => {
+      const button = event.target.closest('button.fd-sb-item');
+      if (button && button !== fdQuestionariosButton) fdCloseQuestionarios();
+    }, true);
+    document.querySelector('.fd-acao-bar')?.addEventListener('click', event => {
+      if (event.target.closest('#fd-btn-nova,#fd-btn-ter')) fdCloseQuestionarios();
+    }, true);
 
     document.getElementById('fdBtnRelatorioClinico')?.addEventListener('click', async () => {
       const { openRelatorioClinicoModal } = await import('../../../relatorios/v2/relatorio-clinico/relatorio-clinico.js?v=2026-10-08-pdf-nomes');
@@ -4089,7 +3875,7 @@
 
     boot().then(() => {
       if (params.get('openPanel') === 'questionarios') {
-        document.getElementById('fdBtnIntake')?.click();
+        fdOpenQuestionarios('history');
         history.replaceState(null, '', `${location.pathname}?${new URLSearchParams({ patientId: PATIENT_ID, sessionClinicId: SESSION_CLINIC_ID || '' })}`);
       }
     });
