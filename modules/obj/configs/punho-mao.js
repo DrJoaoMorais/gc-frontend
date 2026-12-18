@@ -202,7 +202,7 @@ export default {
       ]
     },
     { id:'dash', titulo:'QuickDASH (membro superior)', optMin:1, optMax:5,
-      desc:   '11 itens · 1 = sem dificuldade · 5 = incapaz · Score 0–100 · 0 = sem incapacidade',
+      desc:   'Registo anterior — não usar como QuickDASH validado. Para um novo pedido, utilize Questionários → Reumatologia → QuickDASH. Os registos antigos são preservados.',
       legend: '1 Sem dificuldade · 2 Ligeira · 3 Moderada · 4 Extrema · 5 Incapaz',
       score:  'dash',
       itens: [

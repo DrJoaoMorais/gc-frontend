@@ -96,6 +96,12 @@ function formatAnswer(p, val) {
       return escHtml(txt).replace(/\n/g, '<br>');
     }
 
+    case 'reuma_resposta': {
+      if (typeof val !== 'number' || !Number.isFinite(val) || val < p.min || val > p.max ||
+          Math.abs(val/p.step-Math.round(val/p.step))>1e-8) return '<span class="gcv2-iv-empty">— resposta não válida —</span>';
+      if (p.binary) return val===1?'Sim':'Não';
+      return escHtml(String(val).replace('.',',')) + (p.id==='basdai_6_min'?' min':'');
+    }
     case 'numero': {
       if (val === '' || val == null) return '<span class="gcv2-iv-empty">— sem resposta —</span>';
       return escHtml(String(val)) + (p.apoio ? ' ' + escHtml(p.apoio) : '');
@@ -151,7 +157,7 @@ function formatAnswer(p, val) {
 // -----------------------------------------------------------------
 // Corpo do documento (preview + PDF)
 // -----------------------------------------------------------------
-function buildIntakeBody({ patient, tokenRow, cfg, answersByQid }) {
+function buildIntakeBody({ patient, tokenRow, cfg, answersByQid, reumaScores }) {
   const patientCard = buildPatientCard({ patient, mode: 'full' });
 
   const metaHtml = `
@@ -177,7 +183,8 @@ function buildIntakeBody({ patient, tokenRow, cfg, answersByQid }) {
       </div>`;
   }).join('');
 
-  return `${patientCard}${metaHtml}${seccoesHtml}`;
+  const scoreHtml = reumaScores ? `<div class="gcv2-iv-sec"><div class="gcv2-iv-slabel">Resultados calculados — por rever</div><p>Registo de respostas aos formulários originais. A pontuação não corresponde a uma percentagem médico-legal de incapacidade.</p>${reumaScores.some(r=>r.id==='haq_di')?'<p>HAQ-DI: registo com referência ao original em inglês; não constitui uma versão portuguesa validada.</p>':''}${reumaScores.map(r=>`<div class="gcv2-iv-q"><strong>${escHtml(r.title)}</strong>: ${r.value===null?'Incompleto':escHtml(String(r.value).replace('.',','))+' / '+r.max}</div>`).join('')}</div>` : '';
+  return `${patientCard}${metaHtml}${scoreHtml}${seccoesHtml}`;
 }
 
 // -----------------------------------------------------------------
@@ -191,9 +198,21 @@ export async function openIntakeResponseModal({ patientId, clinicId, tokenRow, o
   ensureIntakeViewerCss();
 
   const tipo = tokenRow.questionnaire_type;
-  let cfgMod;
+  let cfgMod, reuma = null;
   try {
-    cfgMod = await import('../../../intake/configs/' + tipo + '.js?v=2026-11-08-disponibilidade-passo5');
+    if (/^reumatologia_v1_(?:[1-9]|1[0-5])$/.test(tipo)) {
+      reuma = await import('../../../intake/configs/reumatologia-v1.js?v=20261218');
+      cfgMod = { default: reuma.buildReumaConfig(tipo) };
+      // Verify this request is genuinely for this patient before retrieving responses.
+      const {data: verified, error} = await window.sb.from('intake_tokens')
+        .select('id,patient_id,clinic_id,questionnaire_type,status,created_at,completed_at,rgpd_accepted_at')
+        .eq('id',tokenRow.id).eq('patient_id',patientId).eq('questionnaire_type',tipo).eq('status','completed').single();
+      if(error || !verified) { alert('Pedido não disponível para este doente.'); return; }
+      tokenRow=verified;
+      clinicId=verified.clinic_id;
+    } else {
+      cfgMod = await import('../../../intake/configs/' + tipo + '.js?v=2026-11-08-disponibilidade-passo5');
+    }
   } catch (e) {
     alert('Tipo de questionário desconhecido: ' + tipo);
     return;
@@ -210,6 +229,7 @@ export async function openIntakeResponseModal({ patientId, clinicId, tokenRow, o
 
   const answersByQid = new Map((respostas || []).map(r => [r.question_id, r.answer]));
   const dataRef = (tokenRow.completed_at || tokenRow.created_at || '').slice(0, 10);
+  const reumaScores = reuma ? reuma.scoreSummary(cfg,Object.fromEntries(answersByQid)) : null;
 
   const overlay = document.createElement('div');
   overlay.className = 'gcv2-iv-overlay';
@@ -232,7 +252,7 @@ export async function openIntakeResponseModal({ patientId, clinicId, tokenRow, o
   document.body.appendChild(overlay);
 
   function renderPreview() {
-    const body = buildIntakeBody({ patient, tokenRow, cfg, answersByQid });
+    const body = buildIntakeBody({ patient, tokenRow, cfg, answersByQid, reumaScores });
     const shellHtml = buildShellV2({
       clinic, doctor,
       config: {

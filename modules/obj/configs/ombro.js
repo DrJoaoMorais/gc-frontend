@@ -133,7 +133,7 @@ export default {
   escalas: [
     { id: 'dash',
       titulo: 'QuickDASH — Disabilities of the Arm, Shoulder and Hand',
-      desc:   '11 itens · 1 = sem dificuldade · 5 = incapaz · Score 0–100 · 0 = sem incapacidade',
+      desc:   'Registo anterior — não usar como QuickDASH validado. Para um novo pedido, utilize Questionários → Reumatologia → QuickDASH. Os registos antigos são preservados.',
       optMin: 1, optMax: 5, score: 'dash',
       legend: '1 Sem dificuldade · 2 Ligeira · 3 Moderada · 4 Extrema · 5 Incapaz',
       interpDir: 'desc',

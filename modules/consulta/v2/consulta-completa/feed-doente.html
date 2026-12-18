@@ -1081,7 +1081,8 @@
     import { openConsentHub } from '../../../consentimentos_hub.js';
     import { fetchMyRole } from '../../../auth.js';
     import { buildFriendlyFileName } from '../../../relatorios/v2/_shell/shell-v2.js?v=2026-10-08-pdf-nomes';
-    import { openIntakeResponseModal } from '../../../relatorios/v2/intake-viewer/intake-viewer.js?v=2026-10-08-pdf-nomes';
+    import { openIntakeResponseModal } from '../../../relatorios/v2/intake-viewer/intake-viewer.js?v=20261218-reumatologia-v1';
+    import { SCALE_CATALOG, questionnaireType, reumaTitle } from '../../../intake/configs/reumatologia-v1.js?v=20261218';
     import { initObjetivosCatalogo } from './objetivos-catalogo.js?v=2026-10-24-horizontal';
     import { gerarFraseObjectivos } from './objetivos-frase.js';
 
@@ -3705,6 +3706,7 @@
 
     /* ── Questionários pré-consulta (intake) ── */
     const FD_INTAKE_TIPOS = { pre_consulta: 'Pré-Consulta', pre_consulta_v2: 'Pré-Consulta' };
+    const fdIntakeTipoLabel = tipo => FD_INTAKE_TIPOS[tipo] || reumaTitle(tipo) || tipo;
 
     function fdGerarTokenHex(nBytes) {
       const bytes = new Uint8Array(nBytes);
@@ -3729,7 +3731,7 @@
         const est = fdIntakeEstado(r);
         return `<div style="display:flex;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #f1f5f9;font-size:12.5px;">
           <div style="flex:1;">
-            <div style="color:#0f2d52;font-weight:600;">${esc(FD_INTAKE_TIPOS[r.questionnaire_type] || r.questionnaire_type)}</div>
+            <div style="color:#0f2d52;font-weight:600;">${esc(fdIntakeTipoLabel(r.questionnaire_type))}</div>
             <div style="color:#94a3b8;">Pedido ${fdFmtDataCurta(r.created_at)} · Limite ${fdFmtDataCurta(r.expires_at)}</div>
           </div>
           <span style="padding:3px 8px;border-radius:20px;font-size:11px;font-weight:600;white-space:nowrap;background:${est.bg};color:${est.cor};">${est.texto}</span>
@@ -3748,7 +3750,7 @@
         return `<div class="fd-intake-row" data-token-id="${esc(r.id)}" data-clicavel="${clicavel ? '1' : '0'}"
             style="display:flex;align-items:center;gap:8px;padding:10px 4px;border-top:1px solid #f1f5f9;font-size:12.5px;${clicavel ? 'cursor:pointer;' : ''}">
           <div style="flex:1;">
-            <div style="color:#0f2d52;font-weight:600;">${esc(FD_INTAKE_TIPOS[r.questionnaire_type] || r.questionnaire_type)}</div>
+            <div style="color:#0f2d52;font-weight:600;">${esc(fdIntakeTipoLabel(r.questionnaire_type))}</div>
             <div style="color:#94a3b8;">Pedido ${fdFmtDataCurta(r.created_at)}${r.completed_at ? ` · Concluído ${fdFmtDataCurta(r.completed_at)}` : ` · Limite ${fdFmtDataCurta(r.expires_at)}`}</div>
           </div>
           <span style="padding:3px 8px;border-radius:20px;font-size:11px;font-weight:600;white-space:nowrap;background:${est.bg};color:${est.cor};">${est.texto}</span>
@@ -3775,6 +3777,7 @@
       body.innerHTML = `
         <div id="intakeLista">${fdRenderIntakeLista(historico)}</div>
         <button id="intakeNovoBtn" style="width:100%;margin-top:16px;padding:11px;border-radius:10px;border:none;background:#1a56db;color:#fff;font-weight:600;cursor:pointer;">Enviar novo questionário</button>
+        <button id="intakeReumaBtn" style="width:100%;margin-top:8px;padding:11px;border-radius:10px;border:1px solid #c8d8ed;background:#f8fafc;color:#0f2d52;font-weight:600;cursor:pointer;">Enviar escalas de Reumatologia</button>
       `;
 
       body.querySelectorAll('.fd-intake-row[data-clicavel="1"]').forEach(row => {
@@ -3785,6 +3788,7 @@
         });
       });
 
+      body.querySelector('#intakeReumaBtn').onclick = () => fdRenderIntakeForm(body, clinicId, historico, () => fdMostrarListaIntake(body,clinicId,patientName), 'reumatologia');
       body.querySelector('#intakeNovoBtn').onclick = () => {
         fdIniciarEnvioIntake(body, clinicId, patientName, historico);
       };
@@ -3804,7 +3808,7 @@
         const ativo = ativos[0];
         body.innerHTML = `
           ${voltarBtnHtml}
-          <p style="font-size:13px;color:#475569;line-height:1.5;">Este doente já tem um questionário <strong>${esc(FD_INTAKE_TIPOS[ativo.questionnaire_type] || ativo.questionnaire_type)}</strong> ativo, enviado em ${fdFmtDataCurta(ativo.created_at)}, válido até ${fdFmtDataCurta(ativo.expires_at)}.</p>
+          <p style="font-size:13px;color:#475569;line-height:1.5;">Este doente já tem um questionário <strong>${esc(fdIntakeTipoLabel(ativo.questionnaire_type))}</strong> ativo, enviado em ${fdFmtDataCurta(ativo.created_at)}, válido até ${fdFmtDataCurta(ativo.expires_at)}.</p>
           <div style="display:flex;flex-direction:column;gap:8px;margin-top:14px;">
             <button id="intakeSubstituir" style="padding:11px;border-radius:10px;border:none;background:#1a56db;color:#fff;font-weight:600;cursor:pointer;">Substituir (o link antigo deixa de funcionar)</button>
             <button id="intakeManterAmbos" style="padding:11px;border-radius:10px;border:1.5px solid #e5e7eb;background:#fff;color:#0f2d52;cursor:pointer;">Manter os dois</button>
@@ -3827,7 +3831,7 @@
       await fdRenderIntakeForm(body, clinicId, historico, voltar);
     }
 
-    async function fdRenderIntakeForm(body, clinicId, historico, onVoltar) {
+    async function fdRenderIntakeForm(body, clinicId, historico, onVoltar, initialType = 'pre_consulta_v2') {
       const sb = window.sb;
       const { data: marcacoes } = await sb.from('appointments')
         .select('id, start_at')
@@ -3846,7 +3850,15 @@
           <label style="display:block;font-size:12.5px;color:#64748b;margin-bottom:4px;">Tipo de questionário</label>
           <select id="intakeTipo" style="width:100%;box-sizing:border-box;border:1px solid #e5e7eb;border-radius:10px;padding:9px 11px;font-size:14px;margin-bottom:12px;">
             <option value="pre_consulta_v2">Pré-Consulta (V2)</option>
+            <optgroup label="Escalas clínicas"><option value="reumatologia">Reumatologia / Doença inflamatória</option></optgroup>
           </select>
+          <fieldset id="intakeReuma" hidden style="border:1px solid #d6e0ed;border-radius:12px;padding:12px;margin:0 0 14px;min-width:0;">
+            <legend style="color:#0f2d52;font-weight:700;font-size:13px;">Selecionar escalas</legend>
+            <div style="font-size:12px;color:#64748b;margin:0 0 8px;">Um único link para as selecionadas.</div>
+            ${SCALE_CATALOG.map(s=>`<label style="display:flex;align-items:flex-start;gap:8px;padding:7px 0;border-bottom:1px solid #edf2f7;cursor:pointer;"><input type="checkbox" data-reuma-scale value="${esc(s.id)}" style="margin-top:3px;"><span><strong>${esc(s.title)}</strong><small style="display:block;color:#64748b;">${esc(s.purpose)}</small></span></label>`).join('')}
+            <p id="intakeHaqConfirmWrap" hidden style="padding:8px 0;font-size:12px;color:#92400e;">HAQ-DI: registo com referência ao original em inglês, não uma tradução validada.</p>
+            <p style="margin:8px 0 0;font-size:12px;color:#64748b;">Registo numerado das respostas com acesso às referências originais.</p>
+          </fieldset>
 
           <label style="display:block;font-size:12.5px;color:#64748b;margin-bottom:4px;">Data limite para responder *</label>
           <input id="intakeExpira" type="date" style="width:100%;box-sizing:border-box;border:1px solid #e5e7eb;border-radius:10px;padding:9px 11px;font-size:14px;margin-bottom:12px;">
@@ -3868,12 +3880,29 @@
 
       if (onVoltar) body.querySelector('#intakeFormVoltar').onclick = onVoltar;
 
+      const typeSelect = body.querySelector('#intakeTipo');
+      typeSelect.value = initialType;
+      const reumaFields = body.querySelector('#intakeReuma');
+      const haqWrap = body.querySelector('#intakeHaqConfirmWrap');
+      const selectedReuma = () => [...body.querySelectorAll('[data-reuma-scale]:checked')].map(x=>x.value);
+      const syncReuma = () => {
+        reumaFields.hidden = typeSelect.value !== 'reumatologia';
+        haqWrap.hidden = !selectedReuma().includes('haq_di');
+      };
+      typeSelect.onchange = syncReuma;
+      reumaFields.addEventListener('change',syncReuma);
+      syncReuma();
       body.querySelector('#intakeGerar').onclick = async () => {
-        const tipo = body.querySelector('#intakeTipo').value;
+        let tipo = typeSelect.value;
         const expiraVal = body.querySelector('#intakeExpira').value;
         const consultaId = body.querySelector('#intakeConsulta').value || null;
         const errEl = body.querySelector('#intakeGerarErro');
         errEl.style.display = 'none';
+        if (tipo === 'reumatologia') {
+          const selected = selectedReuma();
+          if (!selected.length) { errEl.textContent = 'Selecione pelo menos uma escala.'; errEl.style.display = 'block'; return; }
+          tipo = questionnaireType(selected);
+        }
         if (!expiraVal) { errEl.textContent = 'Indique a data limite.'; errEl.style.display = 'block'; return; }
         const expiresAt = new Date(expiraVal + 'T23:59:59').toISOString();
 

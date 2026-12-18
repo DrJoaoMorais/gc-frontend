@@ -19,6 +19,8 @@ let _maxSecaoAlcancada = 0;
 let _indexAberto = false;
 let _toastTimer = null;
 let _root = null;
+let _reuma = null;
+let _reumaBusy = false;
 
 (async function () {
   const root = document.getElementById('intake-root');
@@ -132,9 +134,15 @@ async function _iniciarQuestionario(root) {
   const tipo = _ctx.questionnaire_type;
   let mod;
   try {
-    mod = await import('./configs/' + tipo + '.js?v=2026-11-08-disponibilidade-passo5');
+    if (/^reumatologia_v1_(?:[1-9]|1[0-5])$/.test(tipo)) {
+      _reuma = await import('./configs/reumatologia-v1.js?v=20261218');
+      mod = { default: _reuma.buildReumaConfig(tipo) };
+    } else {
+      _reuma = null;
+      mod = await import('./configs/' + tipo + '.js?v=2026-11-08-disponibilidade-passo5');
+    }
   } catch (e) {
-    root.innerHTML = '<div class="gate"><h2>Tipo de questionário desconhecido</h2><p>' + tipo + '</p></div>';
+    root.innerHTML = '<div class="gate"><h2>Tipo de questionário desconhecido</h2></div>';
     return;
   }
   _cfg = mod.default;
@@ -175,6 +183,7 @@ function _perguntaVisivel(p) {
 }
 function _perguntaRespondida(p) {
   if (!_perguntaVisivel(p)) return true;
+  if (_cfg.reuma && p.tipo === 'reuma_resposta') return _reuma.isValidScaleAnswer(p,_respostas[p.id]);
   const v = _respostas[p.id];
   if (v == null) return false;
   if (p.tipo === 'grelha') return typeof v === 'object' && Object.keys(v).length >= p.linhas.length;
@@ -209,6 +218,7 @@ function _render() {
   h += '<div class="secao-head"><div class="secao-kicker">SECÇÃO ' + (_secaoIdx + 1) + ' DE ' + total + '</div><h2>' + sec.titulo + '</h2></div>';
 
   if (sec.intro) h += '<p class="secao-intro">' + sec.intro + '</p>';
+  if (_cfg.reuma && sec.source) h += '<p><a class="reuma-source" href="' + sec.source + '" target="_blank" rel="noopener noreferrer">' + sec.sourceLabel + ' ↗</a></p>';
 
   h += '<div class="perguntas">';
   sec.perguntas.forEach(function (p) {
@@ -220,6 +230,7 @@ function _render() {
 
   h += '<div class="navbar">' +
     '<button id="btnAnterior" class="nav-btn ghost"' + (_secaoIdx === 0 ? ' disabled' : '') + '>Anterior</button>' +
+    (_cfg.reuma ? '<button id="btnGuardarReuma" class="nav-btn ghost">Guardar</button>' : '') +
     '<button id="btnSeguinte" class="nav-btn primary">' + (ultima ? 'Concluir questionário' : 'Seguinte') + '</button>' +
     '</div>';
 
@@ -241,7 +252,7 @@ function _render() {
 function _renderIndexList() {
   return _cfg.seccoes.map(function (sec, i) {
     const alcancavel = i <= _maxSecaoAlcancada;
-    const completa = sec.perguntas.every(_perguntaRespondida);
+    const completa = _cfg.reuma ? _reuma.getScore(sec,_respostas)!==null : sec.perguntas.every(_perguntaRespondida);
     let cls = 'index-item';
     if (i === _secaoIdx) cls += ' atual';
     if (!alcancavel) cls += ' bloqueada';
@@ -257,23 +268,42 @@ function _wireApp() {
   const tap = document.getElementById('progressTap');
   const overlay = document.getElementById('indexOverlay');
   const close = document.getElementById('indexClose');
-  if (tap) tap.addEventListener('click', function () { _indexAberto = true; _render(); });
+  if (tap) tap.addEventListener('click', function () { if (_reumaBusy) return; _indexAberto = true; _render(); });
   if (close) close.addEventListener('click', function () { _indexAberto = false; _render(); });
   if (overlay) overlay.addEventListener('click', function (e) { if (e.target === overlay) { _indexAberto = false; _render(); } });
   document.querySelectorAll('.index-item').forEach(function (btn) {
     btn.addEventListener('click', function () {
-      if (btn.disabled) return;
+      if (btn.disabled || _reumaBusy) return;
       _secaoIdx = parseInt(btn.dataset.idx, 10);
       _indexAberto = false;
       _render();
     });
   });
+  const btnGuardarReuma = document.getElementById('btnGuardarReuma');
+  if (btnGuardarReuma) btnGuardarReuma.addEventListener('click', async () => {
+    if (_reumaBusy) return;
+    _reumaBusy = true; btnGuardarReuma.disabled = true;
+    try { await _guardarReuma([_cfg.seccoes[_secaoIdx]]); _mostrarToast(); }
+    catch { _avisarErroGravacao(); }
+    finally { _reumaBusy = false; btnGuardarReuma.disabled = false; }
+  });
   const btnAnt = document.getElementById('btnAnterior');
   const btnSeg = document.getElementById('btnSeguinte');
   if (btnAnt) btnAnt.addEventListener('click', function () {
-    if (_secaoIdx > 0) { _secaoIdx--; _render(); window.scrollTo(0, 0); }
+    if (!_reumaBusy && _secaoIdx > 0) { _secaoIdx--; _render(); window.scrollTo(0, 0); }
   });
   if (btnSeg) btnSeg.addEventListener('click', async function () {
+    if (_cfg.reuma) {
+      if (_reumaBusy) return;
+      const final = _secaoIdx === _cfg.seccoes.length - 1;
+      const sections = final ? _cfg.seccoes : [_cfg.seccoes[_secaoIdx]];
+      const incomplete = sections.find(sec => _reuma.getScore(sec,_respostas)===null);
+      if (incomplete) { alert('Complete as respostas de ' + incomplete.titulo + '. O QuickDASH exige 10 respostas válidas e o HAQ-DI pelo menos seis domínios com indicação de apoio.'); return; }
+      _reumaBusy = true; btnSeg.disabled = true;
+      try { await _guardarReuma(sections); }
+      catch { _avisarErroGravacao(); btnSeg.disabled = false; return; }
+      finally { _reumaBusy = false; }
+    }
     const semana = _cfg.seccoes.flatMap(sec => sec.perguntas).find(p => p.tipo === 'semana_treino');
     if (semana && (_cfg.seccoes[_secaoIdx].perguntas.includes(semana) || _secaoIdx === _cfg.seccoes.length - 1)) {
       const dias = _respostas[semana.id];
@@ -316,8 +346,37 @@ function _wireApp() {
 }
 
 /* ════════ RENDER PERGUNTAS ════════ */
+async function _guardarReuma(sections) {
+  const snapshot = sections.flatMap(sec => sec.perguntas.map(p => {
+    const v=_respostas[p.id];
+    if (v !== undefined && v !== null && !_reuma.isValidScaleAnswer(p,v)) throw new Error('Resposta inválida');
+    return [p.id, v ?? null];
+  }));
+  const controls=[..._root.querySelectorAll('.perguntas input,.perguntas select')];
+  controls.forEach(el=>el.disabled=true);
+  try {
+    for(let i=0;i<snapshot.length;i+=6) {
+      const results=await Promise.all(snapshot.slice(i,i+6).map(([id,value])=>
+        window.sb.rpc('intake_gravar_resposta',{p_token:_token,p_question_id:id,p_answer:value})));
+      if(results.some(r=>r.error || r.data!==true)) throw new Error('Gravação recusada');
+    }
+  } finally { controls.forEach(el=>el.disabled=false); }
+}
+
+function _renderReumaResposta(p) {
+  const raw = _valorAtual(p.id);
+  const val = _reuma.isValidScaleAnswer(p,raw) ? raw : '';
+  const label = '<label class="q-lbl" for="q_' + p.id + '">' + p.label + '</label>';
+  if (p.binary || (p.step===1 && p.max<=5)) {
+    const opts = Array.from({length:p.max-p.min+1},(_,i)=>p.min+i).map(n=>'<option value="'+n+'"'+(val===n?' selected':'')+'>'+(p.binary?(n===1?'Sim':'Não'):p.haqChoice?['0 — Sem dificuldade','1 — Alguma dificuldade','2 — Muita dificuldade','3 — Incapaz'][n]:n)+'</option>').join('');
+    return '<div class="q" data-id="'+p.id+'">'+label+'<select class="q-select" id="q_'+p.id+'"><option value="">—</option>'+opts+'</select></div>';
+  }
+  return '<div class="q" data-id="'+p.id+'">'+label+_renderApoio(p)+'<input class="q-input" type="number" inputmode="decimal" id="q_'+p.id+'" min="'+p.min+'" max="'+p.max+'" step="'+p.step+'" placeholder="'+p.min+'–'+p.max+'" value="'+val+'"></div>';
+}
+
 function _renderPergunta(p) {
   switch (p.tipo) {
+    case 'reuma_resposta':   return _renderReumaResposta(p);
     case 'texto_curto':      return _renderTextoCurto(p);
     case 'semana_treino':     return _renderSemanaTreino(p);
     case 'numero':           return _renderNumero(p);
@@ -555,6 +614,12 @@ function _wirePergunta(p) {
   const el = document.querySelector('.q[data-id="' + p.id + '"]');
   if (!el) return;
   if (p.tipo === 'semana_treino') return _wireSemanaTreino(el, p.id);
+  if (p.tipo === 'reuma_resposta') {
+    const input=el.querySelector('input,select');
+    const capture=()=>{ const v=input.value===''?null:Number(input.value); _respostas[p.id]=v; };
+    input.addEventListener('input',capture); input.addEventListener('change',capture);
+    return;
+  }
 
   if (p.tipo === 'texto_curto') {
     const input = el.querySelector('.q-input, .q-textarea');
