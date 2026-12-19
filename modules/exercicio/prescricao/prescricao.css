@@ -2248,3 +2248,24 @@ details.gcwo-gym-catalog:not([open])>:not(summary),details.gcwo-exercicio-expand
   .gcwo-pat-exercicio-info>.gcwo-dose-v2[open]>summary{position:absolute;top:0;right:0;max-width:calc((100% - 12px)/2.08)}
   .gcwo-pat-exercicio-info>.gcwo-dose-v2[open]>.gcwo-dose-panel{margin-top:4px}
 }
+
+/* Pubalgia — distribuição A/B. Escopo exclusivo da nova prescrição desta patologia. */
+.gcwo-pubalgia-plan{background:#f7fafd;border:1px solid #d5e0ed;border-radius:10px;padding:14px;margin:12px 0}
+.gcwo-pubalgia-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.gcwo-pubalgia-modos,.gcwo-pubalgia-datas{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.gcwo-pubalgia-datas{margin:0 0 12px}.gcwo-pubalgia-datas label{display:flex;align-items:center;gap:6px;color:#51657b;font-size:12px}
+.gcwo-pubalgia-datas input,.gcwo-pubalgia-datas select{min-width:0;border:1px solid #ccd8e5;border-radius:6px;padding:6px;background:#fff;color:#203b56;font:inherit}
+.gcwo-pubalgia-dias{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:7px}
+.gcwo-pubalgia-dia,.gcwo-pubalgia-aba{border:1px solid #d3dce6;border-radius:8px;padding:9px 5px;background:#fff;color:#425870;display:flex;flex-direction:column;align-items:center;gap:4px;cursor:pointer;font:inherit}
+.gcwo-pubalgia-dia span{font-size:11px;font-weight:650}.gcwo-pubalgia-dia b{font-size:11px}
+.gcwo-pubalgia-dia.a,.gcwo-pubalgia-aba.a,.gcwo-pubalgia-badge.a{background:#e8f5ee;color:#126447;border-color:#b9dec9}
+.gcwo-pubalgia-dia.b,.gcwo-pubalgia-aba.b,.gcwo-pubalgia-badge.b{background:#eaf1ff;color:#2459b5;border-color:#c3d6f5}
+.gcwo-pubalgia-dia.r{background:#f0f3f6;color:#67788a}
+.gcwo-pubalgia-aba.selecionada.a{outline:2px solid #158064;outline-offset:-2px}.gcwo-pubalgia-aba.selecionada.b{outline:2px solid #2a62c2;outline-offset:-2px}
+.gcwo-pubalgia-aviso{display:flex;align-items:flex-start;gap:8px;background:#fff7e2;border:1px solid #e8d39b;border-radius:8px;padding:10px;color:#74501b;font-size:12px;line-height:1.45;margin:10px 0}
+.gcwo-pubalgia-aviso input{margin-top:2px;flex:none;accent-color:#147d5d}.gcwo-pubalgia-abas{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin:12px 0 6px}
+.gcwo-pubalgia-aba{align-items:flex-start;padding:11px 13px}.gcwo-pubalgia-aba b{font-size:14px}.gcwo-pubalgia-aba small{font-size:11px}
+.gcwo-pubalgia-previa{margin-top:12px;color:#315b85;font-size:12px}.gcwo-pubalgia-previa summary{cursor:pointer;font-weight:650}.gcwo-pubalgia-previa h4{margin:10px 0 5px}.gcwo-pubalgia-previa ul{padding-left:20px;margin-top:4px}
+.gcwo-pubalgia-resumo{display:grid;gap:8px;margin:10px 0}.gcwo-pubalgia-resumo>div{display:flex;align-items:center;justify-content:space-between;gap:7px;flex-wrap:wrap;border:1px solid #dbe5ed;padding:8px;border-radius:7px;background:#f8fafc;font-size:12px}.gcwo-pubalgia-resumo>div span{color:#53677d}
+.gcwo-pubalgia-badge{border:1px solid;padding:4px 7px;border-radius:5px;font-size:12px}
+@media(max-width:620px){.gcwo-pubalgia-plan{padding:9px}.gcwo-pubalgia-dias{gap:3px}.gcwo-pubalgia-dia{padding:7px 2px}.gcwo-pubalgia-dia b{font-size:9px}.gcwo-pubalgia-aba{padding:9px}.gcwo-pubalgia-aba small{font-size:10px}}

@@ -40,7 +40,7 @@ const TREINO_BASE_URL = 'https://treino.joaomorais.pt/t/';
 // <link> é injectado sempre com o mesmo URL e o browser (ou o CDN) pode continuar a
 // servir a folha de estilo antiga depois de um deploy — foi o que aconteceu a 9 ago
 // 2026 com o ecrã de 2 modos: HTML novo, CSS velho, tudo sem estilo nenhum.
-const PRESCRICAO_CSS_VERSION = '2026-12-14-dose-lateral';
+const PRESCRICAO_CSS_VERSION = '2026-12-19-pubalgia-ab';
 
 const DIAS_SEMANA = [
   { value: 'seg', label: 'Seg', full: 'Segunda-feira' },
@@ -3376,7 +3376,7 @@ function renderCalGrid() {
 }
 
 function nomeCurtoSessao(s) {
-  if (tipoKey(s) === 'patologia') return metaSessao(s).label;
+  if (tipoKey(s) === 'patologia') return ['A','B'].includes(s.pubalgia_circuit) ? 'Circuito '+s.pubalgia_circuit : metaSessao(s).label;
   if (s.training_block?.name) return s.training_block.name;
   const nomes = { list:'Fortal.', ginasio:'Fortal.', corrida:'Corrida', ciclismo:'Cicl.', natacao:'Natação', caminhada:'Caminh.', walk:'Caminh.', circuito:'Circuito', circuit:'Circuito' };
   return nomes[tipoKey(s)] || TIPO_META[tipoKey(s)]?.label || 'Treino';
@@ -6623,6 +6623,7 @@ function sessaoParaGravarBase(s) {
     notes: (s.notes || '').trim() || null,
     execution_mode: s.kind === 'list' ? modoExecucaoGinasio(s) : null,
     ...(s.training_block ? { training_block: s.training_block } : {}),
+    ...(['A','B'].includes(s.pubalgia_circuit) ? { pubalgia_circuit: s.pubalgia_circuit } : {}),
     ...(s.training_focus ? { training_focus: s.training_focus } : {}),
     ...(s.training_program ? { training_program: s.training_program } : {}),
     ...(Array.isArray(s.recommendations) ? { recommendations_scope: s.recommendations_scope || null, recommendations: s.recommendations, recommendations_image: s.recommendations_image || null, recommendations_image_alt: s.recommendations_image_alt || null } : {}),
@@ -7001,6 +7002,7 @@ function freshPatologia() {
     protocolos: [], fases: [], faseExerciciosCount: {}, exercicios: [],
     dataCirurgia: '', // estado só local da UI — nunca gravado (ponto 4 do pedido)
     selecionados: new Map(), // exercise_id -> { origem:'protocolo'|'catalogo', context, is_optional, prescription_defaults, clinical_note }
+    pubalgia: null, // plano A/B local, exclusivamente no acompanhamento da pubalgia
     adicionadosCatalogo: [], // exercise_ids acrescentados por "+ Adicionar exercício" (para distinguir da lista do protocolo)
     catalogAberto: false, catalogFiltro: 'todos', catalogBusca: '', catalogEquip: new Set(),
     loading: false, erro: '',
@@ -7138,6 +7140,7 @@ async function carregarFasesPatologia(protocolId) {
   const alvo = _patologia;
   const mudouProtocolo = alvo.protocoloId !== protocolId;
   _patologia.protocoloId = protocolId;
+  _patologia.pubalgia = null;
   if (mudouProtocolo && ombroEmSeguimento()) alvo.dataCirurgia = '';
   _patologia.coifaLado = ''; _patologia.coifaRevisoes = [];
   _patologia.coifaPlanoGuardado = false;
@@ -7223,6 +7226,7 @@ function faseEntorseAtual() {
 async function carregarExerciciosFasePatologia(faseId) {
   const alvo = _patologia;
   _patologia.faseId = faseId;
+  _patologia.pubalgia = null;
   _patologia.coifaPlanoGuardado = false;
   _patologia.exercicios = [];
   _patologia.selecionados = new Map();
@@ -7245,7 +7249,8 @@ async function carregarExerciciosFasePatologia(faseId) {
   _patologia.exercicios = data || [];
   const circuitos = circuitosPubalgia();
   if (circuitos && !_patologia.biblioteca) {
-    aplicarCircuitoPubalgia('A');
+    if (_embeddedCare) inicializarPubalgia(circuitos);
+    else aplicarCircuitoPubalgia('A');
   } else if (!_patologia.biblioteca && faseEntorseAtual()?.phase_order !== 3) {
     for (const row of _patologia.exercicios) {
       if (!_state.exercisesCatalog.some(ex => ex.id === row.exercise_id) ||
@@ -7261,7 +7266,136 @@ function circuitosPubalgia() {
   return fase?.data?.circuitos_pubalgia;
 }
 
+// O calendário do doente já usa sessões com datas ISO. O piloto não cria recorrências
+// implícitas, não altera o catálogo, não cria tabelas e não modifica outros protocolos.
+const PUBALGIA_SEIS = ['A','B','A','B','A','B','R'];
+const PUBALGIA_TRES = [['A','R','B','R','A','R','R'],['B','R','A','R','B','R','R']];
+const PUBALGIA_CIRCUITOS = ['A','B'];
+function inicializarPubalgia(circuitos) {
+  const inicio = _state.startDate > isoHoje() ? _state.startDate : isoHoje();
+  const limite = [_state.endDate, _state.linkExpiryDate, addDiasIso(inicio,13)].filter(Boolean).sort()[0];
+  const p = { ativo:'A', modo:'six', semana:0, inicio, fim:limite < inicio ? inicio : limite,
+    padrao:[PUBALGIA_SEIS.slice(),PUBALGIA_SEIS.slice()], selecoes:{}, adicionados:{A:[],B:[]}, confirmado:false };
+  _patologia.pubalgia = p;
+  for (const letra of PUBALGIA_CIRCUITOS) {
+    _patologia.selecionados = new Map();
+    for (const id of circuitos[letra] || []) {
+      if (_patologia.exercicios.some(row => row.exercise_id === id) &&
+          _state.exercisesCatalog.some(e => e.id === id) && !regrasExercicioPatologia(id).length) {
+        definirSelecaoExercicioPatologia(id);
+        const info = _patologia.selecionados.get(id);
+        info.prescription_defaults = structuredClone(info.prescription_defaults);
+      }
+    }
+    p.selecoes[letra] = _patologia.selecionados;
+  }
+  selecionarAbaPubalgia('A');
+}
+function selecionarAbaPubalgia(letra) {
+  const p = _patologia.pubalgia;
+  if (!p || !PUBALGIA_CIRCUITOS.includes(letra)) return;
+  p.ativo = letra;
+  _patologia.selecionados = p.selecoes[letra];
+  _patologia.adicionadosCatalogo = p.adicionados[letra];
+}
+function invalidarPubalgia() {
+  const p = _patologia.pubalgia;
+  if (!p) return;
+  p.confirmado = false;
+  p.guardado = false;
+  _patologia.coifaEnvioErro = '';
+  _patologia.coifaPlanoGuardado = false;
+  const checkbox = document.getElementById('gcwoPubalgiaConfirmar');
+  if (checkbox) checkbox.checked = false;
+  const botao = document.getElementById('gcwoPatAvancar');
+  if (botao) botao.disabled = !!erroPubalgia(p);
+}
+function padraoPubalgia(p) {
+  return p.modo === 'three' ? PUBALGIA_TRES : p.padrao;
+}
+function diasPubalgia(p) {
+  if (!p.inicio || !p.fim || p.fim < p.inicio ||
+      diasEntreInclusivo(p.inicio,p.fim) > 370) return [];
+  const segunda = segundaFeiraDeIso(p.inicio);
+  const padrao = padraoPubalgia(p);
+  const dias = [];
+  for (let d=p.inicio; d<=p.fim; d=addDiasIso(d,1)) {
+    const n = diasEntreInclusivo(segunda,d)-1;
+    const letra = padrao[Math.floor(n/7)%2][n%7];
+    if (PUBALGIA_CIRCUITOS.includes(letra)) dias.push({date:d,letra});
+  }
+  return dias;
+}
+function erroPubalgia(p) {
+  if (!p.inicio || !p.fim || p.inicio < isoHoje() || p.inicio < _state.startDate ||
+      p.fim < p.inicio || p.fim > _state.endDate ||
+      (_state.linkExpiryDate && p.fim > _state.linkExpiryDate)) {
+    return 'Escolha datas futuras dentro do período e da validade do link do plano. Se necessário, ajuste primeiro as definições do plano.';
+  }
+  if (diasEntreInclusivo(p.inicio,p.fim) > 370) return 'Escolha um período de exercício inferior a 371 dias.';
+  const dias = diasPubalgia(p);
+  if (!dias.length) return 'Não existem sessões agendadas neste período.';
+  for (const letra of PUBALGIA_CIRCUITOS) {
+    if (dias.some(d=>d.letra===letra) && !p.selecoes[letra].size) return 'Selecione pelo menos um exercício no Circuito '+letra+'.';
+  }
+  if (p.modo !== 'three' && !p.confirmado) return 'Confirme a distribuição e a adequação da carga semanal.';
+  return '';
+}
+function mudarModoPubalgia(modo) {
+  const p = _patologia.pubalgia;
+  if (!p || !['six','three'].includes(modo)) return;
+  p.modo = modo;
+  p.padrao = [PUBALGIA_SEIS.slice(),PUBALGIA_SEIS.slice()];
+  p.semana = 0;
+  invalidarPubalgia();
+  renderPatologiaBody();
+}
+function mudarDiaPubalgia(index) {
+  const p = _patologia.pubalgia;
+  if (!p || !Number.isInteger(index) || index<0 || index>6) return;
+  if (p.modo==='three') p.padrao=PUBALGIA_TRES.map(row=>row.slice());
+  p.modo='custom';
+  const semana=p.padrao[p.semana];
+  semana[index] = {A:'B',B:'R',R:'A'}[semana[index]];
+  invalidarPubalgia();
+  renderPatologiaBody();
+}
+function resumoPubalgia(p) {
+  const dias = diasPubalgia(p);
+  return PUBALGIA_CIRCUITOS.map(letra=>({letra,exercicios:p.selecoes[letra].size,sessoes:dias.filter(d=>d.letra===letra).length}));
+}
+function renderResumoPubalgia(p) {
+  const resumo=resumoPubalgia(p);
+  return '<div class="gcwo-pubalgia-resumo">'+resumo.map(r=>`<div><b class="gcwo-pubalgia-badge ${r.letra.toLowerCase()}">Circuito ${r.letra}</b><span>${r.exercicios} exercícios · ${r.sessoes} sessões no período</span></div>`).join('')+
+    `<div><strong>${resumo.reduce((n,r)=>n+r.sessoes,0)} dias programados</strong><span>Um único plano e link</span></div></div>`;
+}
+function renderPlaneamentoPubalgia(p) {
+  const padrao=padraoPubalgia(p)[p.semana];
+  const rotulo = letra=>letra==='R'?'Descanso':'Circuito '+letra;
+  return `<div class="gcwo-pubalgia-plan">
+    <div class="gcwo-pubalgia-head"><strong>Distribuição semanal</strong><div class="gcwo-pubalgia-modos">
+      <button type="button" class="gcBtn${p.modo==='six'?'Primary':'Outline'}" data-pubalgia-modo="six" aria-pressed="${p.modo==='six'}">A/B · 6 sessões</button>
+      <button type="button" class="gcBtn${p.modo==='three'?'Primary':'Outline'}" data-pubalgia-modo="three" aria-pressed="${p.modo==='three'}">A/B · 3 sessões</button>
+    </div></div>
+    <div class="gcwo-pubalgia-datas"><label>De <input type="date" data-pubalgia-data="inicio" value="${escAttr(p.inicio)}" min="${escAttr(isoHoje())}"></label>
+      <label>Até <input type="date" data-pubalgia-data="fim" value="${escAttr(p.fim)}" min="${escAttr(p.inicio)}"></label>
+      <label>Semana <select data-pubalgia-semana><option value="0" ${p.semana===0?'selected':''}>Semana 1</option><option value="1" ${p.semana===1?'selected':''}>Semana 2</option></select></label></div>
+    <div class="gcwo-pubalgia-dias">${padrao.map((letra,i)=>`<button type="button" class="gcwo-pubalgia-dia ${letra.toLowerCase()}" data-pubalgia-dia="${i}" aria-label="${DIAS_SEMANA[i].full}: ${rotulo(letra)}. Alterar dia."><span>${DIAS_SEMANA[i].label}</span><b>${rotulo(letra)}</b></button>`).join('')}</div>
+    <p class="gcwo-muted">Clique num dia para alterar A, B ou descanso. O padrão repete-se de duas em duas semanas, dentro das datas selecionadas.</p>
+    ${p.modo!=='three'?'<label class="gcwo-pubalgia-aviso"><input type="checkbox" id="gcwoPubalgiaConfirmar" '+(p.confirmado?'checked':'')+'> <span><b>Confirmação clínica</b> — o protocolo-base prevê três sessões não consecutivas por semana. Confirmo a distribuição individualizada e a adequação da carga semanal.</span></label>':''}
+    <div class="gcwo-pubalgia-abas">${PUBALGIA_CIRCUITOS.map(letra=>`<button type="button" class="gcwo-pubalgia-aba ${letra.toLowerCase()}${p.ativo===letra?' selecionada':''}" data-pubalgia="${letra}" aria-pressed="${p.ativo===letra}"><b>Circuito ${letra}</b><small>${p.selecoes[letra].size} exercícios · ${padrao.map((c,i)=>c===letra?DIAS_SEMANA[i].label:null).filter(Boolean).join(' · ')||'Sem dias nesta semana'}</small></button>`).join('')}</div>
+    <p class="gcwo-muted">As seleções e doses dos dois circuitos são independentes.</p>
+    <details class="gcwo-pubalgia-previa"><summary>Pré-visualizar calendário e exercícios do doente</summary>${resumoPubalgia(p).map(r=>`<h4>Circuito ${r.letra}</h4><ul>${[...p.selecoes[r.letra]].map(([id,info])=>`<li>${escHtml(_state.exercisesCatalog.find(e=>e.id===id)?.name||'Exercício')} — ${escHtml(resumoDoseNaFase({...faseDoseInicial(info),...info.doseDraft},faseDoseInicial(info)))}</li>`).join('')}</ul>`).join('')}<p>O doente vê apenas as sessões reais do dia no seu calendário.</p></details>
+  </div>`;
+}
+
+function fasePubalgiaParaDoente(fase) {
+  const data=fase.data||{};
+  const texto='Siga o circuito indicado no calendário. Execute apenas as sessões e as doses prescritas pelo médico. As séries indicadas são o total da sessão. Respeite os repousos prescritos.';
+  return {...fase,data:{...data,recomendacoes:(data.recomendacoes||[]).map(r=>r.title==='Organização'?{...r,text:texto}:r)}};
+}
 function aplicarCircuitoPubalgia(letra) {
+  if (_patologia.pubalgia) { selecionarAbaPubalgia(letra); return; }
   const ids = circuitosPubalgia()?.[letra];
   if (!Array.isArray(ids) || _patologia.biblioteca || _patologia.loading) return;
   for (const {exercise_id: id} of _patologia.exercicios) {
@@ -7275,6 +7409,7 @@ function aplicarCircuitoPubalgia(letra) {
 function botoesPubalgia() {
   const circuitos = circuitosPubalgia();
   if (!circuitos || _patologia.biblioteca || _patologia.loading) return '';
+  if (_patologia.pubalgia) return renderPlaneamentoPubalgia(_patologia.pubalgia);
   const atuais = _patologia.exercicios.filter(r => _patologia.selecionados.has(r.exercise_id));
   return `<div class="gcwo-workspace-title"><span>Escolha um circuito por sessão. A mudança substitui a seleção desta fase.</span>
     ${['A','B'].map(letra => {
@@ -7302,6 +7437,7 @@ function alternarSelecaoExercicioPatologia(exId) {
   _patologia.coifaPlanoGuardado = false;
   if (_patologia.selecionados.has(exId)) _patologia.selecionados.delete(exId);
   else if (!regrasExercicioPatologia(exId).some(regra => regra.bloqueado)) definirSelecaoExercicioPatologia(exId);
+  if (_patologia.pubalgia) invalidarPubalgia();
   renderPatologiaBody();
 }
 
@@ -7316,12 +7452,14 @@ function adicionarExercicioCatalogoPatologia(exId) {
   if (!_patologia.exercicios.some(row => row.exercise_id === exId) && !_patologia.adicionadosCatalogo.includes(exId)) {
     _patologia.adicionadosCatalogo.push(exId);
   }
+  if (_patologia.pubalgia) invalidarPubalgia();
   renderPatologiaBody();
 }
 function removerAdicionadoPatologia(exId) {
   _patologia.coifaPlanoGuardado = false;
   _patologia.selecionados.delete(exId);
   _patologia.adicionadosCatalogo = _patologia.adicionadosCatalogo.filter(id => id !== exId);
+  if (_patologia.pubalgia) { _patologia.pubalgia.adicionados[_patologia.pubalgia.ativo] = _patologia.adicionadosCatalogo; invalidarPubalgia(); }
   renderPatologiaBody();
 }
 
@@ -7396,6 +7534,7 @@ function criarItemPatologia(ex, info) {
 // segue para a procura de doente actual (ponto 11: só doente GC, fluxo já existente).
 async function avancarParaPrescricaoPatologia() {
   if (_patologia?.biblioteca || _patologia?.coifaSaving || _embeddedCare?.saving) return;
+  if (_patologia.pubalgia && _embeddedCare) return avancarPubalgia();
   const direto = !!_embeddedCare;
   const revisaoCirurgica = direto && ombroEmSeguimento();
   const grupos = agruparSelecaoPatologiaPorLocal();
@@ -7531,6 +7670,123 @@ async function avancarParaPrescricaoPatologia() {
     return;
   }
   passarPatologiaAoPlano(pendente);
+}
+
+// O mesmo exercício pode ter doses diferentes entre A e B. Valida ambos os
+// mapas, incluindo a aba não visível; nenhuma alteração chega ao plano nesta etapa.
+function prepararGruposPubalgia(p) {
+  const result = {};
+  const erros = [];
+  for (const letra of PUBALGIA_CIRCUITOS) {
+    if (!diasPubalgia(p).some(d=>d.letra===letra)) continue;
+    const grupos=new Map();
+    for (const [id,info] of p.selecoes[letra]) {
+      const ex=_state.exercisesCatalog.find(e=>e.id===id);
+      if (!ex) { erros.push({letra,id,mensagem:'Exercício indisponível.'}); continue; }
+      try {
+        const atual = info.doseDraft ? aplicarDoseNaFase(info,info.doseDraft) :
+          {dose:info.prescription_defaults,instruction:info.doseInstruction};
+        const item = criarItemPatologia(ex,{...info,prescription_defaults:atual.dose});
+        if (atual.instruction) item.prescription_note=[atual.instruction,item.prescription_note].filter(Boolean).join('\n\n');
+        const local=info.context&&info.context!=='indiferente'?info.context:null;
+        if(!grupos.has(local)) grupos.set(local,[]);
+        grupos.get(local).push(item);
+      } catch(error) {
+        erros.push({letra,id,mensagem:ex.name+': '+(error.message||'Dose inválida.')});
+      }
+    }
+    result[letra]=[...grupos].map(([local,items])=>({local,items}));
+  }
+  return {result,erros};
+}
+function sessoesPubalgiaNoPeriodo(sessoes, inicio, fim, protocoloNome) {
+  return sessoes.filter(s=>s.date>=inicio&&s.date<=fim&&String(s.notes||'').startsWith('Origem: '+protocoloNome+' — '));
+}
+async function avancarPubalgia() {
+  const alvo=_patologia, p=alvo.pubalgia;
+  if (!p || alvo.pubalgiaSaving || _savingPrescription || _embeddedCare?.saving) return;
+  const button=document.getElementById('gcwoPatAvancar');
+  const error=document.getElementById('gcwoPatGuardarErro');
+  const falhar=msg=>{alvo.coifaEnvioErro=msg; if(_patologia===alvo)renderPatologiaBody();};
+  let problema=erroPubalgia(p);
+  if(problema){falhar(problema);return;}
+  problema=validarPrescricao();
+  if(problema&&(_state.sessions.length||problema!=='Adiciona pelo menos uma sessão.')){falhar(problema);return;}
+  const {result:grupos,erros}=prepararGruposPubalgia(p);
+  if(erros.length){
+    selecionarAbaPubalgia(erros[0].letra);
+    falhar('Circuito '+erros[0].letra+' · '+erros[0].mensagem);
+    const campo=document.querySelector('[data-fase-dose="'+CSS.escape(erros[0].id)+'"]');
+    if(campo){campo.open=true;campo.querySelector('[data-dose-erro]').textContent=erros[0].mensagem;campo.querySelector('[data-dose-key="sets"]')?.focus();}
+    return;
+  }
+  const protocolo=alvo.protocolos.find(x=>x.id===alvo.protocoloId);
+  const fase=alvo.fases.find(x=>x.id===alvo.faseId);
+  const scope=fase.data?.recommendations_scope||protocolo.id+':'+fase.id;
+  const anteriores=[..._state.sessions];
+  const existentes=sessoesPubalgiaNoPeriodo(anteriores,p.inicio,p.fim,protocolo.name);
+  // Nunca se edita uma sessão de hoje potencialmente já iniciada/realizada.
+  if(existentes.some(x=>x.date<=isoHoje())){falhar('Já existe uma sessão de pubalgia hoje. Mantém-se intacta. Escolha um início a partir de amanhã ou edite esse dia no calendário.');return;}
+  const prefixo='Origem: '+protocolo.name+' — '+fase.name+'.';
+  if(existentes.some(x=>x.recommendations_scope!==scope||!String(x.notes||'').startsWith(prefixo))){
+    falhar('Há sessões de outra fase de pubalgia neste período. Reveja o calendário antes de criar a nova distribuição.');
+    return;
+  }
+  if(existentes.length&&!window.confirm('Substituir '+existentes.length+' sessões futuras desta mesma fase dentro das datas selecionadas? As sessões de outros protocolos e as datas fora do período mantêm-se.'))return;
+  alvo.pubalgiaSaving=true;
+  button.disabled=true;
+  const root=document.getElementById('gcwoPrescricaoRoot');
+  if(root)root.inert=true;
+  try {
+    // Uma sessão futura pode já ter registos (por exemplo, uma antecipação). Falha fechada.
+    if(existentes.length && _state.activePrescriptionId) {
+      const ids=existentes.map(x=>x.session_id);
+      for(const table of ['wo_session_logs','wo_session_readiness']) {
+        const {data,error:err}=await window.sb.from(table).select('session_id')
+          .eq('prescription_id',_state.activePrescriptionId).in('session_id',ids).limit(1);
+        if(err)throw new Error('Não foi possível verificar os registos das sessões a substituir. Nada foi alterado.');
+        if(data?.length)throw new Error('Uma sessão a substituir já tem registos do doente. Preserve-a e reveja o período.');
+      }
+    }
+    if(_patologia!==alvo)return;
+    const faseDoente=fasePubalgiaParaDoente(fase);
+    const orientacao=orientacaoParaSessao(faseDoente);
+    const orientacaoTexto=recomendacoesParaSessao(faseDoente);
+    const usadas=new Set();
+    _state.sessions=anteriores.filter(x=>!existentes.includes(x));
+    for(const {date,letra} of diasPubalgia(p)) {
+      for(const grupo of grupos[letra]||[]) {
+        const sessao=novaSessaoSkeleton('Ginásio','list',date);
+        sessao.local=grupo.local;
+        sessao.items=structuredClone(grupo.items);
+        sessao.pubalgia_circuit=letra;
+        sessao.notes=[prefixo,'Circuito '+letra,orientacaoTexto].filter(Boolean).join('\n\n');
+        Object.assign(sessao,conteudoParaDoente({...orientacao,recommendations_scope:scope}));
+        const anterior=existentes.find(x=>!usadas.has(x)&&x.date===date&&x.local===grupo.local&&x.pubalgia_circuit===letra);
+        if(anterior){sessao.session_id=anterior.session_id;sessao.order=anterior.order;usadas.add(anterior);}
+        else sessao.order=1+_state.sessions.filter(x=>x.date===date).reduce((max,x)=>Math.max(max,Number(x.order)||0),-1);
+        _state.sessions.push(sessao);
+      }
+    }
+    if(!await handleGerar({button,error,manterFase:alvo})){
+      _state.sessions=anteriores;
+      return;
+    }
+    alvo.coifaEnvioErro='';
+    p.guardado=true;
+    renderPatologiaBody();
+    document.getElementById('asQuickShare')?.scrollIntoView({block:'nearest'});
+  } catch(err) {
+    _state.sessions=anteriores;
+    falhar(err.message||'Não foi possível guardar os circuitos.');
+  } finally {
+    alvo.pubalgiaSaving=false;
+    if(root)root.inert=false;
+    if(_patologia===alvo) {
+      const btn=document.getElementById('gcwoPatAvancar');
+      if(btn)btn.disabled=!!erroPubalgia(p);
+    }
+  }
 }
 
 async function guardarPlanoNaFase(pendente, alvo) {
@@ -8064,12 +8320,13 @@ function renderResumoProtocoloPatologia(compacto = false) {
   const evitar = (Array.isArray(d.contraindicacoes) ? d.contraindicacoes : []).filter(Boolean);
   const nEx = fase ? _patologia.faseExerciciosCount[fase.id] : null;
   const grupos = agruparSelecaoPatologiaPorLocal();
-  const total = _patologia.selecionados.size;
+  const pubalgia = _patologia.pubalgia;
+  const total = pubalgia ? PUBALGIA_CIRCUITOS.reduce((n,l)=>n+pubalgia.selecoes[l].size,0) : _patologia.selecionados.size;
   const resumoLocais = [...grupos.entries()].map(([local, entradas]) => `${local || 'Sem local'} (${entradas.length})`).join(' · ');
   if (compacto) return `<div class="gcwo-coifa-actions" id="gcwoPatPublicacao">
-    <button type="button" class="gcBtnSuccess" id="gcwoPatAvancar" ${total && !_patologia.coifaSaving ? '' : 'disabled'}>${_embeddedCare ? 'Disponibilizar ao doente' : 'Preparar plano do doente'}</button>
-    ${total ? `<span>${escHtml(resumoLocais)}</span>` : ''}
-    <p id="gcwoPatGuardarErro" role="status">${escHtml(_patologia.coifaEnvioErro || (_embeddedCare && !_patologia.coifaPlanoGuardado ? _patologia.coifaErro || _patologia.coifaMensagem : '') || '')}</p>
+    <button type="button" class="gcBtnSuccess" id="gcwoPatAvancar" ${total && !_patologia.coifaSaving && (!pubalgia || !erroPubalgia(pubalgia)) ? '' : 'disabled'}>${_embeddedCare ? 'Disponibilizar ao doente' : 'Preparar plano do doente'}</button>
+    ${pubalgia ? renderResumoPubalgia(pubalgia) : total ? `<span>${escHtml(resumoLocais)}</span>` : ''}
+    <p id="gcwoPatGuardarErro" role="status">${escHtml(_patologia.coifaEnvioErro || (pubalgia ? erroPubalgia(pubalgia) : '') || (_embeddedCare && !_patologia.coifaPlanoGuardado ? _patologia.coifaErro || _patologia.coifaMensagem : '') || '')}</p>
   </div>`;
   return `
     <div class="gcwo-pat-resumo">
@@ -8080,11 +8337,12 @@ function renderResumoProtocoloPatologia(compacto = false) {
       <dl class="gcwo-pat-resumo-dados">
         <div><dt>Fase</dt><dd>${fase ? `${escHtml(fase.phase_order)}. ${escHtml(fase.name)}` : (_patologia.loading ? 'A carregar…' : 'Escolha uma fase')}</dd></div>
         <div><dt>Período</dt><dd>${fase ? escHtml(periodoFasePatologia(fase)) : '—'}</dd></div>
-        <div><dt>Exercícios</dt><dd>${fase ? `${total} de ${nEx == null ? '…' : nEx} do protocolo` : '—'}</dd></div>
+        ${pubalgia?'':`<div><dt>Exercícios</dt><dd>${fase ? `${total} de ${nEx == null ? '…' : nEx} do protocolo` : '—'}</dd></div>`}
       </dl>
       ${objetivos.length ? `<div class="gcwo-pat-resumo-bloco"><span>Objetivos</span><ul class="gcwo-pat-resumo-pontos">${objetivos.map(o => `<li>${escHtml(o)}</li>`).join('')}</ul></div>` : ''}
       ${evitar.length ? `<div class="gcwo-pat-resumo-bloco"><span>Evitar</span><ul class="gcwo-pat-resumo-pontos evitar">${evitar.map(c => `<li>${escHtml(c)}</li>`).join('')}</ul></div>` : ''}
-      <div class="gcwo-pat-resumo-selecao">${total} exercício${total === 1 ? '' : 's'} seleccionado${total === 1 ? '' : 's'}${total ? ` — ${escHtml(resumoLocais)}` : ''}</div>
+      ${pubalgia ? renderResumoPubalgia(pubalgia) : ''}
+      <div class="gcwo-pat-resumo-selecao" ${pubalgia?'hidden':''}>${total} exercício${total === 1 ? '' : 's'} seleccionado${total === 1 ? '' : 's'}${total ? ` — ${escHtml(resumoLocais)}` : ''}</div>
       ${_embeddedCare ? '' : `<button type="button" class="gcBtnSuccess gcBtnLg gcwo-pat-criar" id="gcwoPatAvancar" ${total ? '' : 'disabled'}>Criar plano de exercícios</button>`}
     </div>`;
 }
@@ -8947,7 +9205,7 @@ function renderFaseDetalheEExerciciosPatologia() {
         ${temCriteriosProgressao ? `<div class="gcwo-pat-criterios-avancar"><span class="gcwo-field-label">Critérios para avançar</span><ul>${d.criterios_progressao.map(c => `<li>${escHtml(c.texto || '')}</li>`).join('')}</ul></div>` : ''}
       `}
     </div>
-    ${renderRecomendacoesFase(fase)}
+    ${renderRecomendacoesFase(_patologia.pubalgia ? fasePubalgiaParaDoente(fase) : fase)}
     <div class="gcwo-pat-exercicios">
       <div class="gcwo-workspace-title"><strong>Exercícios sugeridos</strong><span>${_patologia.biblioteca ? `${_patologia.exercicios.length} associado${_patologia.exercicios.length === 1 ? '' : 's'}` : `${_patologia.selecionados.size} seleccionado${_patologia.selecionados.size === 1 ? '' : 's'}`}</span></div>
       ${botoesPubalgia()}
@@ -8971,9 +9229,15 @@ function renderListaExerciciosPatologia() {
     return `<div class="gcwo-pat-vazio">0 exercícios associados a esta fase.</div>`;
   }
   const entradas = [];
+  const alternativasPubalgia = [];
+  const pubalgia = _patologia.pubalgia;
+  const sugeridos = pubalgia ? circuitosPubalgia()[pubalgia.ativo] : null;
   _patologia.exercicios.forEach(row => {
     const ex = _state.exercisesCatalog.find(e => e.id === row.exercise_id);
-    if (ex) entradas.push({ ex, meta: row, origemTag: 'protocolo', context: row.context });
+    if (!ex) return;
+    const entrada = { ex, meta: row, origemTag: 'protocolo', context: row.context };
+    if (pubalgia && !(sugeridos||[]).includes(ex.id) && !_patologia.selecionados.has(ex.id)) alternativasPubalgia.push(entrada);
+    else entradas.push(entrada);
   });
   _patologia.adicionadosCatalogo.forEach(exId => {
     const ex = _state.exercisesCatalog.find(e => e.id === exId);
@@ -9011,7 +9275,8 @@ function renderListaExerciciosPatologia() {
         ${fichas.map(({ex,meta,origemTag}) => renderLinhaExercicioPatologia(ex,meta,origemTag)).join('')}</div>` : '';
     }).join('')}
   </details>` : '';
-  return `<div class="gcwo-pat-exercicio-lista">${blocos.join('')}${porConfirmar}</div>`;
+  const alternativas = alternativasPubalgia.length ? `<details class="gcwo-coifa-pendentes"><summary>Outros exercícios da fase (${alternativasPubalgia.length})</summary>${alternativasPubalgia.map(({ex,meta,origemTag})=>renderLinhaExercicioPatologia(ex,meta,origemTag)).join('')}</details>` : '';
+  return `<div class="gcwo-pat-exercicio-lista">${blocos.join('')}${porConfirmar}${alternativas}</div>`;
 }
 
 function renderLinhaExercicioPatologia(ex, meta, origemTag) {
@@ -9038,7 +9303,7 @@ function renderLinhaExercicioPatologia(ex, meta, origemTag) {
           ${meta.is_optional ? `<span class="gcwo-pat-optional-tag">Opcional</span>` : ''}
           ${doseSimplificada ? '' : temDefaults ? `<span class="gcwo-pat-defaults-tag">Dose inicial individualizável</span>` : `<span class="gcwo-pat-defaults-tag">Definir dose antes de prescrever</span>`}
         </span>
-        ${meta.clinical_note && !notaTenodeseGenerica ? `<span class="gcwo-pat-clinical-note">${escHtml(meta.clinical_note)}</span>` : ''}
+        ${meta.clinical_note && !notaTenodeseGenerica ? `<span class="gcwo-pat-clinical-note">${escHtml(_patologia.pubalgia ? meta.clinical_note.replace(/^Circuito [AB] · /,'') : meta.clinical_note)}</span>` : ''}
         ${mostrarDose ? '</div>' : ''}
         ${renderConfirmacaoExercicioCoifa(ex, marcado)}
         ${mostrarDose ? doseNaFaseHtml(ex.id, _patologia.selecionados.get(ex.id)) : ''}
@@ -9113,6 +9378,21 @@ function wirePatologiaBody() {
   const host = document.getElementById('gcwoPatologiaBody');
   if (!host) return;
 
+  host.querySelectorAll('[data-pubalgia-modo]').forEach(btn => btn.addEventListener('click',()=>mudarModoPubalgia(btn.dataset.pubalgiaModo)));
+  host.querySelectorAll('[data-pubalgia-dia]').forEach(btn => btn.addEventListener('click',()=>mudarDiaPubalgia(Number(btn.dataset.pubalgiaDia))));
+  host.querySelector('[data-pubalgia-semana]')?.addEventListener('change',e=>{
+    _patologia.pubalgia.semana=Number(e.target.value);
+    renderPatologiaBody();
+  });
+  host.querySelectorAll('[data-pubalgia-data]').forEach(input=>input.addEventListener('change',()=>{
+    _patologia.pubalgia[input.dataset.pubalgiaData]=input.value;
+    invalidarPubalgia(); renderPatologiaBody();
+  }));
+  document.getElementById('gcwoPubalgiaConfirmar')?.addEventListener('change',e=>{
+    _patologia.pubalgia.confirmado=e.target.checked;
+    _patologia.coifaEnvioErro='';
+    renderPatologiaBody();
+  });
   host.querySelectorAll('[data-pubalgia]').forEach(btn => btn.addEventListener('click', () => {
     aplicarCircuitoPubalgia(btn.dataset.pubalgia);
     renderPatologiaBody();
@@ -9131,7 +9411,7 @@ function wirePatologiaBody() {
   host.querySelector('[data-pat-copiar-recomendacoes]')?.addEventListener('click', async () => {
     const fase = _patologia.fases.find(f => f.id === _patologia.faseId);
     const protocolo = _patologia.protocolos.find(p => p.id === _patologia.protocoloId);
-    const texto = recomendacoesParaSessao(faseParaDoenteOmbro(fase, modeloProtocoloOmbro(protocolo)));
+    const texto = recomendacoesParaSessao(_patologia.pubalgia ? fasePubalgiaParaDoente(fase) : faseParaDoenteOmbro(fase, modeloProtocoloOmbro(protocolo)));
     const status = host.querySelector('[data-pat-copia-status]');
     try {
       await navigator.clipboard.writeText(texto);
@@ -9272,7 +9552,7 @@ function wirePatologiaBody() {
   }
   host.querySelectorAll('[data-fase-dose]').forEach(campo => {
     const info = _patologia.selecionados.get(campo.dataset.faseDose);
-    if (info) ligarDoseNaFase(campo,info,() => { _patologia.coifaPlanoGuardado = false; });
+    if (info) ligarDoseNaFase(campo,info,() => { _patologia.coifaPlanoGuardado = false; if (_patologia.pubalgia) invalidarPubalgia(); });
   });
   document.getElementById('gcwoPatAvancar')?.addEventListener('click', avancarParaPrescricaoPatologia);
 
