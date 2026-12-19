@@ -24,11 +24,13 @@ function selectPanelNavigation(view) {
   });
 }
 
-export async function openAcompanhamentoList() {
+export async function openAcompanhamentoList({restoreAnalysis=false}={}) {
   if (!allowCareNavigation()) return false;
   if (typeof window.__gc_renderCurrentView !== 'function') return false;
   const view = canAccessExercise() ? 'exercicio-clinico' : 'doentes';
   G._exerciseLaunch = null;
+  G._careReturnContext = restoreAnalysis ? G._careEditorReturn || null : null;
+  G._careEditorReturn = null;
   selectPanelNavigation(view);
   await window.__gc_renderCurrentView();
   document.getElementById('gcExerciseHome')?.scrollIntoView({block:'start'});
@@ -62,6 +64,7 @@ export function openFeedPanel(patientId, sessionClinicId, options = {}) {
   if (patientId)       params.set("patientId", patientId);
   if (sessionClinicId) params.set("sessionClinicId", sessionClinicId);
 
+  G._careEditorReturn = null;
   if (options.fromCare) selectPanelNavigation("doentes");
   content.scrollTop = 0;
   document.querySelectorAll('.gc-mobile-nav button').forEach(button => {
@@ -75,7 +78,7 @@ export function openFeedPanel(patientId, sessionClinicId, options = {}) {
   return iframe;
 }
 
-const ACOMPANHAMENTO_URL = "/modules/acompanhamento-clinico.html?v=2026-12-03-partilha-na-fase";
+const ACOMPANHAMENTO_URL = "/modules/acompanhamento-clinico.html?v=20261219-percurso-clinico";
 
 /* ---- openAcompanhamentoPanel ----
    Mesmo iframe/mecanismo do openFeedPanel, mas reabre directamente a área de
@@ -103,7 +106,11 @@ export function openAcompanhamentoPanel(patientId, clinicId, options = {}) {
   if (patientId) params.set("patientId", patientId);
   if (clinicId)  params.set("clinicId", clinicId);
 
-  if (['blank', 'pathology', 'coifa', 'bankart', 'tsa', 'rsa', 'previous', 'catalog'].includes(options.mode)) params.set('mode', options.mode);
+  if (['blank', 'pathology', 'coifa', 'bankart', 'tsa', 'rsa', 'previous', 'catalog', 'calendar', 'activity', 'question', 'diary', 'med', 'access', 'share'].includes(options.mode)) params.set('mode', options.mode);
+  // Bind the return context to the exact patient/clinic opened, never to a different episode.
+  const back=options.returnTo;
+  G._careEditorReturn=back&&back.patientId===patientId&&back.clinicId===clinicId&&back.episodeKey?{...back}:null;
+  if(G._careEditorReturn)params.set('return','analysis');
   selectPanelNavigation(canAccessExercise() ? 'exercicio-clinico' : 'doentes');
   content.scrollTop = 0;
   iframe.src = `${ACOMPANHAMENTO_URL}&${params.toString()}`;

@@ -1,7 +1,7 @@
 import {renderWeek,weeklyCSS,usageWeekBounds,renderUsageWeek} from './clinical-week.js?v=20261217-semanal';
 import {indicatorCells} from './clinical-indicators.js';
 import { canLeaveFollowup } from './followup-drafts.js?v=20261110-clinico';
-import { clinicalItems } from './clinical-context.js?v=20261213';
+import { clinicalItems, currentPlanForContext } from './clinical-context.js?v=20261219-percurso-clinico';
 import { currentSignals, historicalSignals, withinEpisode } from './followup-episodes.js?v=20261009-listas';
 import { buildTimelineSessions, classifySession, resolveSessionDate } from './acompanhamento/acompanhamento.js?v=20261110-clinico';
 import { lisbonDate } from './followup-model.js?v=20261112-compacto';
@@ -156,20 +156,35 @@ export function createClinicalWorkspace({root,rows,clinics,clinicIds,logs,readin
     const signalRow=s=>`<div class="ca-review"><div><strong>${esc(s.label)}</strong><small>${date(s.at)}${reviewDate(s.decisionNote)?' · Rever em '+date(reviewDate(s.decisionNote)):''}${s.historical?' · Histórico':''}</small></div><button type="button" data-review="${esc(c.key)}" data-index="${s.reviewIndex}">Rever e decidir</button></div>`;
     const dates=detail.dates.filter(d=>!d.reviewed).sort((a,b)=>a.date.localeCompare(b.date));
     const deadline=d=>`<div class="ca-deadline"><span>${esc(d.label)}${d.key.startsWith('med:')?' · '+esc(d.detail):''}</span><b>${date(d.date)}</b></div>`;
-    return `<div class="ca-brief">
-      <div><section class="ca-card"><h3>A rever · ${pending.length}</h3>
-      <div data-compact data-short>${pending.map(signalRow).join('')||'<p>Sem intervenções pendentes.</p>'}</div></section>
-      <section class="ca-card"><h3>Sessões do episódio · ${days} dias</h3>
-      <div class="ca-volume">${[[o.recorded,'Com registo final','done'],[o.started,'Iniciadas sem conclusão','started'],[o.unreported,'Sem registo','missing']].map(([n,label,cls])=>`<div class="gc-week-kpi ${cls}"><b>${n}</b><small>${label}</small></div>`).join('')}</div>
-      <div class="gc-week-activity"><h4>Atividade no link</h4><small>${detail.lastPortalOpen?'Última abertura registada: '+esc(new Date(detail.lastPortalOpen).toLocaleString('pt-PT',{timeZone:'Europe/Lisbon',dateStyle:'short',timeStyle:'short'})):'Última abertura: sem informação disponível'}</small><div data-gc-usage="${esc(c.key)}"></div></div>
-      <details class="gc-week-shell" open><summary>Registo semanal das sessões</summary><div data-gc-week-panel="${esc(c.key)}" data-week-offset="0">${renderWeek(c,data,0,esc)}</div></details></section></div>
-      <div><section class="ca-card"><h3>Plano do episódio</h3><p>${labels(c,'all').map(esc).join('<br>')||'Sem protocolo prescrito'}</p><small>${esc(plan(c))}</small>
-      ${detail.origins.length?'<small>Transição de fase por confirmar</small>':''}
-      ${detail.medications.map(m=>`<p>${esc(m.nome)} · ${esc(m.dose)}</p>`).join('')}
-      <button type="button" data-open="${esc(c.key)}">Abrir prescrição e calendário</button></section>
-      <section class="ca-card"><h3>Prazos</h3><div data-compact data-short>${dates.map(deadline).join('')||'<p>Sem prazos pendentes.</p>'}</div></section>
-      <section class="ca-card"><h3>Registo do plano · ${days} dias</h3><div class="gc-week-adherence"><b>${total?Math.round(o.recorded/total*100)+'%':'—'}</b>${total?`<progress max="${total}" value="${o.recorded}" aria-label="Sessões com registo final"></progress><small>${o.recorded} de ${total} sessões contabilizadas com registo final</small>`:'<small>Sem sessões contabilizáveis</small>'}</div><small>Indicador de conclusão do registo, não de execução efetiva.</small></section>
-      <button type="button" data-manage="${esc(c.key)}">Gerir episódio</button></div></div>`;
+    const active=c.episodeState==='active';
+    const currentPlan=currentPlanForContext(c);
+    const savedSessions=currentPlan?.data?.sessions||[];
+    const names=[...new Set(savedSessions.map(s=>String(s.notes||'').split('\n')[0].match(/^Origem:\s*(.+)/)?.[1]||s.title||s.name||s.modality).filter(Boolean))];
+    const planTitle=names.map(esc).join('<br>')||(currentPlan?'Plano de exercício guardado':labels(c,'all').map(esc).join('<br>')||'Sem protocolo prescrito');
+    const controls=active?`<div class="ca-workspace-actions">${currentPlan?'<button class="ca-action-primary" type="button" data-ca-tab="exercise">Consultar plano ativo</button>':''}<button type="button" data-open="${esc(c.key)}" data-open-mode="${currentPlan?'calendar':'pathology'}">${currentPlan?'Editar plano':'+ Nova prescrição'}</button><button type="button" data-ca-tab="history">Histórico</button></div>`:'';
+    return `<div class="ca-unified">
+      <div class="ca-unified-grid">
+        <section class="ca-card ca-plan-primary">
+          <div class="ca-workspace-cardhead"><h3>Plano do episódio</h3>${currentPlan?'<span class="ca-plan-chip">Prescrição guardada</span>':''}</div>
+          <div class="ca-plan-title">${planTitle}</div><p class="ca-muted">${currentPlan?(currentPlan.data?.endDate?'Fim do plano: '+date(currentPlan.data.endDate):'Fim do plano por confirmar'):'Sem plano ativo editável · histórico disponível'}</p>
+          ${currentPlan?`<div class="ca-plan-meta"><div><small>Início</small><b>${currentPlan.data?.startDate?date(currentPlan.data.startDate):'Por confirmar'}</b></div><div><small>Fim do plano</small><b>${currentPlan.data?.endDate?date(currentPlan.data.endDate):'Por confirmar'}</b></div><div><small>Sessões guardadas</small><b>${savedSessions.length}</b></div></div>`:''}
+          ${detail.origins.length?'<small>Transição de fase por confirmar</small>':''}
+          ${detail.medications.map(m=>`<p>${esc(m.nome)} · ${esc(m.dose)}</p>`).join('')}
+          ${controls}</section>
+        <section class="ca-card"><div class="ca-workspace-cardhead"><h3>Sessões do episódio · ${days} dias</h3><button type="button" data-ca-tab="overview">Ver evolução</button></div>
+          <div class="ca-volume">${[[o.recorded,'Com registo final','done'],[o.started,'Iniciadas sem conclusão','started'],[o.unreported,'Sem registo','missing']].map(([n,label,cls])=>`<div class="gc-week-kpi ${cls}"><b>${n}</b><small>${label}</small></div>`).join('')}</div>
+          <div class="gc-week-adherence"><b>${total?Math.round(o.recorded/total*100)+'%':'—'}</b>${total?`<progress max="${total}" value="${o.recorded}" aria-label="Sessões com registo final"></progress><small>${o.recorded} de ${total} sessões contabilizadas com registo final</small>`:'<small>Sem sessões contabilizáveis</small>'}</div>
+          <small>Indicador de conclusão do registo, não de execução efetiva.</small>
+        </section>
+      </div>
+      <section class="ca-card ca-unified-calendar"><div class="ca-workspace-cardhead"><h3>Calendário de sessões</h3>${active?`<button type="button" data-open="${esc(c.key)}" data-open-mode="calendar">Gerir calendário</button>`:''}</div><div data-gc-week-panel="${esc(c.key)}" data-week-offset="0">${renderWeek(c,data,0,esc)}</div></section>
+      <div class="ca-unified-grid ca-unified-bottom">
+        <section class="ca-card"><h3>A rever · ${pending.length}</h3><div data-compact data-short>${pending.map(signalRow).join('')||'<p>Sem intervenções pendentes.</p>'}</div></section>
+        <section class="ca-card"><h3>Prazos</h3><div data-compact data-short>${dates.map(deadline).join('')||'<p>Sem prazos pendentes.</p>'}</div></section>
+      </div>
+      <section class="ca-card"><div class="ca-workspace-cardhead"><h3>Atividade no link</h3><small>${detail.lastPortalOpen?'Última abertura registada: '+esc(new Date(detail.lastPortalOpen).toLocaleString('pt-PT',{timeZone:'Europe/Lisbon',dateStyle:'short',timeStyle:'short'})):'Última abertura: sem informação disponível'}</small></div><div data-gc-usage="${esc(c.key)}"></div></section>
+      <div class="ca-workspace-actions ca-episode-actions"><button type="button" data-manage="${esc(c.key)}">Gerir episódio</button></div>
+    </div>`;
   }
   function handle(button) {
     if(button.hasAttribute('data-gc-week-shift')){

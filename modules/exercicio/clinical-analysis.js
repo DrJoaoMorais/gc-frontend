@@ -3,6 +3,7 @@ import intakeV1 from '../intake/configs/pre_consulta.js';
 import { resultHtml, resultSummaryHtml } from '../terapeuta/forms.js';
 import { buildTimelineSessions, resolveSessionDate, classifySession } from './acompanhamento/acompanhamento.js?v=20261110-clinico';
 import { lisbonDate } from './followup-model.js?v=20261112-compacto';
+import { currentPlanForContext } from './clinical-context.js?v=20261219-percurso-clinico';
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const date=v=>v?(String(v).length===10?String(v):lisbonDate(v)).split('-').reverse().join('/'):'Sem data';
 const arr=v=>Array.isArray(v)?v:[];
@@ -145,6 +146,41 @@ export function patientNotesHTML(sessions,diary){
  diary.forEach(d=>add('Diário',d.raw_text));
  return `<section class="ca-patient-notes" aria-label="O que o doente escreveu"><h4>O que o doente escreveu</h4>${notes.length?notes.map(n=>`<article><b>${esc(n.label)}</b><p>${esc(n.text)}</p></article>`).join(''):empty('Sem texto registado neste dia.')}${diary.some(d=>arr(d.images).length)?'<small>Os anexos do diário estão disponíveis na ficha.</small>':''}</section>`;
 }
+function accessStrip(c){
+ if(c.episodeState!=='active')return '';
+ const access=c.clinical?.access;
+ const state=access?.state;
+ const label=state==='active'?'Acesso ativo':state==='expired'?'Acesso expirado':state==='ambiguous'?'Verificar ligações':'Acesso por confirmar';
+ const expiry=access?.expiresAt?(state==='expired'?'Terminou em ':'Válido até ')+date(access.expiresAt):state==='active'?'Sem data de fim definida':'';
+ const last=access?.lastOpenedAt?'Último acesso: '+new Date(access.lastOpenedAt).toLocaleString('pt-PT',{timeZone:'Europe/Lisbon',dateStyle:'short',timeStyle:'short'}):'Último acesso sem informação';
+ return `<section class="ca-access-strip ${state==='active'?'is-active':''}"><div><span class="ca-access-state">${esc(label)}</span> <b>${esc(expiry)}</b><small>${esc(last)}</small></div><div class="ca-workspace-actions"><button type="button" data-open="${esc(c.key)}" data-open-mode="share">Preparar envio / WhatsApp</button><button type="button" data-open="${esc(c.key)}" data-open-mode="access">Gerir acesso</button></div></section>`;
+}
+function currentPlanSessionsHTML(plan,today=lisbonDate(new Date())){
+ if(!plan)return '';
+ const sessions=arr(plan.data?.sessions).slice().sort((a,b)=>String(a.date||'').localeCompare(String(b.date||''))||Number(a.order||0)-Number(b.order||0));
+ if(!sessions.length)return empty('Sem sessões guardadas.');
+ const weeks=new Map();
+ for(const session of sessions){
+  const key=/^\d{4}-\d{2}-\d{2}$/.test(session.date||'')&&Number.isFinite(Date.parse(session.date))?monday(session.date):'Sem data';
+  if(!weeks.has(key))weeks.set(key,[]);
+  weeks.get(key).push(session);
+ }
+ const first=[...weeks.keys()].find(k=>k===monday(today))||[...weeks.keys()].find(k=>k>today&&k!=='Sem data')||[...weeks.keys()][0];
+ const describe=item=>[item.name||item.exercise_name||item.title||'Exercício',dose(item)].map(esc).join(' · ');
+ return `<div class="ca-current-sessions"><h3>Sessões do plano guardado</h3>${[...weeks].map(([key,list])=>`<details class="ca-disclosure" ${key===first?'open':''}><summary>${key==='Sem data'?'Sem data confirmada':'Semana de '+date(key)+' a '+date(shiftDay(key,6))} · ${list.length} sessão(ões)</summary>${list.map(session=>{
+  const items=arr(session.items),blocks=arr(session.blocks),name=session.title||session.name||session.modality||'Sessão';
+  const content=items.map(item=>`<li>${describe(item)}</li>`).join('')+blocks.map((block,i)=>`<li>${esc(block.title||block.name||'Bloco '+(i+1))}${block.duration_sec!=null?' · '+esc(block.duration_sec)+' s':''}${block.duration_min!=null?' · '+esc(block.duration_min)+' min':''}${arr(block.items).length?`<ul>${arr(block.items).map(item=>`<li>${describe(item)}</li>`).join('')}</ul>`:''}</li>`).join('');
+  return `<details class="ca-disclosure"><summary>${date(session.date)} · ${esc(name)}${session.local?' · '+esc(session.local):''}</summary>${session.notes?`<p class="ca-original">${esc(session.notes)}</p>`:''}${content?`<ul>${content}</ul>`:empty('Consultar o editor para o detalhe desta sessão.')}</details>`;
+ }).join('')}</details>`).join('')}</div>`;
+}
+function activePlanCard(c){
+ const current=c.episodeState==='active';
+ const plan=currentPlanForContext(c);
+ if(!current)return '';
+ const sessions=arr(plan?.data?.sessions);
+ const titles=[...new Set(sessions.map(s=>String(s.notes||'').split('\n')[0].match(/^Origem:\s*(.+)/)?.[1]||s.title||s.name||s.modality).filter(Boolean))];
+ return `<section class="ca-card ca-plan-primary"><div class="ca-workspace-cardhead"><h3>Plano terapêutico atual</h3>${plan?'<span class="ca-plan-chip">Prescrição guardada</span>':''}</div><div class="ca-plan-title">${esc(titles.join(' · ')||(plan?'Plano de exercício guardado':'Sem plano ativo editável'))}</div>${plan?`<p class="ca-muted">${date(plan.data?.startDate)} – ${date(plan.data?.endDate)} · ${sessions.length} sessões no plano</p>`:''}<div class="ca-workspace-actions">${plan?`<button type="button" class="ca-action-primary" data-open="${esc(c.key)}" data-open-mode="calendar">Editar plano e calendário</button>`:''}<button type="button" data-open="${esc(c.key)}" data-open-mode="pathology">+ Nova prescrição de reabilitação</button><button type="button" data-open="${esc(c.key)}" data-open-mode="activity">Atividade física</button><button type="button" data-open="${esc(c.key)}" data-open-mode="med">Medicação</button></div>${currentPlanSessionsHTML(plan)}</section>`;
+}
 export function mountAnalysisPage({root,c,clinicName,onBack,onOpen,initialTab="overview",episodeLabel,summaryHTML,historyHTML,onEpisode}) {
  const returnFocus=document.activeElement,returnScroll=window.scrollY;
  const previous=root.querySelector('.gc-cc');if(previous)previous.hidden=true;
@@ -161,6 +197,7 @@ export function mountAnalysisPage({root,c,clinicName,onBack,onOpen,initialTab="o
  const start=()=>{if(period==='custom')return customFrom;if(!period)return '0001-01-01';const d=new Date(today+'T12:00:00Z');d.setUTCDate(d.getUTCDate()-period+1);return d.toISOString().slice(0,10);};
  function render() {
   if(!host.isConnected)return;
+  host.dataset.analysisTab=tab;
   const local=tab==='summary'||tab==='history';
   if(!local&&!data){host.innerHTML='<p role="status">A carregar registos…</p><button type="button" data-ca-back>← Voltar à lista</button>';return load();}
   const all=local?[]:analysisSessions(data,today),from=start(),to=end(),sessions=all.filter(s=>s.date&&s.date>=from&&s.date<=to),paired=pairedSummary(sessions);
@@ -168,6 +205,27 @@ export function mountAnalysisPage({root,c,clinicName,onBack,onOpen,initialTab="o
   const notes=local?[]:data.diary.filter(d=>lisbonDate(d.entered_at)>=from&&lisbonDate(d.entered_at)<=to);
   host.innerHTML=`<style>${analysisCSS}
 .gc-analysis [hidden]{display:none!important}
+ .gc-analysis .ca-workspace-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+ .gc-analysis button.ca-action-primary{background:#17678b;border-color:#17678b;color:#fff;font-weight:650}
+ .gc-analysis .ca-access-strip{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#fff;border:1px solid #dce5eb;border-left:4px solid #a87b38;border-radius:10px;padding:12px 16px;margin:12px 0 18px}
+ .gc-analysis .ca-access-strip.is-active{border-left-color:#248153}
+ .ca-access-strip small{display:block;color:#607584;margin-top:3px}
+ .ca-access-state{display:inline-block;background:#fff2dc;color:#935d12;border-radius:20px;padding:4px 9px;font-weight:650;margin-right:8px}
+ .ca-access-strip.is-active .ca-access-state,.ca-plan-chip{background:#e8f5ee;color:#176b47;border-radius:20px;padding:4px 9px;font-size:12px;font-weight:650}
+ .ca-unified-grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:16px;align-items:stretch}
+ .ca-unified-grid>.ca-card{margin-top:0}
+ .ca-workspace-cardhead{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px}
+ .ca-workspace-cardhead h3{margin:0}
+ .ca-plan-title{font-size:23px;font-weight:730;line-height:1.28;margin:10px 0;overflow-wrap:anywhere}
+ .ca-plan-meta{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;border-top:1px solid #dce5eb;padding:14px 0}
+ .ca-plan-meta small{display:block;color:#607584;font-size:12px;margin-bottom:3px}
+ .ca-plan-meta b{font-size:15px}
+ .ca-inline-actions{margin:0 0 14px}
+ .ca-episode-actions{justify-content:flex-end}
+ .ca-unified-calendar{margin-top:0}
+ .gc-analysis .ca-nav{gap:6px;border-bottom:1px solid #d9e3eb}
+ @media(max-width:820px){.ca-unified-grid{grid-template-columns:minmax(0,1fr)}.gc-analysis .ca-access-strip{align-items:flex-start;flex-direction:column}.ca-plan-title{font-size:20px}}
+
 .gc-analysis .ca-pager,.ca-switch{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:12px 0}
 .gc-analysis .ca-pager{justify-content:space-between;font-size:12px;color:#516982}
 .gc-analysis .ca-switch button{background:#e8eff7;border:1px solid transparent;color:#284666}
@@ -195,7 +253,7 @@ export function mountAnalysisPage({root,c,clinicName,onBack,onOpen,initialTab="o
 .gc-analysis .gc-history-episode{background:white;border-radius:12px;padding:18px;margin:12px 0;overflow-wrap:anywhere}
 .gc-analysis .gc-history-group summary,.ca-brief summary{cursor:pointer;color:#215bbb;padding:10px 0}
 @media(max-width:820px){.ca-brief{grid-template-columns:minmax(0,1fr)}.ca-review,.ca-deadline,.ca-volume{flex-wrap:wrap}}
-</style><header class="ca-header"><button type="button" data-ca-back>← Voltar à lista</button><div><p class="ca-eyebrow">ACOMPANHAMENTO CLÍNICO</p><h2>${esc(c.name)}</h2><p class="ca-muted">${esc(clinicName)} · ${tab==='history'?'Episódios disponíveis com os filtros atuais':local?esc(episodeLabel):"Histórico do doente nesta clínica"}</p></div><button type="button" data-ca-open>Abrir ficha clínica</button></header><nav class="ca-nav" aria-label="Análise do doente">${[['summary','Resumo'],['overview','Evolução'],['exercise','Plano e sessões'],['questions','Questionários e escalas'],['diary','Diário'],['history','Histórico']].map(([key,title])=>`<button type="button" data-ca-tab="${key}" aria-pressed="${tab===key}">${title}</button>`).join('')}</nav>${!local&&data.failures.length?`<p class="ca-warning" role="alert">Análise incompleta. Não foi possível carregar: ${data.failures.map(esc).join(', ')}. <button type="button" data-ca-retry>Tentar novamente</button></p>`:''}<div class="ca-period" ${local?'style="display:none"':''}><span>${tab==='questions'?'Todos os preenchimentos · comparação por pergunta':'Período de observação'}</span>${tab!=='questions'?`<div class="ca-segments" role="group" aria-label="Período">${[[14,'14 dias'],[30,'30 dias'],[90,'90 dias'],[0,'Tudo'],['custom','Escolher datas']].map(([n,l])=>`<button type="button" data-ca-period="${n}" aria-pressed="${n===period}">${l}</button>`).join('')}</div>`:''}</div>${!local&&tab!=='questions'&&period==='custom'?`<form class="ca-range"><label>De<input type="date" name="from" value="${customFrom}" max="${today}" required></label><label>Até<input type="date" name="to" value="${customTo}" max="${today}" required></label><button type="submit">Aplicar</button><span role="alert" data-range-error></span></form>`:''}<div data-ca-content></div>`;
+</style><header class="ca-header"><button type="button" data-ca-back>← Voltar à lista</button><div><p class="ca-eyebrow">ACOMPANHAMENTO CLÍNICO</p><h2>${esc(c.name)}</h2><p class="ca-muted">${esc(clinicName)} · ${tab==='history'?'Episódios disponíveis com os filtros atuais':local?esc(episodeLabel):"Histórico do doente nesta clínica"}</p></div><div class="ca-workspace-actions"><button type="button" data-ca-open>Ficha clínica</button><button type="button" data-ca-tab="history" aria-pressed="${tab==='history'}">Histórico</button>${c.episodeState==='active'?`<button type="button" class="ca-action-primary" data-open="${esc(c.key)}" data-open-mode="pathology">+ Nova prescrição</button>`:''}</div></header>${accessStrip(c)}<nav class="ca-nav" aria-label="Acompanhamento do doente">${[['summary','Resumo'],['exercise','Plano terapêutico'],['overview','Evolução'],['questions','Questionários e escalas'],['diary','Diário']].map(([key,title])=>`<button type="button" data-ca-tab="${key}" aria-pressed="${tab===key}">${title}</button>`).join('')}</nav>${!local&&data.failures.length?`<p class="ca-warning" role="alert">Análise incompleta. Não foi possível carregar: ${data.failures.map(esc).join(', ')}. <button type="button" data-ca-retry>Tentar novamente</button></p>`:''}<div class="ca-period" ${local?'style="display:none"':''}><span>${tab==='questions'?'Todos os preenchimentos · comparação por pergunta':'Período de observação'}</span>${tab!=='questions'?`<div class="ca-segments" role="group" aria-label="Período">${[[14,'14 dias'],[30,'30 dias'],[90,'90 dias'],[0,'Tudo'],['custom','Escolher datas']].map(([n,l])=>`<button type="button" data-ca-period="${n}" aria-pressed="${n===period}">${l}</button>`).join('')}</div>`:''}</div>${!local&&tab!=='questions'&&period==='custom'?`<form class="ca-range"><label>De<input type="date" name="from" value="${customFrom}" max="${today}" required></label><label>Até<input type="date" name="to" value="${customTo}" max="${today}" required></label><button type="submit">Aplicar</button><span role="alert" data-range-error></span></form>`:''}<div data-ca-content></div>`;
   const body=host.querySelector('[data-ca-content]');
   if(local)body.innerHTML=tab==='summary'?summaryHTML():historyHTML();
   if(tab==='overview'){
@@ -217,6 +275,9 @@ export function mountAnalysisPage({root,c,clinicName,onBack,onOpen,initialTab="o
   if(tab==='questions')body.innerHTML=`<section class="ca-card"><h3>Avaliações funcionais</h3><p class="ca-muted">Escalas clínicas do módulo separado ainda sem integração de consulta disponível.</p>${outcomeComparison(data)}${scalesHTML(data)}</section><section class="ca-card">${questionnaireHTML(data)}</section>`;
   if(tab==='diary')body.innerHTML=`<section class="ca-card"><h3>O que o doente relatou</h3>${notes.slice().sort((a,b)=>b.entered_at.localeCompare(a.entered_at)).map(d=>disclosure(date(lisbonDate(d.entered_at)),`<p class="ca-original">${esc(d.raw_text)}</p>${arr(d.images).length?`<p>${d.images.length} anexo(s) disponíveis na ficha.</p>`:''}`)).join('')||empty('Sem entradas neste período.')}</section>`;
   compactBody(body,tab,planPanel,i=>planPanel=i);
+  if(tab==='exercise')body.insertAdjacentHTML('afterbegin',activePlanCard(c));
+  if(tab==='questions'&&c.episodeState==='active')body.insertAdjacentHTML('afterbegin',`<div class="ca-workspace-actions ca-inline-actions"><button class="ca-action-primary" type="button" data-open="${esc(c.key)}" data-open-mode="question">Gerir questionários de acompanhamento</button></div>`);
+  if(tab==='diary'&&c.episodeState==='active')body.insertAdjacentHTML('afterbegin',`<div class="ca-workspace-actions ca-inline-actions"><button type="button" data-open="${esc(c.key)}" data-open-mode="diary">Configurar diário</button></div>`);
   host.onclick=e=>{const b=e.target.closest('button');if(!b||b.matches('[data-review],[data-open],[data-manage],[data-reactivate],[data-gc-week-shift]'))return;e.stopPropagation();if(b.dataset.episodeSummary)return onEpisode(b.dataset.episodeSummary);if(b.hasAttribute('data-ca-back'))return close();if(b.hasAttribute('data-ca-open'))return onOpen?.();if(b.hasAttribute('data-ca-retry'))return load();if(b.hasAttribute('data-ca-period')){const value=b.dataset.caPeriod;if(value==='custom'){customFrom=period?start():shiftDay(today,-29);customTo=end();period='custom';}else period=Number(value);selectedDay=null;weekStart=null;return render();}if(b.dataset.caMetric){metric=b.dataset.caMetric;return render();}if(b.dataset.caWeek){weekStart=shiftDay(weekStart,Number(b.dataset.caWeek)*7);selectedDay=null;return render();}if(b.dataset.caTab){tab=b.dataset.caTab;render();host.scrollIntoView({block:'start'});}if(b.dataset.caDay){selectedDay=b.dataset.caDay;renderDay(body,sessions,notes,selectedDay);}};
   host.querySelector('.ca-range')?.addEventListener('submit',e=>{e.preventDefault();const f=e.target.elements.from.value,t=e.target.elements.to.value;if(!validRange(f,t,today)){host.querySelector('[data-range-error]').textContent='Escolhe datas válidas: início até fim, sem datas futuras.';return;}customFrom=f;customTo=t;selectedDay=null;weekStart=null;render();});
   host.querySelectorAll('.ca-exercise img').forEach(img=>img.addEventListener('error',()=>{img.hidden=true;},{once:true}));

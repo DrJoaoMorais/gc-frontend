@@ -2,7 +2,7 @@ import { loadMessages } from './agenda-messages.js?v=20261216-week-tabs';
 import { renderReception } from './home-reception.js?v=20261216-week-tabs';
 import { mountMinhasMarcacoes } from './minhas-marcacoes.js?v=20261119-minhas-marcacoes';
 import { canAccessExercise } from './exercicio/permissoes.js';
-import { loadExerciseHome } from './exercicio/followup-home.js?v=20261217-semanal';
+import { loadExerciseHome } from './exercicio/followup-home.js?v=20261219-percurso-clinico';
 import { normalizeClinicIds } from './clinic-picker.js';
 import { wireAgendaWorkspace } from './agenda-workspace.js?v=20261216-week-tabs';
 /**
@@ -300,7 +300,8 @@ async function renderCurrentView() {
   }
 
   if (view === "exercicio-clinico") {
-    await loadExerciseHome({clinics:G.clinics,clinicIds:(G.clinics||[]).map(c=>c.id),onOpen:openHomeFollowup});
+    const initialContext=G._careReturnContext||null; G._careReturnContext=null;
+    await loadExerciseHome({clinics:G.clinics,clinicIds:(G.clinics||[]).map(c=>c.id),onOpen:openHomeFollowup,initialContext});
     return;
   }
 
@@ -880,7 +881,7 @@ function openClinicalWorkspace() {
 function openHomeFollowup(item) {
   if (!item?.patientId || !item?.clinicId) return;
   document.getElementById("gcHomeQuestionarioDrawer")?.remove();
-  window.__gc_openAcompanhamentoPanel?.(item.patientId, item.clinicId);
+  window.__gc_openAcompanhamentoPanel?.(item.patientId, item.clinicId,{mode:item.mode,returnTo:item.returnTo});
 }
 
 /* openHomeExerciseFollowup — clique numa linha da lista de acompanhamento

@@ -1,6 +1,6 @@
-import { mountAnalysisPage } from './clinical-analysis.js?v=20261217-semanal';
-import { enrichClinicalContexts } from './clinical-context.js?v=20261217-semanal';
-import { createClinicalWorkspace, clinicalWorkspaceHTML, clinicalWorkspaceCSS } from './clinical-workspace.js?v=20261217-semanal';
+import { mountAnalysisPage } from './clinical-analysis.js?v=20261219-percurso-clinico';
+import { enrichClinicalContexts } from './clinical-context.js?v=20261219-percurso-clinico';
+import { createClinicalWorkspace, clinicalWorkspaceHTML, clinicalWorkspaceCSS } from './clinical-workspace.js?v=20261219-percurso-clinico';
 import { canLeaveFollowup, installFollowupDraftGuard } from './followup-drafts.js?v=20261110-clinico';
 import { canAccessExercise } from './permissoes.js';
 import { buildFollowup } from './followup-model.js?v=20261112-compacto';
@@ -10,7 +10,7 @@ const date=v=>v?new Date(v.length===10?v+'T12:00:00Z':v).toLocaleDateString('pt-
 const stateLabel=c=>c.episodeState==='interrupted'?`Interrompido — ${c.episode.interruption_kind==='abandonment'?'abandono':'suspensão'}`:c.episode.is_test?'Teste':EPISODE_STATES[c.episodeState];
 const workspaceState={};
 let revision=0;
-export async function loadExerciseHome({clinics=[],clinicIds=[],onOpen,onOwnership,summary=false,onNavigate}={}) {
+export async function loadExerciseHome({clinics=[],clinicIds=[],onOpen,onOwnership,summary=false,onNavigate,initialContext=null}={}) {
  const root=document.getElementById('gcExerciseHome');
  if(!root)return;
  root.hidden=!canAccessExercise();if(root.hidden){revision++;root.innerHTML='';return;}
@@ -24,7 +24,7 @@ export async function loadExerciseHome({clinics=[],clinicIds=[],onOpen,onOwnersh
  try {
   if(!clinicIds.length){root.innerHTML='<div class="gc-home-empty">Selecione uma clínica para ver o acompanhamento.</div>';return;}
   const [prescriptions,questionnaires,events,episodeEvents,diaryTokens,portalLinks,medications,medicationEvents]=await Promise.all([
-   all(scoped('wo_prescriptions','id,patient_id,clinic_id,status,created_at,expires_at,content_version,data,patients(full_name)')),
+   all(scoped('wo_prescriptions','id,patient_id,clinic_id,status,created_at,expires_at,portal_link_id,content_version,data,patients(full_name)')),
    all(()=>scoped('intake_tokens','id,patient_id,clinic_id,questionnaire_type,status,created_at,expires_at,completed_at,patients(full_name)')().like('questionnaire_type','pre_consulta_v%')),
    all(scoped('wo_followup_events','id,patient_id,clinic_id,kind,state,reason,decision,source_key,source_version,episode_id,created_at,patients(full_name)')),
    all(scoped('wo_followup_episode_events','id,episode_id,patient_id,clinic_id,state,interruption_kind,is_test,reason,started_at,closed_at,prescription_ids,questionnaire_ids,created_at,patients(full_name)')),
@@ -139,39 +139,57 @@ export async function loadExerciseHome({clinics=[],clinicIds=[],onOpen,onOwnersh
    };
    editor.scrollIntoView({block:'nearest',behavior:'smooth'});editor.querySelector('button,input[type=text]')?.focus();
   }
+   function openProfile(c,initialTab='summary'){
+     const patient=rows.find(p=>p.patientId===c.patientId);
+     if(!patient||!workspace.visibleContexts({contexts:[c]}).length)return;
+     const contexts=workspace.visibleContexts(patient);
+     workspace.closeEditor();
+     const parent=editor.parentElement;
+     root.append(editor);
+     function openPage(episode,tab){
+      const page=mountAnalysisPage({root,c:episode,clinicName:clinicName(episode.clinicId),episodeLabel:stateLabel(episode),
+       onEpisode:key=>{
+         const next=contexts.find(x=>x.key===key);if(!next)return;
+         page.close();root.append(editor);openPage(next,'summary');
+       },
+       initialTab:tab,
+       summaryHTML:()=>workspace.patientSummary(episode),historyHTML:()=>historyHTML({...patient,contexts}),
+       onBack:()=>parent.append(editor),
+       onOpen:()=>window.__gc_openFeedPanel?.(episode.patientId,episode.clinicId,{fromCare:true})});
+     }
+     openPage(c,initialTab);
+   }
   root.onclick=e=>{
    const b=e.target.closest('button');if(!b||!root.contains(b))return;
-   if(b.dataset.analysis||b.dataset.clinicalProfile||b.dataset.history){
-    const original=rows.find(p=>p.patientId===b.dataset.history);
-    const c=original?workspace.visibleContexts(original)[0]:context(b.dataset.analysis||b.dataset.clinicalProfile);
-    if(!c||!workspace.visibleContexts({contexts:[c]}).length)return;
-    const patient=rows.find(p=>p.patientId===c.patientId);
-    const contexts=workspace.visibleContexts(patient);
-    workspace.closeEditor();
-    const parent=editor.parentElement;
-    root.append(editor);
-    function openPage(episode,initialTab){
-     const page=mountAnalysisPage({root,c:episode,clinicName:clinicName(episode.clinicId),episodeLabel:stateLabel(episode),
-      onEpisode:key=>{
-        const next=contexts.find(x=>x.key===key);if(!next)return;
-        page.close();root.append(editor);openPage(next,'summary');
-      },
-      initialTab,
-      summaryHTML:()=>workspace.patientSummary(episode),historyHTML:()=>historyHTML({...patient,contexts}),
-      onBack:()=>parent.append(editor),onOpen:()=>onOpen?.({patientId:episode.patientId,clinicId:episode.clinicId})});
+    if(b.dataset.analysis||b.dataset.clinicalProfile||b.dataset.history){
+     const original=rows.find(p=>p.patientId===b.dataset.history);
+     const c=original?workspace.visibleContexts(original)[0]:context(b.dataset.analysis||b.dataset.clinicalProfile);
+     if(!c||!workspace.visibleContexts({contexts:[c]}).length)return;
+     openProfile(c,b.dataset.history?'history':b.dataset.analysis||b.dataset.profileTab==='evolution'?'overview':'summary');
+     return;
     }
-    openPage(c,b.dataset.history?'history':b.dataset.analysis||b.dataset.profileTab==='evolution'?'overview':'summary');
-    return;
-   }
    if(workspace.handle(b))return;
    if(b.hasAttribute('data-refresh'))return reload();
    if(b.hasAttribute('data-close-editor')){workspace.closeEditor();return;}
 
    const c=context(b.dataset.open||b.dataset.manage||b.dataset.review||b.dataset.reactivate||b.dataset.archive);if(!c||!workspace.visibleContexts({contexts:[c]}).length)return;
-   if(b.dataset.open)return onOpen?.({patientId:c.patientId,clinicId:c.clinicId});
+    if(b.dataset.open){
+     const mode=b.dataset.openMode;
+     const profile=b.closest('.gc-analysis');
+     // A past episode does not become editable merely because its patient has another active episode.
+     if(mode&&c.episodeState!=='active')return;
+     return onOpen?.({patientId:c.patientId,clinicId:c.clinicId,mode,
+       returnTo:profile?{patientId:c.patientId,clinicId:c.clinicId,episodeKey:c.key,tab:profile.dataset.analysisTab||'summary'}:null});
+    }
    if(b.dataset.review){const signal=c.signals[Number(b.dataset.index)];if(signal&&!signal.informational)showReview(c,signal);return;}
    showDecision(c,{start:Boolean(b.dataset.reactivate),archive:Boolean(b.dataset.archive)});
   };
-  render();
- }catch(error){if(!current())return;onOwnership?.([]);console.warn('Acompanhamento de exercício:',error);root.innerHTML='<div class="gc-home-empty"><div><b>Não foi possível carregar o acompanhamento.</b><p>Os dados não devem ser interpretados como uma lista vazia.</p><button type="button" data-retry>Tentar novamente</button></div></div>';root.querySelector('[data-retry]').onclick=()=>loadExerciseHome({clinics,clinicIds,onOpen,onOwnership,summary,onNavigate});}
+   render();
+   if(initialContext&&!summary){
+    const c=context(initialContext.episodeKey);
+    const allowedTabs=['summary','overview','exercise','questions','diary','history'];
+    if(c&&c.patientId===initialContext.patientId&&c.clinicId===initialContext.clinicId&&workspace.visibleContexts({contexts:[c]}).length)
+      openProfile(c,allowedTabs.includes(initialContext.tab)?initialContext.tab:'summary');
+   }
+  }catch(error){if(!current())return;onOwnership?.([]);console.warn('Acompanhamento de exercício:',error);root.innerHTML='<div class="gc-home-empty"><div><b>Não foi possível carregar o acompanhamento.</b><p>Os dados não devem ser interpretados como uma lista vazia.</p><button type="button" data-retry>Tentar novamente</button></div></div>';root.querySelector('[data-retry]').onclick=()=>loadExerciseHome({clinics,clinicIds,onOpen,onOwnership,summary,onNavigate});}
 }

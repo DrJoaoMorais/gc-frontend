@@ -48,6 +48,10 @@ export function enrichClinicalContexts(rows,{medications=[],medicationEvents=[],
     const current=c.episodeState==='active',rx=c.rx.filter(r=>r.status!=='revoked'&&r.status!=='draft').slice().sort(newest).slice(0,1);
     const links=portalLinks.filter(l=>l.patient_id===c.patientId&&l.created_clinic_id===c.clinicId&&!l.revoked_at);
     const linkIds=new Set(links.map(l=>l.id));
+    const access=current?(links.length===1?{
+      state:links[0].access_expires_at&&new Date(links[0].access_expires_at)<=now?'expired':'active',
+      linkId:links[0].id,expiresAt:links[0].access_expires_at||null,lastOpenedAt:links[0].last_opened_at||null
+    }:{state:links.length?'ambiguous':'unavailable',expiresAt:null,lastOpenedAt:null}):null;
     const meds=current?medications.filter(m=>m.clinic_id===c.clinicId&&linkIds.has(m.link_id)&&m.enabled):[];
     const medIds=new Set(meds.map(m=>m.id)),medEvents=medicationEvents.filter(e=>medIds.has(e.medication_id)&&e.clinic_id===c.clinicId&&e.status==='planned');
     const sessions=rx.flatMap(r=>(r.data?.sessions||[]).map(s=>({...s,prescriptionId:r.id}))),pathology=sessions.filter(isPathologySession),activity=sessions.filter(s=>!isPathologySession(s));
@@ -96,11 +100,20 @@ export function enrichClinicalContexts(rows,{medications=[],medicationEvents=[],
       const modality=String(session.modality||'').trim();
       exerciseLabels.add(/^(ginásio|ginasio|força|fortalecimento)$/i.test(modality)?'Fortalecimento':modality||'Atividade física');
     }
-    c.clinical={lastPortalOpen:links.map(l=>l.last_opened_at).filter(t=>t&&withinEpisode(t,c.episode)).sort().at(-1)||null,exerciseLabels:[...exerciseLabels],components,origins:origin,medications:meds,medicationEvents:medEvents,dates:current?dates:[],latest:activityRows[0]||null,phaseStatus:origin.length?'Fase conforme origem prescrita · transição por confirmar':'Sem protocolo prescrito',today,soon};
+    c.clinical={access,lastPortalOpen:links.map(l=>l.last_opened_at).filter(t=>t&&withinEpisode(t,c.episode)).sort().at(-1)||null,exerciseLabels:[...exerciseLabels],components,origins:origin,medications:meds,medicationEvents:medEvents,dates:current?dates:[],latest:activityRows[0]||null,phaseStatus:origin.length?'Fase conforme origem prescrita · transição por confirmar':'Sem protocolo prescrito',today,soon};
   }
   return rows;
 }
 
+// Same patient, clinic and portal linkage used by the existing prescription editor.
+// Do not present an expired, revoked or ambiguous prescription as the editable active plan.
+export function currentPlanForContext(c, now=new Date()) {
+ if(c.episodeState!=='active'||!c.clinical?.access?.linkId)return null;
+ const id=c.clinical.access.linkId;
+ return (c.rx||[]).filter(r=>r.patient_id===c.patientId&&r.clinic_id===c.clinicId&&
+   r.portal_link_id===id&&r.status==='active'&&r.expires_at&&new Date(r.expires_at)>now)
+   .sort(newest)[0]||null;
+}
 export function clinicalItems(c,signals) {
   const items=signals.map(s=>{
     const deadline=(c.clinical?.dates||[]).find(d=>'deadline:'+d.key===s.key);
