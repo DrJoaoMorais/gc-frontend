@@ -2,9 +2,9 @@ import { isMobileGC } from './mobile.js';
 import { stylePatient } from './marcacao-visual.js';
 import { UI } from "./config.js";
 import { G } from "./state.js";
-import { closeModalRoot } from "./agenda.js?v=2026-10-06-agenda-messages-v1";
+import { closeModalRoot } from "./agenda.js?v=20261219-followup-transfer";
 import { escapeHtml, normalizeDigits } from "./helpers.js";
-import { findPatientDuplicateCandidates, rpcCreatePatientForClinic } from "./db.js";
+import { findPatientDuplicateCandidates, rpcCreatePatientForClinic } from "./db.js?v=20261219-followup-transfer";
 
 /* ========================================================
    NOVO DOENTE — Modal da página inicial

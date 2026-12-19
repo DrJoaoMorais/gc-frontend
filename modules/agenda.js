@@ -104,7 +104,7 @@ import {
   loadAppointmentsForRange, fetchPatientsByIds, fetchPatientById,
   searchPatientsScoped, rpcCreatePatientForClinic,
   APPT_TIME_COL_CANDIDATES, APPT_END_COL_CANDIDATES, pickFirstExisting
-} from "./db.js";
+} from "./db.js?v=20261219-followup-transfer";
 import { __gcIsAuthError, __gcForceSessionLock } from "./auth.js";
 import { verificarDiaAberto, abrirMiniModalCriarTurno } from "./dias-avulsos.js";
 
@@ -1412,7 +1412,7 @@ function buildTransferConfirmText({ patient, fromClinicName, toClinicName }) {
     `Este doente está ativo em: ${fromClinicName || "—"}`,
     `Pretende transferir para: ${toClinicName || "—"} ?`,
     "",
-    "(Isto atualiza automaticamente a clínica ativa do doente.)",
+    "(O acompanhamento digital é transferido, mantendo os links e os planos existentes.)",
   ].join("\n");
 }
 
@@ -1424,33 +1424,19 @@ export async function ensurePatientActiveInClinic({ patientId, targetClinicId })
   const prevActiveClinicId = await fetchActiveClinicForPatient(pid);
   if (prevActiveClinicId && String(prevActiveClinicId) === cid) return true;
 
-  async function ensureRowExistsInactive(pId, cId) {
-    const { data: exist, error: e0 } = await window.sb.from("patient_clinic").select("clinic_id").eq("patient_id", pId).eq("clinic_id", cId).limit(1);
-    if (e0) throw e0;
-    if (exist?.length) return true;
-    const { error: eIns } = await window.sb.from("patient_clinic").insert({ patient_id: pId, clinic_id: cId, is_active: false });
-    if (eIns) throw eIns;
-    return true;
-  }
+  // A single database transaction transfers the active clinic and digital follow-up.
+  // Never perform separate deactivation/activation writes from the client.
+  const { error } = await window.sb.rpc("gc_transfer_patient_with_followup", {
+    p_patient_id: pid,
+    p_to_clinic_id: cid,
+  });
+  if (error) throw error;
 
-  async function setActiveClinic(pId, cId) {
-    await ensureRowExistsInactive(pId, cId);
-    const { error: eOff } = await window.sb.from("patient_clinic").update({ is_active: false }).eq("patient_id", pId).eq("is_active", true);
-    if (eOff) throw eOff;
-    const { error: eOn } = await window.sb.from("patient_clinic").update({ is_active: true }).eq("patient_id", pId).eq("clinic_id", cId);
-    if (eOn) throw eOn;
-    const nowActive = await fetchActiveClinicForPatient(pId);
-    if (!nowActive || String(nowActive) !== String(cId)) throw new Error("Falha ao ativar clínica destino (validação falhou).");
-    return true;
+  const nowActive = await fetchActiveClinicForPatient(pid);
+  if (!nowActive || String(nowActive) !== cid) {
+    throw new Error("Não foi possível confirmar a clínica de destino. Atualize a página antes de repetir.");
   }
-
-  try {
-    await setActiveClinic(pid, cid);
-    return true;
-  } catch (e) {
-    try { if (prevActiveClinicId) await setActiveClinic(pid, String(prevActiveClinicId)); } catch (_) {}
-    throw e;
-  }
+  return true;
 }
 
 async function maybeTransferPatientToClinic({ patientId, targetClinicId }) {

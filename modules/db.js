@@ -246,52 +246,27 @@ export async function findPatientDuplicateCandidates({
 export async function rpcCreatePatientForClinic(payload) {
   const clinicId = payload?.p_clinic_id || payload?.clinic_id || null;
   requireClinicId(clinicId, "rpcCreatePatientForClinic");
-  const { data, error } = await window.sb.rpc("create_patient_for_clinic_v2", payload);
+  const { data, error } = await window.sb.rpc("create_patient_for_clinic_v3", payload);
   if (error) throw error;
 
   const patientId = data?.patient_id || null;
   const action    = data?.action     || "created";
 
-  if (!patientId) throw new Error("RPC create_patient_for_clinic_v2 devolveu patient_id vazio");
+  if (!patientId) throw new Error("RPC create_patient_for_clinic_v3 devolveu patient_id vazio");
 
-  if (action === "reused_transferred") {
+  if (action === "requires_transfer") {
     const ok = confirm(
       "Este doente já existia noutra clínica.\n\n" +
-      "Confirmas a transferência para a clínica atual?"
+      "Confirmas a transferência para a clínica atual, incluindo o acompanhamento digital?"
     );
+    if (!ok) throw new Error("TRANSFER_CANCELLED");
 
-    if (!ok) {
-      const clinicId = payload?.p_clinic_id || payload?.clinic_id || null;
-      try {
-        if (clinicId) {
-          await window.sb
-            .from("patient_clinic")
-            .update({ is_active: false })
-            .eq("patient_id", patientId)
-            .eq("clinic_id", clinicId);
-        }
-
-        const { data: prevRows } = await window.sb
-          .from("patient_clinic")
-          .select("id, clinic_id, created_at")
-          .eq("patient_id", patientId)
-          .order("created_at", { ascending: false })
-          .limit(5);
-
-        const prev = (prevRows || []).find(r => r.clinic_id !== clinicId);
-        if (prev?.clinic_id) {
-          await window.sb
-            .from("patient_clinic")
-            .update({ is_active: true })
-            .eq("patient_id", patientId)
-            .eq("clinic_id", prev.clinic_id);
-        }
-      } catch (e) {
-        console.warn("Reversão de transferência falhou:", e);
-      }
-
-      throw new Error("TRANSFER_CANCELLED");
-    }
+    // The creation RPC only located the existing patient. Nothing moved before confirmation.
+    const { error: transferError } = await window.sb.rpc("gc_transfer_patient_with_followup", {
+      p_patient_id: patientId,
+      p_to_clinic_id: clinicId,
+    });
+    if (transferError) throw transferError;
   }
 
   return patientId;

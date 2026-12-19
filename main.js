@@ -34,7 +34,7 @@ import "./modules/helpers.js"; // sem exports diretos necessários aqui
 
 // Módulos de serviço
 import { fetchMyRole, fetchVisibleClinics } from "./modules/auth.js";
-import { searchPatientsScoped }             from "./modules/db.js";
+import { searchPatientsScoped }             from "./modules/db.js?v=20261219-followup-transfer";
 import {
   renderAppShell,
   hydrateShellHeader
@@ -46,11 +46,11 @@ import {
   refreshAgenda,
   openApptModal,
   renderClinicsSelect
-}                                           from "./modules/agenda.js?v=20261216-week-tabs";
+}                                           from "./modules/agenda.js?v=20261219-followup-transfer";
 
 // Doente
 import { abrirFichaDoente } from "./modules/abrir-doente.js?v=2026-10-08-pdf-nomes";
-import { openNewPatientMainModal } from "./modules/novo-doente.js";
+import { openNewPatientMainModal } from "./modules/novo-doente.js?v=20261219-followup-transfer";
 
 // Pesquisa + Calendário
 import {
