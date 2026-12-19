@@ -1,0 +1,38 @@
+<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>GC · Teste de colaboradores</title><style>body{font-family:system-ui;margin:0;background:#f7f9fc}.gc-content{max-width:1180px;margin:20px auto;background:#fff;padding:22px;border:1px solid #e2e8f0;border-radius:12px}.gc-content button{font-family:inherit}</style></head><body><main class="gc-content"></main>
+<script type="module">
+import {G} from "../../modules/state.js";
+import {renderGestao} from "../../modules/gestao.js";
+const clinics=[{id:"pilot",slug:"lahs",name:"Liga dos Amigos",tipo:"gc",is_active:true},{id:"other",slug:"other",name:"Outra clínica",tipo:"gc",is_active:true}];
+const raw=[
+{full_name:"Diretora Teste",profession:null,management_role:"clinic_director",institutional_id:"diretora@lahs.pt"},
+{full_name:"Administrativa Teste",profession:"administrativo",institutional_id:"administrativa@lahs.pt"},
+{full_name:"Fisioterapeuta A",profession:"fisioterapeuta",institutional_id:"fisioa@lahs.pt"},
+{full_name:"Fisioterapeuta B",profession:"fisioterapeuta",institutional_id:"fisiob@lahs.pt"},
+{full_name:"Médico Teste",profession:"medico"}
+];
+// Only a local browser preview can inject private, non-repository roster data.
+const source=window.__privatePreviewRoster || raw;
+let rows=source.map((r,i)=>({id:String(i+1),clinic_id:"pilot",revision:1,is_active:true,...r}));
+window.mockWrites=[];window.mockCalls=[];
+function from(table){
+  const filters=[], q={table,action:"select",payload:null};
+  const that={
+    select(){return that},eq(k,v){filters.push([k,v]);return that},
+    order(){return that},insert(p){q.action="insert";q.payload=p;return that},
+    update(p){q.action="update";q.payload=p;return that},
+    async single(){return run(true)},then(resolve,reject){return Promise.resolve(run(false)).then(resolve,reject)}
+  };
+  function run(single){
+    window.mockCalls.push({table,action:q.action,filters:[...filters]});
+    if(table==="gc_clinic_staff"){
+      if(q.action==="insert"){const r={id:String(rows.length+1),revision:1,...q.payload};rows.push(r);window.mockWrites.push({table,action:q.action});return {data:r,error:null};}
+      if(q.action==="update"){const r=rows.find(x=>filters.every(([k,v])=>x[k]===v));if(!r)return {data:null,error:{code:"PGRST116"}};Object.assign(r,q.payload,{revision:r.revision+1});window.mockWrites.push({table,action:q.action});return {data:r,error:null};}
+      const data=rows.filter(x=>filters.every(([k,v])=>x[k]===v));return {data,error:null};
+    }
+    if(q.action!=="select")throw Error("Legacy write not allowed in test");
+    return {data:table==="clinics"?clinics:[],error:null};
+  }return that;
+}
+window.sb={from};G.role="super_admin";G.clinics=clinics;G.clinicsById=Object.fromEntries(clinics.map(c=>[c.id,c]));G.sessionUser={id:"test-admin"};window.setTestRole=async role=>{G.role=role;await renderGestao();};
+await renderGestao();window.ready=true;
+</script></body></html>

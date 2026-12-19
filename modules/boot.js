@@ -49,7 +49,8 @@ import { fmtDateISO, isoLocalDayRangeFromISODate } from "./helpers.js";
 import { renderDoentePanorama } from "./doente-admin.js";
 import { renderFinancas }                  from "./financas.js";
 import { renderScopedFinancas }            from "./financas-profissional.js?v=20261205-f3";
-import { renderGestao }                    from "./gestao.js?v=20261205-f3";
+import { renderGestao }                    from "./gestao.js?v=20261219-lahs-pilot";
+import { resolveNewStaffAccess, renderNewStaffWorkspace } from "./gestao-piloto-acesso.js";
 import { initGestaoAgenda }               from "./gestaoagenda.js?v=20261216-week-tabs";
 
 // Import dinâmico e versionado (não estático): evita que o browser/CDN sirva
@@ -149,14 +150,24 @@ export async function boot() {
     if (__gcSessionLockActive) return;
 
     /* Role */
+    let roleLookupSucceeded = false;
     try {
       G.role = await fetchMyRole(G.sessionUser.id);
+      roleLookupSucceeded = true;
     } catch (e) {
       if (__gcIsAuthError(e)) {
         await __gcForceSessionLock("Sessão expirada durante a validação do utilizador.");
         return;
       }
       G.role = null;
+    }
+
+    // Only users without a legacy role can enter the new isolated staff area.
+    // The existing login, MFA, roles and lifecycle remain unchanged.
+    const staffAccess = await resolveNewStaffAccess(window.sb, G.role, roleLookupSucceeded);
+    if (staffAccess && !__gcSessionLockActive) {
+      await renderNewStaffWorkspace({access:staffAccess,sb:window.sb,wireLogout});
+      return;
     }
 
     /* Clínicas */
@@ -1061,4 +1072,5 @@ window.addEventListener("message", (event) => {
   G.currentView = "exercicio";
   renderCurrentView();
 });
+
 

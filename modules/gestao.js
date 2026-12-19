@@ -45,6 +45,8 @@
    ======================================================== */
 
 import { G } from "./state.js";
+import { renderStaffPilot } from "./gestao-colaboradores-piloto.js";
+import { unifiedStaffTab } from "./gestao-navegacao-piloto.js";
 
 /* ==== GA — Queries Supabase ==== */
 
@@ -210,6 +212,7 @@ export async function renderGestao() {
   /* Estado da vista */
   let clinicaFiltro = (G.clinics && G.clinics.length === 1) ? G.clinics[0].id : "";
   let seccaoActiva  = "clinicas"; /* clinicas | profissionais | espacos | precos */
+  let staffView = "roster";
 
   async function render() {
     let profissionais = [], espacos = [], precos = [], procedureTypes = [], todasClinicas = [], avencas = [];
@@ -229,6 +232,9 @@ export async function renderGestao() {
 
     /* Agrupar profissionais por clínica */
     const clinicasVisiveis = G.clinics || [];
+    const pilotClinic = clinicasVisiveis.find(c => c.id === clinicaFiltro);
+    const staffTab = unifiedStaffTab(G.role, pilotClinic);
+    const showStaffPilot = staffTab.pilotRoster;
 
     content.innerHTML = `
 <style>
@@ -286,7 +292,7 @@ export async function renderGestao() {
 <!-- TABS -->
 <div class="gest-tabs">
   <button class="gest-tab${seccaoActiva === "clinicas" ? " on" : ""}" data-tab="clinicas">Clínicas</button>
-  <button class="gest-tab${seccaoActiva === "profissionais" ? " on" : ""}" data-tab="profissionais">Profissionais</button>
+  <button class="gest-tab${seccaoActiva === "profissionais" ? " on" : ""}" data-tab="profissionais">${escapeHtml(staffTab.label)}</button>
   <button class="gest-tab${seccaoActiva === "espacos" ? " on" : ""}" data-tab="espacos">Espaços e gabinetes</button>
   <button class="gest-tab${seccaoActiva === "precos" ? " on" : ""}" data-tab="precos">Tabela de preços</button>
   <button class="gest-tab${seccaoActiva === "avencas" ? " on" : ""}" data-tab="avencas">Avenças</button>
@@ -300,6 +306,7 @@ export async function renderGestao() {
     /* Wire selector de clínica */
     content.querySelector("#gestSelClinica")?.addEventListener("change", (e) => {
       clinicaFiltro = e.target.value;
+      staffView = "roster";
       render();
     });
 
@@ -316,7 +323,30 @@ export async function renderGestao() {
       const tabContent = content.querySelector("#gestTabContent");
       if (!tabContent) return;
       if (seccaoActiva === "clinicas")          renderSeccaoClinicas(tabContent, todasClinicas);
-      else if (seccaoActiva === "profissionais") renderSeccaoProfissionais(tabContent, profissionais, espacos, clinicaFiltro);
+      else if (seccaoActiva === "profissionais") {
+        if (!showStaffPilot) {
+          renderSeccaoProfissionais(tabContent, profissionais, espacos, clinicaFiltro);
+        } else {
+          // Single main tab: keep ALL existing account and scheduling operations
+          // reachable in a subview; the independent pilot roster is separate data.
+          const switcher=document.createElement("div");
+          switcher.style.cssText="display:flex;gap:6px;flex-wrap:wrap;margin:0 0 14px;padding:4px;background:#f1f5f9;border-radius:10px;width:fit-content";
+          switcher.setAttribute("role","group");
+          switcher.setAttribute("aria-label","Vista de colaboradores");
+          const pane=document.createElement("div");
+          for (const [view,label] of [["roster","Equipa da Liga"],["accounts","Contas existentes"]]) {
+            const b=document.createElement("button");
+            b.type="button";b.className="gest-btn-sm";b.textContent=label;
+            b.setAttribute("aria-pressed",String(staffView===view));
+            if(staffView===view)b.style.cssText="color:#1a56db;background:#fff;border-color:#bfdbfe;font-weight:600";
+            b.addEventListener("click",()=>{staffView=view;renderTab();});
+            switcher.append(b);
+          }
+          tabContent.replaceChildren(switcher,pane);
+          if(staffView==="accounts") renderSeccaoProfissionais(pane, profissionais, espacos, clinicaFiltro);
+          else void renderStaffPilot(pane,{clinic:pilotClinic,role:G.role,sb:window.sb});
+        }
+      }
       else if (seccaoActiva === "espacos")       renderSeccaoEspacos(tabContent, espacos, clinicaFiltro);
       else if (seccaoActiva === "precos")        renderSeccaoPrecos(tabContent, precos, procedureTypes, clinicaFiltro);
       else if (seccaoActiva === "avencas")       renderSeccaoAvencas(tabContent, avencas, todasClinicas);
@@ -1690,3 +1720,4 @@ async function renderSeccaoPermissoesFinanceiras(container, clinicId, profission
     }
   } catch(e) { if(panel.isConnected) status.textContent = "Erro ao carregar permissões: "+(e.message||"Erro."); }
 }
+

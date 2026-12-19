@@ -106,7 +106,7 @@ window.__gc_openAcompanhamentoList = openAcompanhamentoList;
 import "./modules/relatorio-v2-bridge.js?v=2026-10-08-pdf-nomes";
 
 // Boot
-import { boot }                             from "./modules/boot.js?v=20261219-percurso-clinico";
+import { boot }                             from "./modules/boot.js?v=20261219-lahs-pilot";
 
 /* ── pontes window.__gc_* ────────────────────────────────────────────── */
 /*
@@ -245,3 +245,4 @@ document.addEventListener("DOMContentLoaded", () => {
   registerServiceWorker();
   boot();
 });
+

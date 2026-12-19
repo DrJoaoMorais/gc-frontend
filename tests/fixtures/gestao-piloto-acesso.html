@@ -1,0 +1,24 @@
+<!doctype html><html lang="pt-PT"><head><meta charset="utf-8"><title>GC — Teste de perfis</title></head><body><p id="status">A testar…</p>
+<script type="module">
+import {resolveNewStaffAccess,renderNewStaffWorkspace} from "../../modules/gestao-piloto-acesso.js";
+const a={staff_id:"synthetic",clinic_id:"pilot",clinic_name:"Liga teste",profile:"clinic_secretary"};
+const sb={rpc:async name=>name==="gc_staff_my_access"?{data:[a]}:{data:[{id:"1",full_name:"Colaborador Teste",profession:"fisioterapeuta",is_active:true}]}};
+const assert=(condition,msg)=>{if(!condition)throw Error(msg);};
+try {
+ const roles=["super_admin","admin","medico","administrativo","fisioterapeuta"];
+ for(const role of roles)assert(await resolveNewStaffAccess(sb,role)===null,"Legacy not isolated");
+ const access=await resolveNewStaffAccess(sb,null);
+ assert(access?.profile==="clinic_secretary","No scoped profile");
+ await renderNewStaffWorkspace({access,sb,wireLogout:async()=>{}});
+ assert(document.querySelector(".gc-new-staff-tabs").textContent==="ColaboradoresEspaços e gabinetesHorários","Secretary tabs");
+ assert(document.body.textContent.includes("Colaborador Teste"),"Directory not rendered");
+ assert(!document.body.textContent.includes("Tarifários"),"Forbidden tariff tab");
+ assert(!document.querySelector("select"),"Clinic selector exposed");
+ document.querySelectorAll(".gc-new-staff-tabs button")[1].click();
+ assert(document.querySelector(".gc-new-staff-panel").textContent.includes("fase seguinte"),"Pending section");
+ await renderNewStaffWorkspace({access:{...a,profile:"physiotherapist"},sb,wireLogout:async()=>{}});
+ assert(document.querySelector(".gc-new-staff-tabs").children.length===0,"Physiotherapy management exposed");
+ await renderNewStaffWorkspace({access,sb,wireLogout:async()=>{}});
+ const result=document.createElement("p");result.id="status";result.textContent="PASS — 8 verificações de navegação e acesso simulado";document.body.append(result);
+}catch(e){const result=document.createElement("p");result.id="status";result.textContent="FAIL — "+e.message;document.body.append(result);}
+</script></body></html>
