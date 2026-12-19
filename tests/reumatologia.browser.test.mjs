@@ -278,3 +278,39 @@ test('leitor incorporado: síntese por defeito, PDF alternável e exportação i
  assert.doesNotMatch(writes[1].row.html,/gcv2-iv-screen-summary|Ver relatório \/ PDF/);
  await p.close();
 });
+
+test('WHODAS: catálogo filtrável, bloqueado após sincronização, sem envio e sem afetar reumatologia',async()=>{
+ const p=await pageFor('/staff');
+ const cards=p.locator('[data-q-category="functional"] [data-q-id]');
+ await cards.first().waitFor();
+ assert.equal(await cards.count(),2);
+ const inputs=cards.locator('input');
+ for(const input of await inputs.all()) assert.equal(await input.isDisabled(),true);
+ assert.equal(await p.locator('#intakeGerar').isDisabled(),true);
+ // A manipulação do DOM não habilita a escala no modelo.
+ await inputs.first().evaluate(input=>{input.disabled=false;input.checked=true;input.dispatchEvent(new Event('change',{bubbles:true}));});
+ assert.equal(await inputs.first().isDisabled(),true);
+ assert.equal(await inputs.first().isChecked(),false);
+ assert.equal(await p.locator('#gcq-selected-count').innerText(),'0');
+ assert.equal(await p.evaluate(()=>window.creates.length),0);
+ await p.locator('#gcq-category').selectOption('functional');
+ assert.equal(await cards.first().isVisible(),true);
+ assert.equal(await p.locator('#intakeReuma').isVisible(),false);
+ await p.locator('#gcq-search').fill('36');
+ assert.equal(await cards.first().isVisible(),false);
+ assert.equal(await cards.last().isVisible(),true);
+ await p.locator('#gcq-search').fill('');
+ await p.locator('#gcq-category').selectOption('all');
+ await p.locator('#gcq-select-all').click();
+ assert.equal(await p.locator('[data-reuma-scale]:checked').count(),4);
+ for(const input of await inputs.all()) assert.equal(await input.isDisabled(),true);
+ await p.locator('#intakeGerar').click();
+ await p.locator('#intakeCopiar').waitFor();
+ const creates=await p.evaluate(()=>window.creates);
+ assert.equal(creates.length,1);
+ assert.equal(creates[0].questionnaire_type,'reumatologia_v2_15');
+ for(const input of await inputs.all()) assert.equal(await input.isDisabled(),true);
+ await p.setViewportSize({width:320,height:780});
+ assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+ await p.close();
+});
