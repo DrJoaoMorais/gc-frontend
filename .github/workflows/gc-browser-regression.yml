@@ -1,0 +1,37 @@
+name: GC isolated browser regression
+on:
+  push:
+    branches:
+      - gc-superadmin-test-20261220
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    if: github.ref == 'refs/heads/gc-superadmin-test-20261220'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - name: Checkout isolated harness
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          path: harness
+          persist-credentials: false
+      - name: Checkout audited public frontend revision
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          ref: a2c19e44e1a36179ad1b8e262efe4c8c32e00d78
+          path: audited
+          persist-credentials: false
+      - name: Apply exact candidate to temporary checkout
+        run: |
+          cd audited
+          git apply --check ../harness/frontend-candidate.patch
+          git apply ../harness/frontend-candidate.patch
+      - name: Install pinned browser test runtime
+        run: |
+          python3 -m venv .venv
+          .venv/bin/python -m pip install playwright==1.62.0
+          .venv/bin/python -m playwright install --with-deps chromium
+      - name: Run real Chromium with isolated fictional fixtures
+        run: .venv/bin/python harness/tests/frontend-browser-test.py audited

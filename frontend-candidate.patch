@@ -1,0 +1,945 @@
+--- a/app.html
++++ b/app.html
+@@ -52,7 +52,7 @@
+   </div>
+ 
+   <!-- JS DA APP (aplicação real) -->
+-  <script type="module" src="/main.js?v=20261219-followup-transfer"></script>
++  <script type="module" src="/main.js?v=20261220-global-admin"></script>
+   <script type="module" src="/modules/push-ui.js"></script>
+ </body>
+ </html>
+--- a/main.js
++++ b/main.js
+@@ -33,12 +33,12 @@
+ import "./modules/helpers.js"; // sem exports diretos necessários aqui
+ 
+ // Módulos de serviço
+-import { fetchMyRole, fetchVisibleClinics } from "./modules/auth.js";
+-import { searchPatientsScoped }             from "./modules/db.js?v=20261219-followup-transfer";
++import { fetchMyRole, fetchVisibleClinics } from "./modules/auth.js?v=20261220-global-admin";
++import { searchPatientsScoped }             from "./modules/db.js?v=20261220-global-admin";
+ import {
+   renderAppShell,
+   hydrateShellHeader
+-}                                           from "./modules/shell.js?v=20261216-week-tabs";
++}                                           from "./modules/shell.js?v=20261220-global-admin";
+ 
+ // Agenda
+ import {
+@@ -46,17 +46,17 @@
+   refreshAgenda,
+   openApptModal,
+   renderClinicsSelect
+-}                                           from "./modules/agenda.js?v=20261219-followup-transfer";
++}                                           from "./modules/agenda.js?v=20261220-global-admin";
+ 
+ // Doente
+-import { abrirFichaDoente } from "./modules/abrir-doente.js?v=2026-10-08-pdf-nomes";
+-import { openNewPatientMainModal } from "./modules/novo-doente.js?v=20261219-followup-transfer";
++import { abrirFichaDoente } from "./modules/abrir-doente.js?v=20261220-global-admin";
++import { openNewPatientMainModal } from "./modules/novo-doente.js?v=20261220-global-admin";
+ 
+ // Pesquisa + Calendário
+ import {
+   wireQuickPatientSearch,
+   openCalendarOverlay
+-}                                           from "./modules/pesquisa.js";
++}                                           from "./modules/pesquisa.js?v=20261220-global-admin";
+ 
+ // Exames
+ import {
+@@ -86,8 +86,8 @@
+ }                                           from "./modules/session.js";
+ 
+ // Finanças
+-import { initFinancas }                      from "./modules/financas.js?v=20261217-doc-states";
+-import { initGestaoAgenda }                  from "./modules/gestaoagenda.js?v=20261216-week-tabs";
++import { initFinancas }                      from "./modules/financas.js?v=20261220-global-admin";
++import { initGestaoAgenda }                  from "./modules/gestaoagenda.js?v=20261220-global-admin";
+ 
+ // Relatórios
+ import "./modules/relatorios/relatorios.js";
+@@ -106,7 +106,7 @@
+ import "./modules/relatorio-v2-bridge.js?v=2026-10-08-pdf-nomes";
+ 
+ // Boot
+-import { boot }                             from "./modules/boot.js?v=20261219-percurso-clinico";
++import { boot }                             from "./modules/boot.js?v=20261220-global-admin";
+ 
+ /* ── pontes window.__gc_* ────────────────────────────────────────────── */
+ /*
+--- a/modules/abrir-doente.js
++++ b/modules/abrir-doente.js
+@@ -1,6 +1,6 @@
+ /* Carrega o doente.js só quando é preciso abrir uma ficha.
+    Antes disto, os 625 kB do doente.js carregavam no arranque da app. */
+ export async function abrirFichaDoente(patient) {
+-  const { openPatientViewModal } = await import("./doente.js?v=2026-10-08-pdf-nomes");
++  const { openPatientViewModal } = await import("./doente.js?v=20261220-global-admin");
+   return openPatientViewModal(patient);
+ }
+--- a/modules/agenda-financeiro.js
++++ b/modules/agenda-financeiro.js
+@@ -1,8 +1,8 @@
+ import {G} from './state.js';
+ import {escapeHtml as e} from './helpers.js';
+ import {emailURL} from './agenda-contactos.js';
+-import {loadFinanceForAgenda} from './financas.js';
+-import {canViewAgendaFinance} from './agenda-permissoes.js';
++import {loadFinanceForAgenda} from './financas.js?v=20261220-global-admin';
++import {canViewAgendaFinance} from './agenda-permissoes.js?v=20261220-global-admin';
+ import {ACCOUNTANT,euro,clinicPolicy,monthlyClinic,monthBounds,lisbonDay,dateLabel,periodLabel,isSent,sentForRecord,billableRows,buildRequest} from './agenda-fecho-model.js';
+ 
+ let generation = 0;
+@@ -39,8 +39,8 @@
+ 
+ export async function renderAgendaFinance(host,{day,clinicId}) {
+   const gen=++generation;
+-  const alive=()=>gen===generation && host.isConnected && canViewAgendaFinance(G.role);
+-  if (!canViewAgendaFinance(G.role)) {host.replaceChildren();return;}
++  const alive=()=>gen===generation && host.isConnected && canViewAgendaFinance(G.role, G);
++  if (!canViewAgendaFinance(G.role, G)) {host.replaceChildren();return;}
+   const initial=await loadFinanceForAgenda({day,clinicId});
+   if (!alive()) return;
+   const entities=initial.entities.filter(x=>x.clinic_id && (!Array.isArray(G.agendaClinicIds)||G.agendaClinicIds.includes(String(x.clinic_id))));
+--- a/modules/agenda-messages.js
++++ b/modules/agenda-messages.js
+@@ -185,7 +185,7 @@
+   const scope=messageScope();
+   const isCurrent=()=>valid(s)&&agendaTab==='calendar'&&host.isConnected&&s.host.contains(host)&&G.selectedDayISO===day&&messageScope()===scope;
+   try{
+-    const {renderAgendaWeeklyCalendar}=await import('./gestaoagenda.js?v=20261216-week-tabs');
++    const {renderAgendaWeeklyCalendar}=await import('./gestaoagenda.js?v=20261220-global-admin');
+     if(!isCurrent())return;
+     if(!/^\d{4}-\d{2}-\d{2}$/.test(day)){host.textContent='Dia inválido.';return;}
+     await renderAgendaWeeklyCalendar({host,day,ids:s.ids,isCurrent,onSelectDay:iso=>{if(isCurrent())chooseAgendaDay(s,iso)}});
+--- a/modules/agenda-permissoes.js
++++ b/modules/agenda-permissoes.js
+@@ -1,4 +1,5 @@
++import { hasVerifiedGlobalAdmin } from "./global-admin-session.mjs?v=20261220-global-admin";
+ // Visibilidade local; as permissoes no servidor exigem validacao independente.
+-export function canViewAgendaFinance(role) {
+-  return role === 'super_admin';
++export function canViewAgendaFinance(role, state = null) {
++  return role === 'super_admin' || hasVerifiedGlobalAdmin(state);
+ }
+--- a/modules/agenda-workspace.js
++++ b/modules/agenda-workspace.js
+@@ -1,18 +1,20 @@
+-import { messagesHTML } from './agenda-messages.js?v=20261216-week-tabs';
++import { hasVerifiedGlobalAdmin } from "./global-admin-session.mjs?v=20261220-global-admin";
++import { messagesHTML } from './agenda-messages.js?v=20261220-global-admin';
+ import { openScheduleModal } from './agenda-disponibilidade.js';
+ import { icon } from './agenda-icons.js';
+ import { openPatientDocuments, closePatientDocuments } from './agenda-documentos.js';
+ import { G } from './state.js';
+-import { canViewAgendaFinance } from './agenda-permissoes.js';
++import { canViewAgendaFinance } from './agenda-permissoes.js?v=20261220-global-admin';
+ import { escapeHtml as e, fmtDateISO } from './helpers.js';
+ import { openConsentHub } from './consentimentos_hub.js';
+ import { whatsappURL,emailURL } from './agenda-contactos.js';
+-export function agendaWorkspaceHTML(){return `<section id="gcAgendaWorkspace"><div class="aw-central"><header class="aw-approved-header"><div class="aw-title"><h1>Agenda</h1><div id="agendaSubtitle"></div></div><div id="awClinicPicker"></div><select id="selClinic" hidden></select><div class="aw-header-controls"><div class="aw-toolbar aw-dates"><button id="btnPrevDay" aria-label="Anterior">‹</button><input id="awDate" type="date" aria-label="Escolher data"><button id="btnNextDay" aria-label="Seguinte">›</button><button id="btnToday">Hoje</button><div class="aw-segments"><button id="awDay" class="is-active">Dia</button><button id="btnWeek">Semana</button><button id="btnCal">Mês</button></div><button id="awPrevWeek" hidden></button><button id="awNextWeek" hidden></button></div></div><div class="aw-search-actions"><div class="aw-search-group"><div class="aw-search">${icon('search')}<input id="pQuickQuery" type="search" placeholder="Pesquisar doente — nome, SNS, NIF…" autocomplete="off"></div><div id="pQuickResults" style="display:none"></div></div><div class="aw-main-actions"><button id="btnNewAppt" class="aw-primary">Agendar consulta</button><button id="btnNewPatientMain">Novo doente</button><details id="awFinance" ${canViewAgendaFinance(G.role)?'':'hidden'}><summary><span class="aw-euro" aria-hidden="true">€</span> Fecho do dia ${icon('chevron')}</summary><div id="awFinanceBody"></div></details></div><div class="aw-schedule-actions"><button id="awAvailability">Disponibilidade</button><button id="awBlocks">Bloqueios</button></div></div></header>${messagesHTML()}<div id="agendaStatus" role="status"></div><div id="agendaStats"></div><div class="aw-list"><ul id="agendaList"></ul></div><details class="aw-pending"><summary id="awPendingSummary" aria-live="polite">Consultas por regularizar · …</summary><div id="pendentesSection"></div><div id="vencidosSection"></div></details></div><aside id="awDocuments" hidden aria-label="Documentos do doente"></aside></section>`}
++export function agendaWorkspaceHTML(){return `<section id="gcAgendaWorkspace"><div class="aw-central"><header class="aw-approved-header"><div class="aw-title"><h1>Agenda</h1><div id="agendaSubtitle"></div></div><div id="awClinicPicker"></div><select id="selClinic" hidden></select><div class="aw-header-controls"><div class="aw-toolbar aw-dates"><button id="btnPrevDay" aria-label="Anterior">‹</button><input id="awDate" type="date" aria-label="Escolher data"><button id="btnNextDay" aria-label="Seguinte">›</button><button id="btnToday">Hoje</button><div class="aw-segments"><button id="awDay" class="is-active">Dia</button><button id="btnWeek">Semana</button><button id="btnCal">Mês</button></div><button id="awPrevWeek" hidden></button><button id="awNextWeek" hidden></button></div></div><div class="aw-search-actions"><div class="aw-search-group"><div class="aw-search">${icon('search')}<input id="pQuickQuery" type="search" placeholder="Pesquisar doente — nome, SNS, NIF…" autocomplete="off"></div><div id="pQuickResults" style="display:none"></div></div><div class="aw-main-actions"><button id="btnNewAppt" class="aw-primary">Agendar consulta</button><button id="btnNewPatientMain">Novo doente</button><details id="awFinance" ${canViewAgendaFinance(G.role, G)?'':'hidden'}><summary><span class="aw-euro" aria-hidden="true">€</span> Fecho do dia ${icon('chevron')}</summary><div id="awFinanceBody"></div></details></div><div class="aw-schedule-actions"><button id="awAvailability">Disponibilidade</button><button id="awBlocks">Bloqueios</button>${hasVerifiedGlobalAdmin(G)?`<button id="awAllProviders" type="button" aria-pressed="${G.globalAgendaViewAll===true}">${G.globalAgendaViewAll===true?"Todos os médicos":"As minhas consultas"}</button>`:""}</div></div></header>${messagesHTML()}<div id="agendaStatus" role="status"></div><div id="agendaStats"></div><div class="aw-list"><ul id="agendaList"></ul></div><details class="aw-pending"><summary id="awPendingSummary" aria-live="polite">Consultas por regularizar · …</summary><div id="pendentesSection"></div><div id="vencidosSection"></div></details></div><aside id="awDocuments" hidden aria-label="Documentos do doente"></aside></section>`}
+ 
+ export function wireAgendaWorkspace(refresh,setSubtitle){const root=document.getElementById('gcAgendaWorkspace');if(!root)return;
+ const manage=kind=>openScheduleModal({kind,clinicId:root.querySelector('#selClinic')?.value||G.activeClinicId||(G.clinics?.length===1?G.clinics[0].id:null),day:G.selectedDayISO,onSaved:async(result)=>{if(result?.day)G.selectedDayISO=result.day;await refresh()}});
+ root.querySelector('#awAvailability').onclick=()=>manage('availability');root.querySelector('#awBlocks').onclick=()=>manage('block');
+-const pick=root.querySelector('#awDate');pick.value=G.selectedDayISO||fmtDateISO(new Date());const change=async n=>{const d=new Date((G.selectedDayISO||fmtDateISO(new Date()))+'T12:00:00');d.setDate(d.getDate()+n);G.selectedDayISO=fmtDateISO(d);pick.value=G.selectedDayISO;setSubtitle();await refresh()};root.querySelector('#awPrevWeek').onclick=()=>change(-7);root.querySelector('#awNextWeek').onclick=()=>change(7);pick.onchange=async()=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(pick.value))return;G.selectedDayISO=pick.value;setSubtitle();await refresh()};root.querySelector('#awDay').onclick=()=>{G.agendaView='day';refresh()};root.querySelector('#awFinance').hidden=!canViewAgendaFinance(G.role);root.querySelector('#awFinance').ontoggle=ev=>{if(ev.target.open)loadAgendaFinance()}}
++const providerView=root.querySelector('#awAllProviders');if(providerView)providerView.onclick=async()=>{if(!hasVerifiedGlobalAdmin(G))return;G.globalAgendaViewAll=!G.globalAgendaViewAll;providerView.setAttribute('aria-pressed',String(G.globalAgendaViewAll));providerView.textContent=G.globalAgendaViewAll?'Todos os médicos':'As minhas consultas';await refresh()};
++const pick=root.querySelector('#awDate');pick.value=G.selectedDayISO||fmtDateISO(new Date());const change=async n=>{const d=new Date((G.selectedDayISO||fmtDateISO(new Date()))+'T12:00:00');d.setDate(d.getDate()+n);G.selectedDayISO=fmtDateISO(d);pick.value=G.selectedDayISO;setSubtitle();await refresh()};root.querySelector('#awPrevWeek').onclick=()=>change(-7);root.querySelector('#awNextWeek').onclick=()=>change(7);pick.onchange=async()=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(pick.value))return;G.selectedDayISO=pick.value;setSubtitle();await refresh()};root.querySelector('#awDay').onclick=()=>{G.agendaView='day';refresh()};root.querySelector('#awFinance').hidden=!canViewAgendaFinance(G.role, G);root.querySelector('#awFinance').ontoggle=ev=>{if(ev.target.open)loadAgendaFinance()}}
+ export function appointmentCard(row,{patient,time,clinic,procedure,statusHTML}) {
+   const block = String(row.mode || '').toLowerCase() === 'bloqueio';
+   return `<li data-appt-id="${e(row.id)}" class="aw-row"><div class="aw-row-main"><span class="aw-time">${e(time)}</span><div class="aw-person">${block ? '<strong>Bloqueio</strong>' : `<button data-patient-open="1" title="${e(patient?.full_name || row.title || 'Doente')}">${e(patient?.full_name || row.title || 'Doente')}</button>${row.patient_id? `<button type="button" aria-label="Mensagens sobre o doente" data-gm-patient="${e(row.patient_id)}" data-gm-name="${e(patient?.full_name||'Doente')}" data-gm-clinic="${e(row.clinic_id)}"></button>`:''}`}${row.notes ? `<p class="aw-notes"><strong>Notas:</strong> ${e(row.notes)}</p>` : ''}</div><span class="aw-meta" title="${e(clinic)} · ${e(procedure)}">${e(clinic)}</span>${statusHTML}<button data-aw-edit="${e(row.id)}" title="Editar marcação" aria-label="Editar marcação">${icon('edit')}</button>${block ? '<span></span><span></span><span></span>' : `<button data-aw-rgpd="${e(row.id)}">?</button><button type="button" class="aw-ft-whatsapp" data-aw-ft="${e(row.id)}" title="Preparar link para enviar por WhatsApp ao fisioterapeuta" aria-label="Preparar link para enviar por WhatsApp ao fisioterapeuta">${icon('whatsapp')}<span>FT</span></button><button data-aw-docs="${e(row.id)}">PDFs</button>`}</div></li>`;
+@@ -33,4 +35,4 @@
+ function openDocuments(row) { selectAgendaRow(row); }
+ 
+ let financeRequest=0;
+-async function loadAgendaFinance(){const host=document.getElementById('awFinanceBody');if(!host)return;if(!canViewAgendaFinance(G.role)){host.replaceChildren();return}const request=++financeRequest;host.textContent='A carregar valores de Finanças…';try{const {renderAgendaFinance}=await import('./agenda-financeiro.js');if(request===financeRequest&&host.isConnected)await renderAgendaFinance(host,{day:G.selectedDayISO,clinicId:G.activeClinicId})}catch(err){if(request===financeRequest&&host.isConnected)host.textContent='Não foi possível carregar a faturação: '+err.message}}
++async function loadAgendaFinance(){const host=document.getElementById('awFinanceBody');if(!host)return;if(!canViewAgendaFinance(G.role, G)){host.replaceChildren();return}const request=++financeRequest;host.textContent='A carregar valores de Finanças…';try{const {renderAgendaFinance}=await import('./agenda-financeiro.js?v=20261220-global-admin');if(request===financeRequest&&host.isConnected)await renderAgendaFinance(host,{day:G.selectedDayISO,clinicId:G.activeClinicId})}catch(err){if(request===financeRequest&&host.isConnected)host.textContent='Não foi possível carregar a faturação: '+err.message}}
+--- a/modules/agenda.js
++++ b/modules/agenda.js
+@@ -1,9 +1,10 @@
++import { hasVerifiedGlobalAdmin, hasSuperAdminUI } from "./global-admin-session.mjs?v=20261220-global-admin";
+ import { isMobileGC } from './mobile.js';
+-import { refreshAgendaMessages, paintPatientMessages } from './agenda-messages.js?v=20261216-week-tabs';
++import { refreshAgendaMessages, paintPatientMessages } from './agenda-messages.js?v=20261220-global-admin';
+ import { mountClinicPicker, normalizeClinicIds } from './clinic-picker.js';
+ import { assertNoBlock } from './agenda-disponibilidade.js';
+ import { styleAppointment } from './marcacao-visual.js';
+-import { appointmentCard, enhanceAgendaRows, selectAgendaRow } from './agenda-workspace.js?v=20261216-week-tabs';
++import { appointmentCard, enhanceAgendaRows, selectAgendaRow } from './agenda-workspace.js?v=20261220-global-admin';
+ /* ========================================================
+    AGENDA.JS — Agenda, Marcações, Calendário e Google Calendar
+    --------------------------------------------------------
+@@ -104,8 +105,8 @@
+   loadAppointmentsForRange, fetchPatientsByIds, fetchPatientById,
+   searchPatientsScoped, rpcCreatePatientForClinic,
+   APPT_TIME_COL_CANDIDATES, APPT_END_COL_CANDIDATES, pickFirstExisting
+-} from "./db.js?v=20261219-followup-transfer";
+-import { __gcIsAuthError, __gcForceSessionLock } from "./auth.js";
++} from "./db.js?v=20261220-global-admin";
++import { __gcIsAuthError, __gcForceSessionLock } from "./auth.js?v=20261220-global-admin";
+ import { verificarDiaAberto, abrirMiniModalCriarTurno } from "./dias-avulsos.js";
+ 
+ /* referência circular — openPatientViewModal vem de doente.js, injectado em runtime */
+@@ -874,7 +875,7 @@
+   }
+   const selIds = G.calSelectedClinicIds;
+   try {
+-    const { data: appts } = await loadAppointmentsForRange({ clinicId: null, startISO, endISO });
++    const { data: appts } = await loadAppointmentsForRange({ clinicId: null, startISO, endISO, includeOtherProviders: G.globalAgendaViewAll === true });
+     for (const a of (appts || [])) {
+       const col = a.start_at || a.starts_at || a.start_time || a.start_datetime || a.start;
+       if (!col) continue;
+@@ -1056,7 +1057,7 @@
+ 
+   let appts = [];
+   try {
+-    const { data } = await loadAppointmentsForRange({ clinicId: weekClinicId, startISO: weekRangeStart, endISO: weekRangeEnd });
++    const { data } = await loadAppointmentsForRange({ clinicId: weekClinicId, startISO: weekRangeStart, endISO: weekRangeEnd, includeOtherProviders: G.globalAgendaViewAll === true });
+     appts = (data || []).filter(row => _existingWeekSel || !Array.isArray(G.agendaClinicIds) || G.agendaClinicIds.includes(String(row.clinic_id)) || (!row.clinic_id && row.mode === "bloqueio"));
+   } catch (_) {}
+ 
+@@ -1682,35 +1683,59 @@
+ 
+   /* preencher select médico */
+   const mProvider = document.getElementById("mProvider");
++  const globalProviderControl = hasVerifiedGlobalAdmin(G);
++  let providerClinicLoaded = null, providerRequest = 0, selectableProviderIds = new Set();
+   if (mProvider) {
+-    const isSA   = String(G.role || "").toLowerCase() === "super_admin";
++    const isSA   = hasSuperAdminUI(G);
+     const isAdm  = String(G.role || "").toLowerCase() === "administrativo";
+     const myUid  = G.sessionUser?.id || "";
+ 
+     /* Médicos da clínica seleccionada */
+     async function fillProviders(clinicId) {
++      const request = ++providerRequest;
++      if (globalProviderControl) { providerClinicLoaded = null; selectableProviderIds = new Set(); mProvider.disabled = true; }
+       mProvider.innerHTML = `<option value="">A carregar…</option>`;
+       try {
+-        const { data } = await window.sb
++        const { data, error } = await window.sb
+           .from("clinic_members")
+           .select("user_id, display_name, profiles(nome_completo)")
+           .eq("clinic_id", clinicId)
+           .eq("is_active", true)
+           .in("role", ["medico", "super_admin"]);
++        if (globalProviderControl && (request !== providerRequest || mClinic?.value !== clinicId)) return;
++        if (globalProviderControl && error) throw error;
+         const lista = data || [];
++        if (globalProviderControl) {
++          providerClinicLoaded = clinicId;
++          selectableProviderIds = new Set(lista.map(m=>String(m.user_id)));
++        }
+         mProvider.innerHTML = lista.map(m => {
+           const nome = m.profiles?.nome_completo || m.display_name || m.user_id;
+           return `<option value="${escapeHtml(m.user_id)}">${escapeHtml(nome)}</option>`;
+         }).join("");
+-        /* Pré-seleccionar */
+-        if (isEdit && row?.provider_id) {
+-          mProvider.value = row.provider_id;
+-        } else if (!isAdm && myUid) {
+-          mProvider.value = myUid;
++        /* Pré-seleccionar — não atribuir ao gestor global um vínculo profissional inexistente. */
++        if (globalProviderControl) {
++          mProvider.insertAdjacentHTML("afterbegin", '<option value="">Selecionar médico</option>');
++          if (isEdit && row?.provider_id && row.clinic_id === clinicId) {
++            if (!selectableProviderIds.has(String(row.provider_id))) {
++              const historical = document.createElement("option");
++              historical.value = String(row.provider_id);
++              historical.textContent = "Prestador registado (sem vínculo ativo)";
++              mProvider.appendChild(historical);
++              selectableProviderIds.add(String(row.provider_id));
++            }
++            mProvider.value = row.provider_id;
++          } else {
++            mProvider.value = selectableProviderIds.has(String(myUid)) ? myUid : "";
++          }
++          mProvider.disabled = false;
++        } else {
++          if (isEdit && row?.provider_id) mProvider.value = row.provider_id;
++          else if (!isAdm && myUid) mProvider.value = myUid;
++          if (!isSA && !isAdm) mProvider.disabled = true;
+         }
+-        /* Médico normal não pode mudar */
+-        if (!isSA && !isAdm) mProvider.disabled = true;
+       } catch(e) {
++        if (globalProviderControl && request !== providerRequest) return;
+         mProvider.innerHTML = `<option value="">Erro ao carregar</option>`;
+       }
+     }
+@@ -2224,6 +2249,9 @@
+         +new Date(row?.start_at) !== +new Date(times.startAt) || +new Date(row?.end_at) !== +new Date(times.endAt);
+       if (scheduleChanged) await assertNoBlock(window.sb, {clinicId:mClinic.value,startAt:times.startAt,endAt:times.endAt,excludeId:isEdit?row?.id:null});
+ 
++      if (globalProviderControl && (!hasVerifiedGlobalAdmin(G) || providerClinicLoaded !== mClinic.value || !selectableProviderIds.has(String(mProvider?.value || "")))) {
++        throw new Error("Seleciona um médico efetivamente associado à clínica (ou mantém o prestador do registo existente).");
++      }
+       const tRes = await maybeTransferPatientToClinic({ patientId: pid, targetClinicId: mClinic.value });
+       if (tRes?.cancelled) { mMsg.style.color = "#b00020"; mMsg.textContent = "Operação cancelada (transferência não confirmada)."; btnSave.disabled = false; return; }
+ 
+@@ -2236,7 +2264,7 @@
+         notes: mNotes?.value?.trim() || null,
+         mode: "presencial",
+         meet_link: (proc === "Teleconsulta") ? (document.getElementById("mMeetLink")?.textContent?.trim() || null) : null,
+-        provider_id: document.getElementById("mProvider")?.value || G.sessionUser?.id || null,
++        provider_id: globalProviderControl ? mProvider.value : (document.getElementById("mProvider")?.value || G.sessionUser?.id || null),
+       };
+       if (payload.notes === "") payload.notes = null;
+       if (!isEdit && rescheduledFromId) payload.rescheduled_from_id = rescheduledFromId;
+@@ -2338,7 +2366,7 @@
+   setAgendaStatus("loading", "A carregar marcações…");
+ 
+   try {
+-    const loaded = await loadAppointmentsForRange({ clinicId, startISO: r.startISO, endISO: r.endISO });
++    const loaded = await loadAppointmentsForRange({ clinicId, startISO: r.startISO, endISO: r.endISO, includeOtherProviders: G.globalAgendaViewAll === true });
+     if (request !== agendaRefreshRequest) return;
+     const timeColUsed = loaded.timeColUsed;
+     const data = (loaded.data || []).filter(row => !Array.isArray(G.agendaClinicIds) || G.agendaClinicIds.includes(String(row.clinic_id)) || (G.agendaClinicIds.length > 0 && !row.clinic_id && row.mode === "bloqueio"));
+--- a/modules/auth.js
++++ b/modules/auth.js
+@@ -1,3 +1,4 @@
++import { hasVerifiedGlobalAdmin } from "./global-admin-session.mjs?v=20261220-global-admin";
+ /* ========================================================
+    AUTH.JS — Autenticação, Permissões e Sessão
+    --------------------------------------------------------
+@@ -59,13 +60,14 @@
+ /* ---- 01F.2 — fetchVisibleClinics ---- */
+ export async function fetchVisibleClinics() {
+   // Super admin vê todas as clínicas
+-  if (window.__GC_IS_SUPERADMIN__) {
++  if (window.__GC_IS_SUPERADMIN__ || hasVerifiedGlobalAdmin(G)) {
+     const { data, error } = await window.sb
+       .from("clinics")
+       .select("id, name, slug")
+       .order("name", { ascending: true });
+-    if (error) throw error;
+-    return Array.isArray(data) ? data : [];
++    if (!error) return Array.isArray(data) ? data : [];
++    // Preserve original legacy path; an unavailable new capability falls back to memberships.
++    if (window.__GC_IS_SUPERADMIN__) throw error;
+   }
+ 
+   // Todos os outros só vêem as clínicas a que pertencem
+--- a/modules/boot.js
++++ b/modules/boot.js
+@@ -1,10 +1,11 @@
+-import { loadMessages } from './agenda-messages.js?v=20261216-week-tabs';
+-import { renderReception } from './home-reception.js?v=20261216-week-tabs';
++import { refreshGlobalAdmin, resetGlobalAdmin, hasVerifiedGlobalAdmin, hasManagementUI } from "./global-admin-session.mjs?v=20261220-global-admin";
++import { loadMessages } from './agenda-messages.js?v=20261220-global-admin';
++import { renderReception } from './home-reception.js?v=20261220-global-admin';
+ import { mountMinhasMarcacoes } from './minhas-marcacoes.js?v=20261119-minhas-marcacoes';
+ import { canAccessExercise } from './exercicio/permissoes.js';
+ import { loadExerciseHome } from './exercicio/followup-home.js?v=20261219-percurso-clinico';
+ import { normalizeClinicIds } from './clinic-picker.js';
+-import { wireAgendaWorkspace } from './agenda-workspace.js?v=20261216-week-tabs';
++import { wireAgendaWorkspace } from './agenda-workspace.js?v=20261220-global-admin';
+ /**
+  * boot.js — Passo 7
+  * BLOCO 11B: Boot principal da aplicação
+@@ -15,12 +16,12 @@
+  */
+ 
+ import { G }                              from "./state.js";
+-import { fetchMyRole, fetchVisibleClinics } from "./auth.js";
+-import { fetchProcedureTypes, loadAppointmentsForRange } from "./db.js";
++import { fetchMyRole, fetchVisibleClinics } from "./auth.js?v=20261220-global-admin";
++import { fetchProcedureTypes, loadAppointmentsForRange } from "./db.js?v=20261220-global-admin";
+ import {
+   renderAppShell,
+   hydrateShellHeader
+-}                                          from "./shell.js?v=20261216-week-tabs";
++}                                          from "./shell.js?v=20261220-global-admin";
+ import {
+   clinicalHome,
+   setHomeDashboardPedidosOnline,
+@@ -33,24 +34,24 @@
+   setHomeAcompanhamentoUnificadoStats,
+   wireHomeAcompanhamentoUnificado,
+   renderHomeAcompanhamentoUnificado,
+-}                                          from "./home-dashboard.js?v=20261216-week-tabs";
++}                                          from "./home-dashboard.js?v=20261220-global-admin";
+ import {
+   setAgendaSubtitleForSelectedDay,
+   refreshAgenda,
+   renderClinicsSelect
+-}                                          from "./agenda.js?v=20261216-week-tabs";
+-import { openApptModal }                   from "./agenda.js?v=20261216-week-tabs";
+-import { openNewPatientMainModal }         from "./novo-doente.js";
++}                                          from "./agenda.js?v=20261220-global-admin";
++import { openApptModal }                   from "./agenda.js?v=20261220-global-admin";
++import { openNewPatientMainModal }         from "./novo-doente.js?v=20261220-global-admin";
+ import { openClinicalDiary }               from "./diario-clinico.js";
+-import { wireQuickPatientSearch }                      from "./pesquisa.js";
+-import { openCalendarOverlay, openWeekView }           from "./agenda.js?v=20261216-week-tabs";
++import { wireQuickPatientSearch }                      from "./pesquisa.js?v=20261220-global-admin";
++import { openCalendarOverlay, openWeekView }           from "./agenda.js?v=20261220-global-admin";
+ import { wireLogout, ensureAAL2, __gcForceSessionLock, __gcIsAuthError, __gcSessionLockActive } from "./session.js";
+ import { fmtDateISO, isoLocalDayRangeFromISODate } from "./helpers.js";
+ import { renderDoentePanorama } from "./doente-admin.js";
+-import { renderFinancas }                  from "./financas.js";
++import { renderFinancas }                  from "./financas.js?v=20261220-global-admin";
+ import { renderScopedFinancas }            from "./financas-profissional.js?v=20261205-f3";
+ import { renderGestao }                    from "./gestao.js?v=20261205-f3";
+-import { initGestaoAgenda }               from "./gestaoagenda.js?v=20261216-week-tabs";
++import { initGestaoAgenda }               from "./gestaoagenda.js?v=20261220-global-admin";
+ 
+ // Import dinâmico e versionado (não estático): evita que o browser/CDN sirva
+ // uma cópia antiga de prescricao.js depois de um deploy — mesmo problema que
+@@ -105,6 +106,65 @@
+     }
+ 
+     G.sessionUser = session.user;
++    resetGlobalAdmin(G);
++    let capabilityReady = false, capabilityInFlight = false, capabilityQueued = false;
++    let lastConfirmedGlobal = false, capabilityUncertain = false;
++    const syncGlobalCapability = async () => {
++      if (!capabilityReady || __gcSessionLockActive || !G.sessionUser?.id) return;
++      if (capabilityInFlight) { capabilityQueued = true; return; }
++      capabilityInFlight = true;
++      const uid = G.sessionUser.id;
++      const previous = lastConfirmedGlobal;
++      try {
++        const current = await refreshGlobalAdmin(G, window.sb);
++        if (__gcSessionLockActive || G.sessionUser?.id !== uid) return;
++        // Transport failure is not proof of revocation. New privileged controls fail
++        // closed; do not destroy unsaved clinical work because of a network hiccup.
++        if (G.globalAdminCapability?.verified !== true) {
++          capabilityUncertain ||= previous;
++          const toggle = document.getElementById("awAllProviders");
++          if (toggle) { toggle.setAttribute("aria-pressed","false"); toggle.textContent="As minhas consultas"; toggle.disabled=true; }
++          return;
++        }
++        const recovered = capabilityUncertain;
++        capabilityUncertain = false;
++        lastConfirmedGlobal = current;
++        if (previous === current && !recovered) return;
++        const toggle = document.getElementById("awAllProviders");
++        if (toggle) toggle.disabled = !current;
++        try {
++          G.clinics = await fetchVisibleClinics();
++        } catch (_) {
++          // A revoked capability cannot leave virtual clinic entries or cached records on screen.
++          const physical = new Set(window.__GC_MY_CLINIC_IDS__ || []);
++          G.clinics = (G.clinics || []).filter(c => physical.has(c.id));
++        }
++        if (__gcSessionLockActive || G.sessionUser?.id !== uid) return;
++        G.clinicsById = Object.fromEntries(G.clinics.map(c => [c.id,c]));
++        if (!G.clinicsById[G.activeClinicId]) G.activeClinicId = null;
++        if (!current) {
++          G.globalAgendaViewAll = false;
++          G.patientsById = {};
++          G.patientQuick = {lastResults: [], selected: null};
++          G.agenda = {rows: [], timeColUsed: "start_at"};
++          G.agendaClinicIds = (G.agendaClinicIds || []).filter(id => G.clinicsById[id]);
++          G.currentView = G.role === "administrativo" ? "gestaoagenda" : "agenda";
++          await renderCurrentView();
++        } else {
++          // Do not discard unfinished clinical work on a newly granted capability.
++          // The next normal navigation renders the additional options.
++          hydrateShellHeader();
++        }
++      } catch (error) {
++        console.warn("[GC] Falha ao atualizar capacidade global:", error?.message || error);
++      } finally {
++        capabilityInFlight = false;
++        if (capabilityQueued) { capabilityQueued = false; setTimeout(syncGlobalCapability, 0); }
++      }
++    };
++    const scheduleGlobalCapabilityCheck = () => {
++      if (capabilityReady) setTimeout(syncGlobalCapability, 0);
++    };
+ 
+     /* Limpar subscrição anterior */
+     try { G.authStateSubscription?.unsubscribe?.(); } catch {}
+@@ -117,12 +177,19 @@
+       const hasUser = !!(nextSession?.user);
+ 
+       if (!hasUser || ev === "SIGNED_OUT" || ev === "USER_DELETED" || ev === "TOKEN_EXPIRED") {
++        resetGlobalAdmin(G);
+         await __gcForceSessionLock("Sessão terminada. Volte a iniciar sessão para continuar.");
+         return;
+       }
+ 
+       if (["TOKEN_REFRESHED","SIGNED_IN","INITIAL_SESSION","USER_UPDATED"].includes(ev)) {
++        if (G.sessionUser?.id !== nextSession.user.id) {
++          resetGlobalAdmin(G);
++          setTimeout(() => __gcForceSessionLock("A conta mudou. Volte a iniciar sessão."), 0);
++          return;
++        }
+         G.sessionUser = nextSession.user;
++        if (ev === "TOKEN_REFRESHED" || ev === "USER_UPDATED") scheduleGlobalCapabilityCheck();
+       }
+     });
+ 
+@@ -136,8 +203,16 @@
+         const { data, error } = await window.sb.auth.getSession();
+         if (error || !data?.session) {
+           clearInterval(sessionCheckTimer);
++          resetGlobalAdmin(G);
+           await __gcForceSessionLock("Sessão expirada. Volte a iniciar sessão para continuar.");
++          return;
+         }
++        if (data.session.user?.id !== G.sessionUser?.id) {
++          resetGlobalAdmin(G);
++          await __gcForceSessionLock("A conta mudou. Volte a iniciar sessão.");
++          return;
++        }
++        scheduleGlobalCapabilityCheck();
+       } catch (_) {
+         clearInterval(sessionCheckTimer);
+         await __gcForceSessionLock("Sessão expirada. Volte a iniciar sessão para continuar.");
+@@ -151,6 +226,7 @@
+     /* Role */
+     try {
+       G.role = await fetchMyRole(G.sessionUser.id);
++      lastConfirmedGlobal = await refreshGlobalAdmin(G, window.sb);
+     } catch (e) {
+       if (__gcIsAuthError(e)) {
+         await __gcForceSessionLock("Sessão expirada durante a validação do utilizador.");
+@@ -184,6 +260,7 @@
+       G.currentView = "gestaoagenda";
+     }
+     await renderCurrentView();
++    capabilityReady = true;
+ 
+   // Verificar pendentes em background — sem bloquear o arranque
+   (async () => {
+@@ -340,13 +417,14 @@
+ 
+   /* Vista Financas */
+   if (view === "financas") {
+-    if (["super_admin","admin"].includes(String(G.role||"").toLowerCase())) await renderFinancas();
++    if (hasManagementUI(G)) await renderFinancas();
+     else await renderScopedFinancas();
+     return;
+   }
+ 
+   /* Vista Gestão */
+   if (view === "management") {
++    if (!hasManagementUI(G)) { G.currentView = "agenda"; return renderCurrentView(); }
+     await renderGestao();
+     return;
+   }
+@@ -463,12 +541,12 @@
+ 
+   /* Permissões */
+   const podeAgendar = ["super_admin","admin","medico","administrativo","fisioterapeuta"];
+-  if (btnNew && G.role && !podeAgendar.includes(String(G.role).toLowerCase())) {
++  if (btnNew && G.role && !hasVerifiedGlobalAdmin(G) && !podeAgendar.includes(String(G.role).toLowerCase())) {
+     btnNew.disabled = true;
+     btnNew.title    = "Sem permissão para criar marcações.";
+   }
+   const podeCriarDoente = ["super_admin","admin","medico","administrativo","fisioterapeuta"];
+-  if (btnNewPatientMain && G.role && !podeCriarDoente.includes(String(G.role).toLowerCase())) {
++  if (btnNewPatientMain && G.role && !hasVerifiedGlobalAdmin(G) && !podeCriarDoente.includes(String(G.role).toLowerCase())) {
+     btnNewPatientMain.disabled = true;
+     btnNewPatientMain.title    = "Sem permissão para criar doentes.";
+   }
+--- a/modules/db.js
++++ b/modules/db.js
+@@ -1,3 +1,4 @@
++import { canSeeOtherProviders } from "./global-admin-session.mjs?v=20261220-global-admin";
+ /* ========================================================
+    DB.JS — Queries Supabase
+    --------------------------------------------------------
+@@ -72,7 +73,7 @@
+ /* ==== 02B — Load da agenda ==== */
+ 
+ /* ---- 02B.1 — loadAppointmentsForRange ---- */
+-export async function loadAppointmentsForRange({ clinicId, startISO, endISO }) {
++export async function loadAppointmentsForRange({ clinicId, startISO, endISO, includeOtherProviders = false }) {
+   let lastErr = null;
+ 
+   for (const col of APPT_TIME_COL_CANDIDATES) {
+@@ -93,7 +94,7 @@
+       // role ainda não carregado / null) vê só as suas próprias consultas.
+       const _role = String(window.G?.role || "").toLowerCase();
+       const _uid  = window.G?.sessionUser?.id || null;
+-      const isKnownAdmin = ["super_admin", "admin", "administrativo"].includes(_role);
++      const isKnownAdmin = canSeeOtherProviders(window.G, includeOtherProviders);
+       if (!isKnownAdmin && _uid) {
+         q = q.or(`provider_id.eq.${_uid},mode.eq.bloqueio,provider_id.is.null`);
+       }
+--- a/modules/doente.js
++++ b/modules/doente.js
+@@ -38,15 +38,15 @@
+   fmtTime,
+   normalizeDigits,
+ } from "./helpers.js";
+-import { closeModalRoot, ensurePatientActiveInClinic } from "./agenda.js?v=2026-10-06-agenda-messages-v1";
+-import { rpcCreatePatientForClinic } from "./db.js";
++import { closeModalRoot, ensurePatientActiveInClinic } from "./agenda.js?v=20261220-global-admin";
++import { rpcCreatePatientForClinic } from "./db.js?v=20261220-global-admin";
+ import { examsUiState, buildExamRequestHtml } from "./exames.js";
+ import { analisesUiState, openAnalisesPanel, closeAnalisesPanel } from "./analises.js";
+ import { evolucaoUiState, openEvolucaoPanel, closeEvolucaoPanel } from "./evolucao.js";
+ import { checkConsentStatus, checkConsentPrinted } from "./consentimentos.js";
+ import { openConsentHub } from "./consentimentos_hub.js";
+ import { openExameObjectivoMenu, openExameObjectivoForm } from "./exame-objectivo.js";
+-import { openNewPatientMainModal } from "./novo-doente.js?v=2026-10-08-pdf-nomes";
++import { openNewPatientMainModal } from "./novo-doente.js?v=20261220-global-admin";
+ import { buildReportShell } from "./relatorios/_shared/report-shell.js";
+ import { openPrpViscoPanel, closePrpViscoPanel } from "./relatorios/prp-visco.js";
+ 
+@@ -7167,4 +7167,4 @@
+ export {
+   openPatientViewModal,
+ };
+-export { openNewPatientMainModal } from "./novo-doente.js?v=2026-10-08-pdf-nomes";
++export { openNewPatientMainModal } from "./novo-doente.js?v=20261220-global-admin";
+--- a/modules/faturacao-web.js
++++ b/modules/faturacao-web.js
+@@ -2,8 +2,8 @@
+ import { emissaoMensalEmAtraso } from './faturacao-mensal.js';
+ import { escapeHtml as e } from './helpers.js';
+ import { emailURL } from './agenda-contactos.js';
+-import { loadFinanceForAgenda } from './financas.js';
+-import { appointmentsFor, historyFor } from './agenda-financeiro.js';
++import { loadFinanceForAgenda } from './financas.js?v=20261220-global-admin';
++import { appointmentsFor, historyFor } from './agenda-financeiro.js?v=20261220-global-admin';
+ import { buildRequest, euro, isSent, lisbonDay, monthBounds, sentForRecord } from './agenda-fecho-model.js';
+ 
+ import {attachmentEmail, downloadFile} from './agenda-documentos-envio.js';
+--- a/modules/financas.js
++++ b/modules/financas.js
+@@ -1,3 +1,4 @@
++import { hasSuperAdminUI } from "./global-admin-session.mjs?v=20261220-global-admin";
+ /* ========================================================
+    FINANCAS.JS — Gestão Financeira
+    --------------------------------------------------------
+@@ -38,7 +39,7 @@
+ import { buildMonthlyInvoice, monthlyInvoiceText, monthlyInvoiceHTML, internalActivityBody, emissaoMensalEmAtraso } from "./faturacao-mensal.js";
+ import { renderRendimentosDashboard, buildReciboMensalHTML, renderEstadoFaturacao } from "./rendimentos-dashboard.js?v=20261217-doc-states";
+ import { escapeHtml } from "./helpers.js";
+-import { canViewAgendaFinance } from "./agenda-permissoes.js";
++import { canViewAgendaFinance } from "./agenda-permissoes.js?v=20261220-global-admin";
+ 
+ /* ==== FA — Queries Supabase ==== */
+ 
+@@ -1555,8 +1556,8 @@
+   return renderRendimentosDashboard({
+     clinicas: porClinica, entidades, registos: registosFiltrados,
+     tarefas: tarefasFaturacao, consultasAgenda: ctx.consultasAgenda, agendaClinica: ctx.agendaClinica, estadoAgenda: ctx.estadoAgenda, presencas, entidadesAtividade: ctx.externalBilling, reconciliacao: ctx.reconciliacao, periodoHTML: periodBarHTML, periodoLabel: navLabel,
+-    eur: pgEur, escape: escapeHtml, contaParaTotal, selecao: selecaoDashboard, mes, ano, anoAnalise: modoAtivo==="ano" ? Number(periodoIni.slice(0,4)) : null, classificarAto, faturacaoWeb: canViewAgendaFinance(G.role),
+-    todasEntidades: ctx.dashboard && canViewAgendaFinance(G.role), fechoAnterior: ctx.fechoAnterior || null,
++    eur: pgEur, escape: escapeHtml, contaParaTotal, selecao: selecaoDashboard, mes, ano, anoAnalise: modoAtivo==="ano" ? Number(periodoIni.slice(0,4)) : null, classificarAto, faturacaoWeb: canViewAgendaFinance(G.role, G),
++    todasEntidades: ctx.dashboard && canViewAgendaFinance(G.role, G), fechoAnterior: ctx.fechoAnterior || null,
+   });
+ }
+ 
+@@ -2503,7 +2504,7 @@
+     /* FASE 3.2 — Dashboard Rendimentos: mesmo padrão de despacho do
+        Panorama Geral (FASE 2A) — só é construído quando a vista "novo"
+        está activa. Mesmo ctx (mesmo período, mesmas entidades/registos). */
+-    const canCreateExternal = String(G.role || "").toLowerCase()==="super_admin";
++    const canCreateExternal = hasSuperAdminUI(G);
+     const monthParts = new Intl.DateTimeFormat("en-US",{
+       timeZone:"Europe/Lisbon",year:"numeric",month:"2-digit",
+     }).formatToParts(new Date());
+@@ -2516,7 +2517,7 @@
+     // mês anterior com a fonte de cálculo dos honorários do período selecionado.
+     let fechoAnterior = null;
+     if (vistaGeral === "novo" && vistaDashboard === "dashboard" && !selecaoDashboard.entidadeId
+-        && modoAtivo === "mes" && canViewAgendaFinance(G.role)) {
++        && modoAtivo === "mes" && canViewAgendaFinance(G.role, G)) {
+       const d = new Date(Date.UTC(ano,mes-2,1));
+       const anoFecho = d.getUTCFullYear(), mesFecho = d.getUTCMonth()+1;
+       const key = d.toISOString().slice(0,7);
+@@ -2553,10 +2554,10 @@
+       && entidadeDia && !selecaoDashboard.dia && !selecaoDashboard.pendencias;
+     let estadoAgenda = entidadeDia?.clinic_id ? "indisponivel" : "sem-agenda";
+     if (vistaGeral === "novo" && vistaDashboard === "dashboard" && !selecaoDashboard.dia
+-        && !selecaoDashboard.pendencias && canViewAgendaFinance(G.role) && entidadeDia?.clinic_id
++        && !selecaoDashboard.pendencias && canViewAgendaFinance(G.role, G) && entidadeDia?.clinic_id
+         && (resumoAnualClinica || ["João Morais Web", "Athletix"].includes(entidadeDia.nome))) {
+       try {
+-        const { appointmentsFor } = await import("./agenda-financeiro.js");
++        const { appointmentsFor } = await import("./agenda-financeiro.js?v=20261220-global-admin");
+         const bounds = monthBounds(`${ano}-${String(mes).padStart(2, "0")}-01`);
+         const marcacoes = await appointmentsFor(periodoIni || bounds.start, periodoFim || bounds.end, [entidadeDia.clinic_id],
+           {includePatientName:Boolean(resumoAnualClinica)});
+@@ -2591,7 +2592,7 @@
+   <button id="btnVistaPanoramaGeral" style="font-family:inherit;font-size:12px;font-weight:600;padding:6px 14px;border-radius:8px;border:0.5px solid #e2e8f0;cursor:pointer;${vistaDashboard === "panorama" ? "background:#0f2d52;color:#fff;border-color:#0f2d52;" : "background:#fff;color:#0f2d52;"}">Panorama Geral</button>
+   <button id="btnVistaExternas" class="gc-btn" aria-pressed="${vistaDashboard === "externas"}" style="${vistaDashboard === "externas" ? "background:#0f2d52;color:#fff" : ""}">Outras Clínicas/Atividades</button>
+   <button id="btnVistaReconciliacao" class="gc-btn" aria-pressed="${vistaDashboard === "reconciliacao"}" style="${vistaDashboard === "reconciliacao" ? "background:#0f2d52;color:#fff" : ""}">Reconciliação mensal</button>
+-  ${canViewAgendaFinance(G.role) ? `<button id="btnVistaFaturacao" class="gc-btn" aria-pressed="${vistaDashboard === "faturacao"}" style="${vistaDashboard === "faturacao" ? "background:#0f2d52;color:#fff" : ""}">Faturação</button>` : ""}
++  ${canViewAgendaFinance(G.role, G) ? `<button id="btnVistaFaturacao" class="gc-btn" aria-pressed="${vistaDashboard === "faturacao"}" style="${vistaDashboard === "faturacao" ? "background:#0f2d52;color:#fff" : ""}">Faturação</button>` : ""}
+ </div>`;
+ 
+     /* FASE 2A.1 — barra de alternância construída mas NÃO incluída no
+@@ -2615,7 +2616,7 @@
+ 
+     const faturacaoDia = content.querySelector("[data-rd-faturacao-dia]");
+     if (faturacaoDia) {
+-      import("./faturacao-web.js").then(({renderFaturacao})=>{
++      import("./faturacao-web.js?v=20261220-global-admin").then(({renderFaturacao})=>{
+         if (faturacaoDia.isConnected) renderFaturacao(faturacaoDia,null,{
+           day:faturacaoDia.dataset.rdFaturacaoDia, dailyClinic:faturacaoDia.dataset.clinicaFaturacao,
+         });
+@@ -2635,7 +2636,7 @@
+           faturacao.textContent = openLabel;
+           return;
+         }
+-        const {renderFaturacao} = await import("./faturacao-web.js");
++        const {renderFaturacao} = await import("./faturacao-web.js?v=20261220-global-admin");
+         if (!faturacao.isConnected) return;
+         host.hidden = false;
+         faturacao.setAttribute("aria-expanded","true");
+@@ -2914,7 +2915,7 @@
+     // Ações do mês anterior: nunca utilizar o array de registos do mês atual.
+     content.querySelectorAll("[data-rd-fecho-pdf-dia]").forEach(btn=>{
+       btn.addEventListener("click",()=>{
+-        if (!fechoAnterior || fechoAnterior.erro || !canViewAgendaFinance(G.role)) return;
++        if (!fechoAnterior || fechoAnterior.erro || !canViewAgendaFinance(G.role, G)) return;
+         const id=btn.dataset.rdFechoEntity, day=btn.dataset.rdFechoPdfDia;
+         const ent=entidades.find(e=>e.id===id);
+         if (!ent || !day.startsWith(fechoAnterior.key+"-") || ["João Morais Web","Athletix"].includes(ent.nome)) return;
+@@ -2932,13 +2933,13 @@
+         };
+       }
+       async function openUnified(ent,mode,f,day = "",monthlyHost = null) {
+-        if (!canViewAgendaFinance(G.role) || !inlinePanel.isConnected) return;
++        if (!canViewAgendaFinance(G.role, G) || !inlinePanel.isConnected) return;
+         const e=escapeHtml, source=sourceFor(ent,f);
+         const special=["João Morais Web","Athletix"].includes(ent.nome);
+         const host = monthlyHost || inlinePanel.querySelector("[data-rd-close-host]");
+         host.innerHTML = '<div data-unified-body></div>';
+         const body = host.firstElementChild;
+-        const alive = () => body.isConnected && !body.closest("[hidden]") && canViewAgendaFinance(G.role);
++        const alive = () => body.isConnected && !body.closest("[hidden]") && canViewAgendaFinance(G.role, G);
+         try{
+           if(mode==="activity"){
+             const model=day ? null : buildMonthlyInvoice({entidade:ent,...source,entidades,mes:f.key,contaParaTotal,classificarAto});
+@@ -2959,7 +2960,7 @@
+             body.textContent="A carregar os dias de faturação…";
+             let bookings = agendaClinica;
+             if (estadoAgenda !== "ok") {
+-              const {appointmentsFor}=await import("./agenda-financeiro.js");
++              const {appointmentsFor}=await import("./agenda-financeiro.js?v=20261220-global-admin");
+               const bounds=monthBounds(f.key+"-01");
+               bookings=ent.clinic_id?await appointmentsFor(bounds.start,bounds.end,[ent.clinic_id]):[];
+             }
+@@ -2988,7 +2989,7 @@
+               dayActions.replaceChildren();
+               daily.textContent="A carregar…";
+               try{
+-                const {renderFaturacao}=await import("./faturacao-web.js");
++                const {renderFaturacao}=await import("./faturacao-web.js?v=20261220-global-admin");
+                 if(alive()&&run===dayVersion)renderFaturacao(daily,null,{day:selected,dailyClinic:ent.nome==="Athletix"?"athletix":"joao-morais-web",acoesNaClinica:true,dayTools,dayActions});
+               }catch(error){if(alive()&&run===dayVersion)daily.textContent="Não foi possível abrir o circuito de faturação.";}
+             };
+@@ -3128,7 +3129,7 @@
+       yearChart.querySelectorAll("[data-rd-unified]").forEach(btn=>{
+         btn.addEventListener("click",()=>{
+           const {rdUnified:mode,rdUnifiedMonth:key,rdUnifiedDay:day=""} = btn.dataset;
+-          if (!canViewAgendaFinance(G.role) || !resumoAnualClinica || btn.closest("[hidden]")
++          if (!canViewAgendaFinance(G.role, G) || !resumoAnualClinica || btn.closest("[hidden]")
+               || !["billing","activity"].includes(mode) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(key)
+               || key.slice(0,4)!==periodoIni.slice(0,4) || (day && !day.startsWith(key+"-"))) return;
+           const month = btn.closest(".rd-year-month");
+@@ -3167,14 +3168,14 @@
+       closeoutDialog.addEventListener("close",()=>{if(closeoutDialog.isConnected) render();});
+       content.querySelectorAll("[data-rd-fecho-circuito]").forEach(btn=>{
+         btn.addEventListener("click",async()=>{
+-          if (!fechoAnterior || fechoAnterior.erro || !canViewAgendaFinance(G.role)) return;
++          if (!fechoAnterior || fechoAnterior.erro || !canViewAgendaFinance(G.role, G)) return;
+           const day=btn.dataset.rdFechoDay, clinic=btn.dataset.rdFechoClinic;
+           if (!day.startsWith(fechoAnterior.key+"-") || !["athletix","joao-morais-web"].includes(clinic)) return;
+           const host=closeoutDialog.querySelector("[data-rd-close-host]");
+           host.textContent="A carregar a faturação do dia…";
+           closeoutDialog.showModal();
+           try {
+-            const {renderFaturacao}=await import("./faturacao-web.js");
++            const {renderFaturacao}=await import("./faturacao-web.js?v=20261220-global-admin");
+             if (closeoutDialog.isConnected && closeoutDialog.open) renderFaturacao(host,null,{
+               day,dailyClinic:btn.dataset.rdFechoCircuito==="movements"?"":clinic
+             });
+@@ -3218,7 +3219,7 @@
+        registos_financeiros.financial_status nem nos valores do Dashboard. */
+     content.querySelectorAll(".dash-fat-btn").forEach(btn => {
+       btn.addEventListener("click", async () => {
+-        if (btn.dataset.rdFechoConfirm && (!canViewAgendaFinance(G.role) || !window.confirm(btn.dataset.rdFechoConfirm+"?"))) return;
++        if (btn.dataset.rdFechoConfirm && (!canViewAgendaFinance(G.role, G) || !window.confirm(btn.dataset.rdFechoConfirm+"?"))) return;
+         btn.disabled = true;
+         try {
+           await gravarEstadoFaturacao({
+@@ -3541,7 +3542,7 @@
+     /* Estado presenças — recibo */
+     content.querySelectorAll(".btnPresEstado").forEach(btn => {
+       btn.addEventListener("click", async () => {
+-        if (btn.dataset.rdFechoConfirm && (!canViewAgendaFinance(G.role) || !window.confirm(btn.dataset.rdFechoConfirm+"?"))) return;
++        if (btn.dataset.rdFechoConfirm && (!canViewAgendaFinance(G.role, G) || !window.confirm(btn.dataset.rdFechoConfirm+"?"))) return;
+         const pid = btn.dataset.pid;
+         const fs  = btn.dataset.fs;
+         const next = fs === "normal" ? "recibo_enviado" : "recibo_enviado";
+@@ -3554,7 +3555,7 @@
+     /* Estado presenças — pago */
+     content.querySelectorAll(".btnPresEstado2").forEach(btn => {
+       btn.addEventListener("click", async () => {
+-        if (btn.dataset.rdFechoConfirm && (!canViewAgendaFinance(G.role) || !window.confirm(btn.dataset.rdFechoConfirm+"?"))) return;
++        if (btn.dataset.rdFechoConfirm && (!canViewAgendaFinance(G.role, G) || !window.confirm(btn.dataset.rdFechoConfirm+"?"))) return;
+         const pid = btn.dataset.pid;
+         const fs  = btn.dataset.fs;
+         const next = fs === "pago" ? "pago" : "pago";
+--- a/modules/gestaoagenda.js
++++ b/modules/gestaoagenda.js
+@@ -1,3 +1,4 @@
++import { hasSuperAdminUI } from "./global-admin-session.mjs?v=20261220-global-admin";
+ import { mountClinicPicker, normalizeClinicIds } from './clinic-picker.js';
+ import { modalStyles } from './marcacao-visual.js';
+ import { openScheduleModal, overlaps } from './agenda-disponibilidade.js';
+@@ -8,8 +9,8 @@
+ 
+ import { G, STATUS_OPTIONS, statusMeta } from "./state.js";
+ import { escapeHtml } from "./helpers.js";
+-import { openApptModal, renderQuickPatientResults, openPatientFeedFromAny } from "./agenda.js?v=20261216-week-tabs";
+-import { searchPatientsScoped } from "./db.js";
++import { openApptModal, renderQuickPatientResults, openPatientFeedFromAny } from "./agenda.js?v=20261220-global-admin";
++import { searchPatientsScoped } from "./db.js?v=20261220-global-admin";
+ import { openConsentHub } from "./consentimentos_hub.js";
+ 
+ const GCAL_WORKER_URL = window.__GC_GCAL_WORKER_URL__ || "";
+@@ -483,7 +484,7 @@
+   const scope = gaScope();
+   const el = document.getElementById("gaPadroesFixos");
+   if (!el) return;
+-  const isSuperAdmin = String(G.role||"").toLowerCase() === "super_admin";
++  const isSuperAdmin = hasSuperAdminUI(G);
+   if (!isSuperAdmin) { el.style.display = "none"; return; }
+   const clinicId = _state.selectedClinicId;
+   const horarios = (_state.horarios||[]).filter(h => !clinicId || h.clinic_id === clinicId);
+--- /dev/null
++++ b/modules/global-admin-session.mjs
+@@ -0,0 +1,47 @@
++/* Independent, server-verified capability. UI hints only; all mutations require RLS/RPC authorization. */
++const empty = userId => ({userId: userId ?? null, verified: false, allowed: false});
++export const resetGlobalAdmin = state => {
++  state.globalAdminCapability = empty(state.sessionUser?.id);
++  state.globalAdminCheckToken = Symbol("reset");
++  state.globalAgendaViewAll = false;
++};
++export const hasVerifiedGlobalAdmin = state => {
++  const c = state?.globalAdminCapability;
++  return !!state?.sessionUser?.id && c?.userId === state.sessionUser.id && c.verified === true && c.allowed === true;
++};
++export const hasSuperAdminUI = state => String(state?.role ?? '').toLowerCase() === 'super_admin' || hasVerifiedGlobalAdmin(state);
++export const hasManagementUI = state => String(state?.role ?? '').toLowerCase() === 'admin' || hasSuperAdminUI(state);
++export const canSeeOtherProviders = (state,explicit=false) =>
++  ["super_admin","admin","administrativo"].includes(String(state?.role ?? "").toLowerCase()) ||
++  (explicit === true && state?.globalAgendaViewAll === true && hasVerifiedGlobalAdmin(state));
++export async function refreshGlobalAdmin(state,sb,{timeoutMs=1200}={}) {
++  const userId = state.sessionUser?.id;
++  const previous = hasVerifiedGlobalAdmin(state) && state.globalAgendaViewAll === true;
++  // Do not briefly disable previously verified controls during routine rechecks.
++  // Identity mismatch and missing RPC still fail closed.
++  if (!hasVerifiedGlobalAdmin(state)) state.globalAdminCapability = empty(userId);
++  const marker = state.globalAdminCheckToken = Symbol("check");
++  if (!userId || !sb || typeof sb.rpc !== 'function') {
++    state.globalAdminCapability = empty(userId); state.globalAgendaViewAll=false; return false;
++  }
++  // Old sessions and concurrent calls cannot overwrite a newer capability.
++  let timer;
++  try {
++    const reply = await Promise.race([
++      Promise.resolve().then(()=>sb.rpc('gc_my_global_admin')),
++      new Promise(resolve=>{timer=setTimeout(()=>resolve(null),timeoutMs);})
++    ]);
++    if (state.globalAdminCheckToken!==marker || state.sessionUser?.id!==userId) return false;
++    if (reply && !reply.error && typeof reply.data==='boolean') {
++      state.globalAdminCapability={userId,verified:true,allowed:reply.data};
++      state.globalAgendaViewAll=reply.data && previous;
++      return reply.data;
++    }
++  } catch { /* Missing/unavailable RPC: retain existing privileges, fail closed for the new capability. */ }
++  finally {clearTimeout(timer);}
++  if (state.globalAdminCheckToken===marker && state.sessionUser?.id===userId) {
++    state.globalAdminCapability = empty(userId);
++    state.globalAgendaViewAll=false;
++  }
++  return false;
++}
+--- a/modules/home-dashboard.js
++++ b/modules/home-dashboard.js
+@@ -1,5 +1,5 @@
+-import { messagesHTML } from './agenda-messages.js?v=20261216-week-tabs';
+-import { receptionHtml } from './home-reception.js?v=20261216-week-tabs';
++import { messagesHTML } from './agenda-messages.js?v=20261220-global-admin';
++import { receptionHtml } from './home-reception.js?v=20261220-global-admin';
+ import { G } from './state.js';
+ import { canAccessExercise } from './exercicio/permissoes.js';
+ import { mountClinicPicker } from './clinic-picker.js';
+--- a/modules/home-reception.js
++++ b/modules/home-reception.js
+@@ -1,7 +1,7 @@
+-import { paintPatientMessages } from './agenda-messages.js?v=20261216-week-tabs';
++import { paintPatientMessages } from './agenda-messages.js?v=20261220-global-admin';
+ import {G,statusMeta} from './state.js';
+ import {escapeHtml as e,fmtDateISO,isoLocalDayRangeFromISODate} from './helpers.js';
+-import {loadAppointmentsForRange} from './db.js';
++import {loadAppointmentsForRange} from './db.js?v=20261220-global-admin';
+ import {resourceURL} from './agenda-documentos.js';
+ 
+ const date = value => value ? new Date(value).toLocaleDateString('pt-PT') : '—';
+--- a/modules/novo-doente.js
++++ b/modules/novo-doente.js
+@@ -2,9 +2,9 @@
+ import { stylePatient } from './marcacao-visual.js';
+ import { UI } from "./config.js";
+ import { G } from "./state.js";
+-import { closeModalRoot } from "./agenda.js?v=20261219-followup-transfer";
++import { closeModalRoot } from "./agenda.js?v=20261220-global-admin";
+ import { escapeHtml, normalizeDigits } from "./helpers.js";
+-import { findPatientDuplicateCandidates, rpcCreatePatientForClinic } from "./db.js?v=20261219-followup-transfer";
++import { findPatientDuplicateCandidates, rpcCreatePatientForClinic } from "./db.js?v=20261220-global-admin";
+ 
+ /* ========================================================
+    NOVO DOENTE — Modal da página inicial
+--- a/modules/pesquisa.js
++++ b/modules/pesquisa.js
+@@ -18,9 +18,9 @@
+   parseISODateToLocalStart,
+   escapeHtml
+ } from "./helpers.js";
+-import { setAgendaSubtitleForSelectedDay, refreshAgenda } from "./agenda.js?v=2026-10-06-agenda-messages-v1";
+-import { searchPatientsScoped } from "./db.js";
+-import { renderQuickPatientResults } from "./agenda.js?v=2026-10-06-agenda-messages-v1";
++import { setAgendaSubtitleForSelectedDay, refreshAgenda } from "./agenda.js?v=20261220-global-admin";
++import { searchPatientsScoped } from "./db.js?v=20261220-global-admin";
++import { renderQuickPatientResults } from "./agenda.js?v=20261220-global-admin";
+ 
+ /* ====================================================================
+    BLOCO 08A — Wiring da pesquisa rápida
+--- a/modules/shell.js
++++ b/modules/shell.js
+@@ -1,3 +1,4 @@
++import { hasManagementUI } from "./global-admin-session.mjs?v=20261220-global-admin";
+ import { installMobileStyles, wireMobileNavigation, canLeaveClinicalPanel } from './mobile.js?v=20261110-clinico';
+ import { canAccessExercise } from './exercicio/permissoes.js';
+ /* ========================================================
+@@ -10,11 +11,11 @@
+       03G.1  hydrateShellHeader()
+    ======================================================== */
+ 
+-import { agendaWorkspaceHTML } from './agenda-workspace.js?v=20261216-week-tabs';
++import { agendaWorkspaceHTML } from './agenda-workspace.js?v=20261220-global-admin';
+ import { G } from "./state.js";
+ import { UI } from "./config.js";
+ import { injectDesignSystem } from "./ui.js";
+-import { homeDashboardHtml, homeDashboardStyles, wireHomeDashboard } from "./home-dashboard.js?v=20261216-week-tabs";
++import { homeDashboardHtml, homeDashboardStyles, wireHomeDashboard } from "./home-dashboard.js?v=20261220-global-admin";
+ 
+ /* ==== 03F — Render shell (HTML + CSS) ==== */
+ 
+@@ -22,7 +23,7 @@
+ export function renderAppShell() {
+   injectDesignSystem();
+   installMobileStyles();
+-  const canSeeManagement = ["super_admin", "admin"].includes(String(G.role || "").toLowerCase());
++  const canSeeManagement = hasManagementUI(G);
+   const canSeeEarnings = canSeeManagement || ["medico","administrativo","fisioterapeuta"].includes(String(G.role || "").toLowerCase());
+   if (String(G.currentView || "").toLowerCase().startsWith("exercicio") && !canAccessExercise()) G.currentView = "agenda";
+   const currentView = String(G.currentView || "agenda").toLowerCase();

@@ -1,0 +1,2 @@
+# GC — branch exclusivamente de ensaio (não fundir)
+Este ramo é intencionalmente separado do programa clínico. Não publica nem executa o GC. O workflow obtém a revisão pública auditada, aplica o patch frontend e ensaia os módulos reais em Chromium com um SDK inteiramente fictício, bloqueando pedidos externos pelo browser. Não contém dados clínicos, credenciais, código SQL privado, configurações de produção ou instruções de deployment. Não fazer merge deste ramo na main.
