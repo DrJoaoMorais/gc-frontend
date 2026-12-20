@@ -38,15 +38,15 @@ import {
   fmtTime,
   normalizeDigits,
 } from "./helpers.js";
-import { closeModalRoot, ensurePatientActiveInClinic } from "./agenda.js?v=2026-10-06-agenda-messages-v1";
-import { rpcCreatePatientForClinic } from "./db.js";
+import { closeModalRoot, ensurePatientActiveInClinic } from "./agenda.js?v=20261220-global-admin";
+import { rpcCreatePatientForClinic } from "./db.js?v=20261220-global-admin";
 import { examsUiState, buildExamRequestHtml } from "./exames.js";
 import { analisesUiState, openAnalisesPanel, closeAnalisesPanel } from "./analises.js";
 import { evolucaoUiState, openEvolucaoPanel, closeEvolucaoPanel } from "./evolucao.js";
 import { checkConsentStatus, checkConsentPrinted } from "./consentimentos.js";
 import { openConsentHub } from "./consentimentos_hub.js";
 import { openExameObjectivoMenu, openExameObjectivoForm } from "./exame-objectivo.js";
-import { openNewPatientMainModal } from "./novo-doente.js?v=2026-10-08-pdf-nomes";
+import { openNewPatientMainModal } from "./novo-doente.js?v=20261220-global-admin";
 import { buildReportShell } from "./relatorios/_shared/report-shell.js";
 import { openPrpViscoPanel, closePrpViscoPanel } from "./relatorios/prp-visco.js";
 
@@ -7167,4 +7167,4 @@ function selSens(el) {
 export {
   openPatientViewModal,
 };
-export { openNewPatientMainModal } from "./novo-doente.js?v=2026-10-08-pdf-nomes";
+export { openNewPatientMainModal } from "./novo-doente.js?v=20261220-global-admin";

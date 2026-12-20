@@ -1,3 +1,4 @@
+import { canSeeOtherProviders } from "./global-admin-session.mjs?v=20261220-global-admin";
 /* ========================================================
    DB.JS — Queries Supabase
    --------------------------------------------------------
@@ -72,7 +73,7 @@ export function pickFirstExisting(obj, candidates) {
 /* ==== 02B — Load da agenda ==== */
 
 /* ---- 02B.1 — loadAppointmentsForRange ---- */
-export async function loadAppointmentsForRange({ clinicId, startISO, endISO }) {
+export async function loadAppointmentsForRange({ clinicId, startISO, endISO, includeOtherProviders = false }) {
   let lastErr = null;
 
   for (const col of APPT_TIME_COL_CANDIDATES) {
@@ -93,7 +94,7 @@ export async function loadAppointmentsForRange({ clinicId, startISO, endISO }) {
       // role ainda não carregado / null) vê só as suas próprias consultas.
       const _role = String(window.G?.role || "").toLowerCase();
       const _uid  = window.G?.sessionUser?.id || null;
-      const isKnownAdmin = ["super_admin", "admin", "administrativo"].includes(_role);
+      const isKnownAdmin = canSeeOtherProviders(window.G, includeOtherProviders);
       if (!isKnownAdmin && _uid) {
         q = q.or(`provider_id.eq.${_uid},mode.eq.bloqueio,provider_id.is.null`);
       }

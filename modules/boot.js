@@ -1,10 +1,11 @@
-import { loadMessages } from './agenda-messages.js?v=20261216-week-tabs';
-import { renderReception } from './home-reception.js?v=20261216-week-tabs';
+import { refreshGlobalAdmin, resetGlobalAdmin, hasVerifiedGlobalAdmin, hasManagementUI } from "./global-admin-session.mjs?v=20261220-global-admin";
+import { loadMessages } from './agenda-messages.js?v=20261220-global-admin';
+import { renderReception } from './home-reception.js?v=20261220-global-admin';
 import { mountMinhasMarcacoes } from './minhas-marcacoes.js?v=20261119-minhas-marcacoes';
 import { canAccessExercise } from './exercicio/permissoes.js';
 import { loadExerciseHome } from './exercicio/followup-home.js?v=20261219-percurso-clinico';
 import { normalizeClinicIds } from './clinic-picker.js';
-import { wireAgendaWorkspace } from './agenda-workspace.js?v=20261216-week-tabs';
+import { wireAgendaWorkspace } from './agenda-workspace.js?v=20261220-global-admin';
 /**
  * boot.js — Passo 7
  * BLOCO 11B: Boot principal da aplicação
@@ -15,12 +16,12 @@ import { wireAgendaWorkspace } from './agenda-workspace.js?v=20261216-week-tabs'
  */
 
 import { G }                              from "./state.js";
-import { fetchMyRole, fetchVisibleClinics } from "./auth.js";
-import { fetchProcedureTypes, loadAppointmentsForRange } from "./db.js";
+import { fetchMyRole, fetchVisibleClinics } from "./auth.js?v=20261220-global-admin";
+import { fetchProcedureTypes, loadAppointmentsForRange } from "./db.js?v=20261220-global-admin";
 import {
   renderAppShell,
   hydrateShellHeader
-}                                          from "./shell.js?v=20261216-week-tabs";
+}                                          from "./shell.js?v=20261220-global-admin";
 import {
   clinicalHome,
   setHomeDashboardPedidosOnline,
@@ -33,24 +34,24 @@ import {
   setHomeAcompanhamentoUnificadoStats,
   wireHomeAcompanhamentoUnificado,
   renderHomeAcompanhamentoUnificado,
-}                                          from "./home-dashboard.js?v=20261216-week-tabs";
+}                                          from "./home-dashboard.js?v=20261220-global-admin";
 import {
   setAgendaSubtitleForSelectedDay,
   refreshAgenda,
   renderClinicsSelect
-}                                          from "./agenda.js?v=20261216-week-tabs";
-import { openApptModal }                   from "./agenda.js?v=20261216-week-tabs";
-import { openNewPatientMainModal }         from "./novo-doente.js";
+}                                          from "./agenda.js?v=20261220-global-admin";
+import { openApptModal }                   from "./agenda.js?v=20261220-global-admin";
+import { openNewPatientMainModal }         from "./novo-doente.js?v=20261220-global-admin";
 import { openClinicalDiary }               from "./diario-clinico.js";
-import { wireQuickPatientSearch }                      from "./pesquisa.js";
-import { openCalendarOverlay, openWeekView }           from "./agenda.js?v=20261216-week-tabs";
+import { wireQuickPatientSearch }                      from "./pesquisa.js?v=20261220-global-admin";
+import { openCalendarOverlay, openWeekView }           from "./agenda.js?v=20261220-global-admin";
 import { wireLogout, ensureAAL2, __gcForceSessionLock, __gcIsAuthError, __gcSessionLockActive } from "./session.js";
 import { fmtDateISO, isoLocalDayRangeFromISODate } from "./helpers.js";
 import { renderDoentePanorama } from "./doente-admin.js";
-import { renderFinancas }                  from "./financas.js";
+import { renderFinancas }                  from "./financas.js?v=20261220-global-admin";
 import { renderScopedFinancas }            from "./financas-profissional.js?v=20261205-f3";
 import { renderGestao }                    from "./gestao.js?v=20261205-f3";
-import { initGestaoAgenda }               from "./gestaoagenda.js?v=20261216-week-tabs";
+import { initGestaoAgenda }               from "./gestaoagenda.js?v=20261220-global-admin";
 
 // Import dinâmico e versionado (não estático): evita que o browser/CDN sirva
 // uma cópia antiga de prescricao.js depois de um deploy — mesmo problema que
@@ -105,6 +106,65 @@ export async function boot() {
     }
 
     G.sessionUser = session.user;
+    resetGlobalAdmin(G);
+    let capabilityReady = false, capabilityInFlight = false, capabilityQueued = false;
+    let lastConfirmedGlobal = false, capabilityUncertain = false;
+    const syncGlobalCapability = async () => {
+      if (!capabilityReady || __gcSessionLockActive || !G.sessionUser?.id) return;
+      if (capabilityInFlight) { capabilityQueued = true; return; }
+      capabilityInFlight = true;
+      const uid = G.sessionUser.id;
+      const previous = lastConfirmedGlobal;
+      try {
+        const current = await refreshGlobalAdmin(G, window.sb);
+        if (__gcSessionLockActive || G.sessionUser?.id !== uid) return;
+        // Transport failure is not proof of revocation. New privileged controls fail
+        // closed; do not destroy unsaved clinical work because of a network hiccup.
+        if (G.globalAdminCapability?.verified !== true) {
+          capabilityUncertain ||= previous;
+          const toggle = document.getElementById("awAllProviders");
+          if (toggle) { toggle.setAttribute("aria-pressed","false"); toggle.textContent="As minhas consultas"; toggle.disabled=true; }
+          return;
+        }
+        const recovered = capabilityUncertain;
+        capabilityUncertain = false;
+        lastConfirmedGlobal = current;
+        if (previous === current && !recovered) return;
+        const toggle = document.getElementById("awAllProviders");
+        if (toggle) toggle.disabled = !current;
+        try {
+          G.clinics = await fetchVisibleClinics();
+        } catch (_) {
+          // A revoked capability cannot leave virtual clinic entries or cached records on screen.
+          const physical = new Set(window.__GC_MY_CLINIC_IDS__ || []);
+          G.clinics = (G.clinics || []).filter(c => physical.has(c.id));
+        }
+        if (__gcSessionLockActive || G.sessionUser?.id !== uid) return;
+        G.clinicsById = Object.fromEntries(G.clinics.map(c => [c.id,c]));
+        if (!G.clinicsById[G.activeClinicId]) G.activeClinicId = null;
+        if (!current) {
+          G.globalAgendaViewAll = false;
+          G.patientsById = {};
+          G.patientQuick = {lastResults: [], selected: null};
+          G.agenda = {rows: [], timeColUsed: "start_at"};
+          G.agendaClinicIds = (G.agendaClinicIds || []).filter(id => G.clinicsById[id]);
+          G.currentView = G.role === "administrativo" ? "gestaoagenda" : "agenda";
+          await renderCurrentView();
+        } else {
+          // Do not discard unfinished clinical work on a newly granted capability.
+          // The next normal navigation renders the additional options.
+          hydrateShellHeader();
+        }
+      } catch (error) {
+        console.warn("[GC] Falha ao atualizar capacidade global:", error?.message || error);
+      } finally {
+        capabilityInFlight = false;
+        if (capabilityQueued) { capabilityQueued = false; setTimeout(syncGlobalCapability, 0); }
+      }
+    };
+    const scheduleGlobalCapabilityCheck = () => {
+      if (capabilityReady) setTimeout(syncGlobalCapability, 0);
+    };
 
     /* Limpar subscrição anterior */
     try { G.authStateSubscription?.unsubscribe?.(); } catch {}
@@ -117,12 +177,19 @@ export async function boot() {
       const hasUser = !!(nextSession?.user);
 
       if (!hasUser || ev === "SIGNED_OUT" || ev === "USER_DELETED" || ev === "TOKEN_EXPIRED") {
+        resetGlobalAdmin(G);
         await __gcForceSessionLock("Sessão terminada. Volte a iniciar sessão para continuar.");
         return;
       }
 
       if (["TOKEN_REFRESHED","SIGNED_IN","INITIAL_SESSION","USER_UPDATED"].includes(ev)) {
+        if (G.sessionUser?.id !== nextSession.user.id) {
+          resetGlobalAdmin(G);
+          setTimeout(() => __gcForceSessionLock("A conta mudou. Volte a iniciar sessão."), 0);
+          return;
+        }
         G.sessionUser = nextSession.user;
+        if (ev === "TOKEN_REFRESHED" || ev === "USER_UPDATED") scheduleGlobalCapabilityCheck();
       }
     });
 
@@ -136,8 +203,16 @@ export async function boot() {
         const { data, error } = await window.sb.auth.getSession();
         if (error || !data?.session) {
           clearInterval(sessionCheckTimer);
+          resetGlobalAdmin(G);
           await __gcForceSessionLock("Sessão expirada. Volte a iniciar sessão para continuar.");
+          return;
         }
+        if (data.session.user?.id !== G.sessionUser?.id) {
+          resetGlobalAdmin(G);
+          await __gcForceSessionLock("A conta mudou. Volte a iniciar sessão.");
+          return;
+        }
+        scheduleGlobalCapabilityCheck();
       } catch (_) {
         clearInterval(sessionCheckTimer);
         await __gcForceSessionLock("Sessão expirada. Volte a iniciar sessão para continuar.");
@@ -151,6 +226,7 @@ export async function boot() {
     /* Role */
     try {
       G.role = await fetchMyRole(G.sessionUser.id);
+      lastConfirmedGlobal = await refreshGlobalAdmin(G, window.sb);
     } catch (e) {
       if (__gcIsAuthError(e)) {
         await __gcForceSessionLock("Sessão expirada durante a validação do utilizador.");
@@ -184,6 +260,7 @@ export async function boot() {
       G.currentView = "gestaoagenda";
     }
     await renderCurrentView();
+    capabilityReady = true;
 
   // Verificar pendentes em background — sem bloquear o arranque
   (async () => {
@@ -340,13 +417,14 @@ async function renderCurrentView() {
 
   /* Vista Financas */
   if (view === "financas") {
-    if (["super_admin","admin"].includes(String(G.role||"").toLowerCase())) await renderFinancas();
+    if (hasManagementUI(G)) await renderFinancas();
     else await renderScopedFinancas();
     return;
   }
 
   /* Vista Gestão */
   if (view === "management") {
+    if (!hasManagementUI(G)) { G.currentView = "agenda"; return renderCurrentView(); }
     await renderGestao();
     return;
   }
@@ -463,12 +541,12 @@ async function renderCurrentView() {
 
   /* Permissões */
   const podeAgendar = ["super_admin","admin","medico","administrativo","fisioterapeuta"];
-  if (btnNew && G.role && !podeAgendar.includes(String(G.role).toLowerCase())) {
+  if (btnNew && G.role && !hasVerifiedGlobalAdmin(G) && !podeAgendar.includes(String(G.role).toLowerCase())) {
     btnNew.disabled = true;
     btnNew.title    = "Sem permissão para criar marcações.";
   }
   const podeCriarDoente = ["super_admin","admin","medico","administrativo","fisioterapeuta"];
-  if (btnNewPatientMain && G.role && !podeCriarDoente.includes(String(G.role).toLowerCase())) {
+  if (btnNewPatientMain && G.role && !hasVerifiedGlobalAdmin(G) && !podeCriarDoente.includes(String(G.role).toLowerCase())) {
     btnNewPatientMain.disabled = true;
     btnNewPatientMain.title    = "Sem permissão para criar doentes.";
   }

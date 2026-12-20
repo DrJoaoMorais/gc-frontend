@@ -1,3 +1,4 @@
+import { hasVerifiedGlobalAdmin } from "./global-admin-session.mjs?v=20261220-global-admin";
 /* ========================================================
    AUTH.JS — Autenticação, Permissões e Sessão
    --------------------------------------------------------
@@ -59,13 +60,14 @@ export async function fetchMyRole(userId) {
 /* ---- 01F.2 — fetchVisibleClinics ---- */
 export async function fetchVisibleClinics() {
   // Super admin vê todas as clínicas
-  if (window.__GC_IS_SUPERADMIN__) {
+  if (window.__GC_IS_SUPERADMIN__ || hasVerifiedGlobalAdmin(G)) {
     const { data, error } = await window.sb
       .from("clinics")
       .select("id, name, slug")
       .order("name", { ascending: true });
-    if (error) throw error;
-    return Array.isArray(data) ? data : [];
+    if (!error) return Array.isArray(data) ? data : [];
+    // Preserve original legacy path; an unavailable new capability falls back to memberships.
+    if (window.__GC_IS_SUPERADMIN__) throw error;
   }
 
   // Todos os outros só vêem as clínicas a que pertencem

@@ -1,3 +1,4 @@
+import { hasSuperAdminUI } from "./global-admin-session.mjs?v=20261220-global-admin";
 import { mountClinicPicker, normalizeClinicIds } from './clinic-picker.js';
 import { modalStyles } from './marcacao-visual.js';
 import { openScheduleModal, overlaps } from './agenda-disponibilidade.js';
@@ -8,8 +9,8 @@ import { openScheduleModal, overlaps } from './agenda-disponibilidade.js';
 
 import { G, STATUS_OPTIONS, statusMeta } from "./state.js";
 import { escapeHtml } from "./helpers.js";
-import { openApptModal, renderQuickPatientResults, openPatientFeedFromAny } from "./agenda.js?v=20261216-week-tabs";
-import { searchPatientsScoped } from "./db.js";
+import { openApptModal, renderQuickPatientResults, openPatientFeedFromAny } from "./agenda.js?v=20261220-global-admin";
+import { searchPatientsScoped } from "./db.js?v=20261220-global-admin";
 import { openConsentHub } from "./consentimentos_hub.js";
 
 const GCAL_WORKER_URL = window.__GC_GCAL_WORKER_URL__ || "";
@@ -483,7 +484,7 @@ async function _renderPadroesFixos() {
   const scope = gaScope();
   const el = document.getElementById("gaPadroesFixos");
   if (!el) return;
-  const isSuperAdmin = String(G.role||"").toLowerCase() === "super_admin";
+  const isSuperAdmin = hasSuperAdminUI(G);
   if (!isSuperAdmin) { el.style.display = "none"; return; }
   const clinicId = _state.selectedClinicId;
   const horarios = (_state.horarios||[]).filter(h => !clinicId || h.clinic_id === clinicId);

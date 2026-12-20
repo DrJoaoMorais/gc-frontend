@@ -1,3 +1,4 @@
+import { hasManagementUI } from "./global-admin-session.mjs?v=20261220-global-admin";
 import { installMobileStyles, wireMobileNavigation, canLeaveClinicalPanel } from './mobile.js?v=20261110-clinico';
 import { canAccessExercise } from './exercicio/permissoes.js';
 /* ========================================================
@@ -10,11 +11,11 @@ import { canAccessExercise } from './exercicio/permissoes.js';
       03G.1  hydrateShellHeader()
    ======================================================== */
 
-import { agendaWorkspaceHTML } from './agenda-workspace.js?v=20261216-week-tabs';
+import { agendaWorkspaceHTML } from './agenda-workspace.js?v=20261220-global-admin';
 import { G } from "./state.js";
 import { UI } from "./config.js";
 import { injectDesignSystem } from "./ui.js";
-import { homeDashboardHtml, homeDashboardStyles, wireHomeDashboard } from "./home-dashboard.js?v=20261216-week-tabs";
+import { homeDashboardHtml, homeDashboardStyles, wireHomeDashboard } from "./home-dashboard.js?v=20261220-global-admin";
 
 /* ==== 03F — Render shell (HTML + CSS) ==== */
 
@@ -22,7 +23,7 @@ import { homeDashboardHtml, homeDashboardStyles, wireHomeDashboard } from "./hom
 export function renderAppShell() {
   injectDesignSystem();
   installMobileStyles();
-  const canSeeManagement = ["super_admin", "admin"].includes(String(G.role || "").toLowerCase());
+  const canSeeManagement = hasManagementUI(G);
   const canSeeEarnings = canSeeManagement || ["medico","administrativo","fisioterapeuta"].includes(String(G.role || "").toLowerCase());
   if (String(G.currentView || "").toLowerCase().startsWith("exercicio") && !canAccessExercise()) G.currentView = "agenda";
   const currentView = String(G.currentView || "agenda").toLowerCase();

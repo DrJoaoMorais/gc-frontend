@@ -1,3 +1,4 @@
+import { hasSuperAdminUI } from "./global-admin-session.mjs?v=20261220-global-admin";
 /* ========================================================
    FINANCAS.JS — Gestão Financeira
    --------------------------------------------------------
@@ -38,7 +39,7 @@ import { lisbonDay, monthBounds, ACCOUNTANT } from "./agenda-fecho-model.js";
 import { buildMonthlyInvoice, monthlyInvoiceText, monthlyInvoiceHTML, internalActivityBody, emissaoMensalEmAtraso } from "./faturacao-mensal.js";
 import { renderRendimentosDashboard, buildReciboMensalHTML, renderEstadoFaturacao } from "./rendimentos-dashboard.js?v=20261217-doc-states";
 import { escapeHtml } from "./helpers.js";
-import { canViewAgendaFinance } from "./agenda-permissoes.js";
+import { canViewAgendaFinance } from "./agenda-permissoes.js?v=20261220-global-admin";
 
 /* ==== FA — Queries Supabase ==== */
 
@@ -1555,8 +1556,8 @@ function buildDashboardRendimentosHTML(ctx) {
   return renderRendimentosDashboard({
     clinicas: porClinica, entidades, registos: registosFiltrados,
     tarefas: tarefasFaturacao, consultasAgenda: ctx.consultasAgenda, agendaClinica: ctx.agendaClinica, estadoAgenda: ctx.estadoAgenda, presencas, entidadesAtividade: ctx.externalBilling, reconciliacao: ctx.reconciliacao, periodoHTML: periodBarHTML, periodoLabel: navLabel,
-    eur: pgEur, escape: escapeHtml, contaParaTotal, selecao: selecaoDashboard, mes, ano, anoAnalise: modoAtivo==="ano" ? Number(periodoIni.slice(0,4)) : null, classificarAto, faturacaoWeb: canViewAgendaFinance(G.role),
-    todasEntidades: ctx.dashboard && canViewAgendaFinance(G.role), fechoAnterior: ctx.fechoAnterior || null,
+    eur: pgEur, escape: escapeHtml, contaParaTotal, selecao: selecaoDashboard, mes, ano, anoAnalise: modoAtivo==="ano" ? Number(periodoIni.slice(0,4)) : null, classificarAto, faturacaoWeb: canViewAgendaFinance(G.role, G),
+    todasEntidades: ctx.dashboard && canViewAgendaFinance(G.role, G), fechoAnterior: ctx.fechoAnterior || null,
   });
 }
 
@@ -2503,7 +2504,7 @@ ${pendVencidos.length > 0 ? `
     /* FASE 3.2 — Dashboard Rendimentos: mesmo padrão de despacho do
        Panorama Geral (FASE 2A) — só é construído quando a vista "novo"
        está activa. Mesmo ctx (mesmo período, mesmas entidades/registos). */
-    const canCreateExternal = String(G.role || "").toLowerCase()==="super_admin";
+    const canCreateExternal = hasSuperAdminUI(G);
     const monthParts = new Intl.DateTimeFormat("en-US",{
       timeZone:"Europe/Lisbon",year:"numeric",month:"2-digit",
     }).formatToParts(new Date());
@@ -2516,7 +2517,7 @@ ${pendVencidos.length > 0 ? `
     // mês anterior com a fonte de cálculo dos honorários do período selecionado.
     let fechoAnterior = null;
     if (vistaGeral === "novo" && vistaDashboard === "dashboard" && !selecaoDashboard.entidadeId
-        && modoAtivo === "mes" && canViewAgendaFinance(G.role)) {
+        && modoAtivo === "mes" && canViewAgendaFinance(G.role, G)) {
       const d = new Date(Date.UTC(ano,mes-2,1));
       const anoFecho = d.getUTCFullYear(), mesFecho = d.getUTCMonth()+1;
       const key = d.toISOString().slice(0,7);
@@ -2553,10 +2554,10 @@ ${pendVencidos.length > 0 ? `
       && entidadeDia && !selecaoDashboard.dia && !selecaoDashboard.pendencias;
     let estadoAgenda = entidadeDia?.clinic_id ? "indisponivel" : "sem-agenda";
     if (vistaGeral === "novo" && vistaDashboard === "dashboard" && !selecaoDashboard.dia
-        && !selecaoDashboard.pendencias && canViewAgendaFinance(G.role) && entidadeDia?.clinic_id
+        && !selecaoDashboard.pendencias && canViewAgendaFinance(G.role, G) && entidadeDia?.clinic_id
         && (resumoAnualClinica || ["João Morais Web", "Athletix"].includes(entidadeDia.nome))) {
       try {
-        const { appointmentsFor } = await import("./agenda-financeiro.js");
+        const { appointmentsFor } = await import("./agenda-financeiro.js?v=20261220-global-admin");
         const bounds = monthBounds(`${ano}-${String(mes).padStart(2, "0")}-01`);
         const marcacoes = await appointmentsFor(periodoIni || bounds.start, periodoFim || bounds.end, [entidadeDia.clinic_id],
           {includePatientName:Boolean(resumoAnualClinica)});
@@ -2591,7 +2592,7 @@ ${pendVencidos.length > 0 ? `
   <button id="btnVistaPanoramaGeral" style="font-family:inherit;font-size:12px;font-weight:600;padding:6px 14px;border-radius:8px;border:0.5px solid #e2e8f0;cursor:pointer;${vistaDashboard === "panorama" ? "background:#0f2d52;color:#fff;border-color:#0f2d52;" : "background:#fff;color:#0f2d52;"}">Panorama Geral</button>
   <button id="btnVistaExternas" class="gc-btn" aria-pressed="${vistaDashboard === "externas"}" style="${vistaDashboard === "externas" ? "background:#0f2d52;color:#fff" : ""}">Outras Clínicas/Atividades</button>
   <button id="btnVistaReconciliacao" class="gc-btn" aria-pressed="${vistaDashboard === "reconciliacao"}" style="${vistaDashboard === "reconciliacao" ? "background:#0f2d52;color:#fff" : ""}">Reconciliação mensal</button>
-  ${canViewAgendaFinance(G.role) ? `<button id="btnVistaFaturacao" class="gc-btn" aria-pressed="${vistaDashboard === "faturacao"}" style="${vistaDashboard === "faturacao" ? "background:#0f2d52;color:#fff" : ""}">Faturação</button>` : ""}
+  ${canViewAgendaFinance(G.role, G) ? `<button id="btnVistaFaturacao" class="gc-btn" aria-pressed="${vistaDashboard === "faturacao"}" style="${vistaDashboard === "faturacao" ? "background:#0f2d52;color:#fff" : ""}">Faturação</button>` : ""}
 </div>`;
 
     /* FASE 2A.1 — barra de alternância construída mas NÃO incluída no
@@ -2615,7 +2616,7 @@ ${pendVencidos.length > 0 ? `
 
     const faturacaoDia = content.querySelector("[data-rd-faturacao-dia]");
     if (faturacaoDia) {
-      import("./faturacao-web.js").then(({renderFaturacao})=>{
+      import("./faturacao-web.js?v=20261220-global-admin").then(({renderFaturacao})=>{
         if (faturacaoDia.isConnected) renderFaturacao(faturacaoDia,null,{
           day:faturacaoDia.dataset.rdFaturacaoDia, dailyClinic:faturacaoDia.dataset.clinicaFaturacao,
         });
@@ -2635,7 +2636,7 @@ ${pendVencidos.length > 0 ? `
           faturacao.textContent = openLabel;
           return;
         }
-        const {renderFaturacao} = await import("./faturacao-web.js");
+        const {renderFaturacao} = await import("./faturacao-web.js?v=20261220-global-admin");
         if (!faturacao.isConnected) return;
         host.hidden = false;
         faturacao.setAttribute("aria-expanded","true");
@@ -2914,7 +2915,7 @@ ${pendVencidos.length > 0 ? `
     // Ações do mês anterior: nunca utilizar o array de registos do mês atual.
     content.querySelectorAll("[data-rd-fecho-pdf-dia]").forEach(btn=>{
       btn.addEventListener("click",()=>{
-        if (!fechoAnterior || fechoAnterior.erro || !canViewAgendaFinance(G.role)) return;
+        if (!fechoAnterior || fechoAnterior.erro || !canViewAgendaFinance(G.role, G)) return;
         const id=btn.dataset.rdFechoEntity, day=btn.dataset.rdFechoPdfDia;
         const ent=entidades.find(e=>e.id===id);
         if (!ent || !day.startsWith(fechoAnterior.key+"-") || ["João Morais Web","Athletix"].includes(ent.nome)) return;
@@ -2932,13 +2933,13 @@ ${pendVencidos.length > 0 ? `
         };
       }
       async function openUnified(ent,mode,f,day = "",monthlyHost = null) {
-        if (!canViewAgendaFinance(G.role) || !inlinePanel.isConnected) return;
+        if (!canViewAgendaFinance(G.role, G) || !inlinePanel.isConnected) return;
         const e=escapeHtml, source=sourceFor(ent,f);
         const special=["João Morais Web","Athletix"].includes(ent.nome);
         const host = monthlyHost || inlinePanel.querySelector("[data-rd-close-host]");
         host.innerHTML = '<div data-unified-body></div>';
         const body = host.firstElementChild;
-        const alive = () => body.isConnected && !body.closest("[hidden]") && canViewAgendaFinance(G.role);
+        const alive = () => body.isConnected && !body.closest("[hidden]") && canViewAgendaFinance(G.role, G);
         try{
           if(mode==="activity"){
             const model=day ? null : buildMonthlyInvoice({entidade:ent,...source,entidades,mes:f.key,contaParaTotal,classificarAto});
@@ -2959,7 +2960,7 @@ ${pendVencidos.length > 0 ? `
             body.textContent="A carregar os dias de faturação…";
             let bookings = agendaClinica;
             if (estadoAgenda !== "ok") {
-              const {appointmentsFor}=await import("./agenda-financeiro.js");
+              const {appointmentsFor}=await import("./agenda-financeiro.js?v=20261220-global-admin");
               const bounds=monthBounds(f.key+"-01");
               bookings=ent.clinic_id?await appointmentsFor(bounds.start,bounds.end,[ent.clinic_id]):[];
             }
@@ -2988,7 +2989,7 @@ ${pendVencidos.length > 0 ? `
               dayActions.replaceChildren();
               daily.textContent="A carregar…";
               try{
-                const {renderFaturacao}=await import("./faturacao-web.js");
+                const {renderFaturacao}=await import("./faturacao-web.js?v=20261220-global-admin");
                 if(alive()&&run===dayVersion)renderFaturacao(daily,null,{day:selected,dailyClinic:ent.nome==="Athletix"?"athletix":"joao-morais-web",acoesNaClinica:true,dayTools,dayActions});
               }catch(error){if(alive()&&run===dayVersion)daily.textContent="Não foi possível abrir o circuito de faturação.";}
             };
@@ -3128,7 +3129,7 @@ ${pendVencidos.length > 0 ? `
       yearChart.querySelectorAll("[data-rd-unified]").forEach(btn=>{
         btn.addEventListener("click",()=>{
           const {rdUnified:mode,rdUnifiedMonth:key,rdUnifiedDay:day=""} = btn.dataset;
-          if (!canViewAgendaFinance(G.role) || !resumoAnualClinica || btn.closest("[hidden]")
+          if (!canViewAgendaFinance(G.role, G) || !resumoAnualClinica || btn.closest("[hidden]")
               || !["billing","activity"].includes(mode) || !/^\d{4}-(0[1-9]|1[0-2])$/.test(key)
               || key.slice(0,4)!==periodoIni.slice(0,4) || (day && !day.startsWith(key+"-"))) return;
           const month = btn.closest(".rd-year-month");
@@ -3167,14 +3168,14 @@ ${pendVencidos.length > 0 ? `
       closeoutDialog.addEventListener("close",()=>{if(closeoutDialog.isConnected) render();});
       content.querySelectorAll("[data-rd-fecho-circuito]").forEach(btn=>{
         btn.addEventListener("click",async()=>{
-          if (!fechoAnterior || fechoAnterior.erro || !canViewAgendaFinance(G.role)) return;
+          if (!fechoAnterior || fechoAnterior.erro || !canViewAgendaFinance(G.role, G)) return;
           const day=btn.dataset.rdFechoDay, clinic=btn.dataset.rdFechoClinic;
           if (!day.startsWith(fechoAnterior.key+"-") || !["athletix","joao-morais-web"].includes(clinic)) return;
           const host=closeoutDialog.querySelector("[data-rd-close-host]");
           host.textContent="A carregar a faturação do dia…";
           closeoutDialog.showModal();
           try {
-            const {renderFaturacao}=await import("./faturacao-web.js");
+            const {renderFaturacao}=await import("./faturacao-web.js?v=20261220-global-admin");
             if (closeoutDialog.isConnected && closeoutDialog.open) renderFaturacao(host,null,{
               day,dailyClinic:btn.dataset.rdFechoCircuito==="movements"?"":clinic
             });
@@ -3218,7 +3219,7 @@ ${pendVencidos.length > 0 ? `
        registos_financeiros.financial_status nem nos valores do Dashboard. */
     content.querySelectorAll(".dash-fat-btn").forEach(btn => {
       btn.addEventListener("click", async () => {
-        if (btn.dataset.rdFechoConfirm && (!canViewAgendaFinance(G.role) || !window.confirm(btn.dataset.rdFechoConfirm+"?"))) return;
+        if (btn.dataset.rdFechoConfirm && (!canViewAgendaFinance(G.role, G) || !window.confirm(btn.dataset.rdFechoConfirm+"?"))) return;
         btn.disabled = true;
         try {
           await gravarEstadoFaturacao({
@@ -3541,7 +3542,7 @@ ${pendVencidos.length > 0 ? `
     /* Estado presenças — recibo */
     content.querySelectorAll(".btnPresEstado").forEach(btn => {
       btn.addEventListener("click", async () => {
-        if (btn.dataset.rdFechoConfirm && (!canViewAgendaFinance(G.role) || !window.confirm(btn.dataset.rdFechoConfirm+"?"))) return;
+        if (btn.dataset.rdFechoConfirm && (!canViewAgendaFinance(G.role, G) || !window.confirm(btn.dataset.rdFechoConfirm+"?"))) return;
         const pid = btn.dataset.pid;
         const fs  = btn.dataset.fs;
         const next = fs === "normal" ? "recibo_enviado" : "recibo_enviado";
@@ -3554,7 +3555,7 @@ ${pendVencidos.length > 0 ? `
     /* Estado presenças — pago */
     content.querySelectorAll(".btnPresEstado2").forEach(btn => {
       btn.addEventListener("click", async () => {
-        if (btn.dataset.rdFechoConfirm && (!canViewAgendaFinance(G.role) || !window.confirm(btn.dataset.rdFechoConfirm+"?"))) return;
+        if (btn.dataset.rdFechoConfirm && (!canViewAgendaFinance(G.role, G) || !window.confirm(btn.dataset.rdFechoConfirm+"?"))) return;
         const pid = btn.dataset.pid;
         const fs  = btn.dataset.fs;
         const next = fs === "pago" ? "pago" : "pago";

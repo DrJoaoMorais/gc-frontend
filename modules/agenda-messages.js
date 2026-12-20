@@ -185,7 +185,7 @@ async function loadWeeklyPanel(s){
   const scope=messageScope();
   const isCurrent=()=>valid(s)&&agendaTab==='calendar'&&host.isConnected&&s.host.contains(host)&&G.selectedDayISO===day&&messageScope()===scope;
   try{
-    const {renderAgendaWeeklyCalendar}=await import('./gestaoagenda.js?v=20261216-week-tabs');
+    const {renderAgendaWeeklyCalendar}=await import('./gestaoagenda.js?v=20261220-global-admin');
     if(!isCurrent())return;
     if(!/^\d{4}-\d{2}-\d{2}$/.test(day)){host.textContent='Dia inválido.';return;}
     await renderAgendaWeeklyCalendar({host,day,ids:s.ids,isCurrent,onSelectDay:iso=>{if(isCurrent())chooseAgendaDay(s,iso)}});

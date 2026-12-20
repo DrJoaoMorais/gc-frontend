@@ -1,8 +1,8 @@
 import {G} from './state.js';
 import {escapeHtml as e} from './helpers.js';
 import {emailURL} from './agenda-contactos.js';
-import {loadFinanceForAgenda} from './financas.js';
-import {canViewAgendaFinance} from './agenda-permissoes.js';
+import {loadFinanceForAgenda} from './financas.js?v=20261220-global-admin';
+import {canViewAgendaFinance} from './agenda-permissoes.js?v=20261220-global-admin';
 import {ACCOUNTANT,euro,clinicPolicy,monthlyClinic,monthBounds,lisbonDay,dateLabel,periodLabel,isSent,sentForRecord,billableRows,buildRequest} from './agenda-fecho-model.js';
 
 let generation = 0;
@@ -39,8 +39,8 @@ function chooseMonth(name,callback) {
 
 export async function renderAgendaFinance(host,{day,clinicId}) {
   const gen=++generation;
-  const alive=()=>gen===generation && host.isConnected && canViewAgendaFinance(G.role);
-  if (!canViewAgendaFinance(G.role)) {host.replaceChildren();return;}
+  const alive=()=>gen===generation && host.isConnected && canViewAgendaFinance(G.role, G);
+  if (!canViewAgendaFinance(G.role, G)) {host.replaceChildren();return;}
   const initial=await loadFinanceForAgenda({day,clinicId});
   if (!alive()) return;
   const entities=initial.entities.filter(x=>x.clinic_id && (!Array.isArray(G.agendaClinicIds)||G.agendaClinicIds.includes(String(x.clinic_id))));

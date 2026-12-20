@@ -1,7 +1,7 @@
-import { paintPatientMessages } from './agenda-messages.js?v=20261216-week-tabs';
+import { paintPatientMessages } from './agenda-messages.js?v=20261220-global-admin';
 import {G,statusMeta} from './state.js';
 import {escapeHtml as e,fmtDateISO,isoLocalDayRangeFromISODate} from './helpers.js';
-import {loadAppointmentsForRange} from './db.js';
+import {loadAppointmentsForRange} from './db.js?v=20261220-global-admin';
 import {resourceURL} from './agenda-documentos.js';
 
 const date = value => value ? new Date(value).toLocaleDateString('pt-PT') : '—';

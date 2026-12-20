@@ -2,8 +2,8 @@ import { renderEstadoFaturacao } from './rendimentos-dashboard.js';
 import { emissaoMensalEmAtraso } from './faturacao-mensal.js';
 import { escapeHtml as e } from './helpers.js';
 import { emailURL } from './agenda-contactos.js';
-import { loadFinanceForAgenda } from './financas.js';
-import { appointmentsFor, historyFor } from './agenda-financeiro.js';
+import { loadFinanceForAgenda } from './financas.js?v=20261220-global-admin';
+import { appointmentsFor, historyFor } from './agenda-financeiro.js?v=20261220-global-admin';
 import { buildRequest, euro, isSent, lisbonDay, monthBounds, sentForRecord } from './agenda-fecho-model.js';
 
 import {attachmentEmail, downloadFile} from './agenda-documentos-envio.js';

@@ -1,9 +1,10 @@
+import { hasVerifiedGlobalAdmin, hasSuperAdminUI } from "./global-admin-session.mjs?v=20261220-global-admin";
 import { isMobileGC } from './mobile.js';
-import { refreshAgendaMessages, paintPatientMessages } from './agenda-messages.js?v=20261216-week-tabs';
+import { refreshAgendaMessages, paintPatientMessages } from './agenda-messages.js?v=20261220-global-admin';
 import { mountClinicPicker, normalizeClinicIds } from './clinic-picker.js';
 import { assertNoBlock } from './agenda-disponibilidade.js';
 import { styleAppointment } from './marcacao-visual.js';
-import { appointmentCard, enhanceAgendaRows, selectAgendaRow } from './agenda-workspace.js?v=20261216-week-tabs';
+import { appointmentCard, enhanceAgendaRows, selectAgendaRow } from './agenda-workspace.js?v=20261220-global-admin';
 /* ========================================================
    AGENDA.JS — Agenda, Marcações, Calendário e Google Calendar
    --------------------------------------------------------
@@ -104,8 +105,8 @@ import {
   loadAppointmentsForRange, fetchPatientsByIds, fetchPatientById,
   searchPatientsScoped, rpcCreatePatientForClinic,
   APPT_TIME_COL_CANDIDATES, APPT_END_COL_CANDIDATES, pickFirstExisting
-} from "./db.js?v=20261219-followup-transfer";
-import { __gcIsAuthError, __gcForceSessionLock } from "./auth.js";
+} from "./db.js?v=20261220-global-admin";
+import { __gcIsAuthError, __gcForceSessionLock } from "./auth.js?v=20261220-global-admin";
 import { verificarDiaAberto, abrirMiniModalCriarTurno } from "./dias-avulsos.js";
 
 /* referência circular — openPatientViewModal vem de doente.js, injectado em runtime */
@@ -874,7 +875,7 @@ export async function openCalendarOverlay() {
   }
   const selIds = G.calSelectedClinicIds;
   try {
-    const { data: appts } = await loadAppointmentsForRange({ clinicId: null, startISO, endISO });
+    const { data: appts } = await loadAppointmentsForRange({ clinicId: null, startISO, endISO, includeOtherProviders: G.globalAgendaViewAll === true });
     for (const a of (appts || [])) {
       const col = a.start_at || a.starts_at || a.start_time || a.start_datetime || a.start;
       if (!col) continue;
@@ -1056,7 +1057,7 @@ export async function openWeekView() {
 
   let appts = [];
   try {
-    const { data } = await loadAppointmentsForRange({ clinicId: weekClinicId, startISO: weekRangeStart, endISO: weekRangeEnd });
+    const { data } = await loadAppointmentsForRange({ clinicId: weekClinicId, startISO: weekRangeStart, endISO: weekRangeEnd, includeOtherProviders: G.globalAgendaViewAll === true });
     appts = (data || []).filter(row => _existingWeekSel || !Array.isArray(G.agendaClinicIds) || G.agendaClinicIds.includes(String(row.clinic_id)) || (!row.clinic_id && row.mode === "bloqueio"));
   } catch (_) {}
 
@@ -1682,35 +1683,59 @@ export function openApptModal({ mode, row, prefillDatetime, prefillPatientId, pr
 
   /* preencher select médico */
   const mProvider = document.getElementById("mProvider");
+  const globalProviderControl = hasVerifiedGlobalAdmin(G);
+  let providerClinicLoaded = null, providerRequest = 0, selectableProviderIds = new Set();
   if (mProvider) {
-    const isSA   = String(G.role || "").toLowerCase() === "super_admin";
+    const isSA   = hasSuperAdminUI(G);
     const isAdm  = String(G.role || "").toLowerCase() === "administrativo";
     const myUid  = G.sessionUser?.id || "";
 
     /* Médicos da clínica seleccionada */
     async function fillProviders(clinicId) {
+      const request = ++providerRequest;
+      if (globalProviderControl) { providerClinicLoaded = null; selectableProviderIds = new Set(); mProvider.disabled = true; }
       mProvider.innerHTML = `<option value="">A carregar…</option>`;
       try {
-        const { data } = await window.sb
+        const { data, error } = await window.sb
           .from("clinic_members")
           .select("user_id, display_name, profiles(nome_completo)")
           .eq("clinic_id", clinicId)
           .eq("is_active", true)
           .in("role", ["medico", "super_admin"]);
+        if (globalProviderControl && (request !== providerRequest || mClinic?.value !== clinicId)) return;
+        if (globalProviderControl && error) throw error;
         const lista = data || [];
+        if (globalProviderControl) {
+          providerClinicLoaded = clinicId;
+          selectableProviderIds = new Set(lista.map(m=>String(m.user_id)));
+        }
         mProvider.innerHTML = lista.map(m => {
           const nome = m.profiles?.nome_completo || m.display_name || m.user_id;
           return `<option value="${escapeHtml(m.user_id)}">${escapeHtml(nome)}</option>`;
         }).join("");
-        /* Pré-seleccionar */
-        if (isEdit && row?.provider_id) {
-          mProvider.value = row.provider_id;
-        } else if (!isAdm && myUid) {
-          mProvider.value = myUid;
+        /* Pré-seleccionar — não atribuir ao gestor global um vínculo profissional inexistente. */
+        if (globalProviderControl) {
+          mProvider.insertAdjacentHTML("afterbegin", '<option value="">Selecionar médico</option>');
+          if (isEdit && row?.provider_id && row.clinic_id === clinicId) {
+            if (!selectableProviderIds.has(String(row.provider_id))) {
+              const historical = document.createElement("option");
+              historical.value = String(row.provider_id);
+              historical.textContent = "Prestador registado (sem vínculo ativo)";
+              mProvider.appendChild(historical);
+              selectableProviderIds.add(String(row.provider_id));
+            }
+            mProvider.value = row.provider_id;
+          } else {
+            mProvider.value = selectableProviderIds.has(String(myUid)) ? myUid : "";
+          }
+          mProvider.disabled = false;
+        } else {
+          if (isEdit && row?.provider_id) mProvider.value = row.provider_id;
+          else if (!isAdm && myUid) mProvider.value = myUid;
+          if (!isSA && !isAdm) mProvider.disabled = true;
         }
-        /* Médico normal não pode mudar */
-        if (!isSA && !isAdm) mProvider.disabled = true;
       } catch(e) {
+        if (globalProviderControl && request !== providerRequest) return;
         mProvider.innerHTML = `<option value="">Erro ao carregar</option>`;
       }
     }
@@ -1902,27 +1927,34 @@ export function openApptModal({ mode, row, prefillDatetime, prefillPatientId, pr
   }
 
   let searchTimer = null;
+  let appointmentPersisted = false;
   async function runSearch() {
+    if (appointmentPersisted || !overlay.isConnected) return;
     const clinicId = mClinic?.value || "";
     const term     = (mPatientQuery?.value || "").trim();
     if (!term || term.length < 2 || !clinicId) { closeResults(); return; }
     showResultsLoading();
     try {
       const pts = await searchPatientsScoped({ clinicId, q: term, limit: 30 });
+      if (appointmentPersisted || !overlay.isConnected) return;
       if (!pts || pts.length === 0) { showResultsEmpty(); return; }
       showResultsList(pts);
-    } catch (e) { console.error("Pesquisa doente (modal) falhou:", e); showResultsError(); }
+    } catch (e) {
+      if (appointmentPersisted || !overlay.isConnected) return;
+      console.error("Pesquisa doente (modal) falhou:", e); showResultsError();
+    }
   }
   function scheduleSearch() { if (searchTimer) clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 250); }
 
-  function onDocMouseDown(ev) {
+  function onDocClick(ev) {
     const t = ev.target;
     const inInput   = mPatientQuery   && (t === mPatientQuery   || t?.closest?.("#mPatientQuery"));
     const inResults = mPatientResults && (t === mPatientResults || t?.closest?.("#mPatientResults"));
     if (!inInput && !inResults) closeResults();
   }
-  document.addEventListener("mousedown", onDocMouseDown);
-  addCleanup(() => document.removeEventListener("mousedown", onDocMouseDown));
+  // Click-away runs after the button activation, not between press and release.
+  document.addEventListener("click", onDocClick);
+  addCleanup(() => document.removeEventListener("click", onDocClick));
 
   function openNewPatientForm() {
     const clinicId = mClinic?.value || "";
@@ -2224,6 +2256,9 @@ export function openApptModal({ mode, row, prefillDatetime, prefillPatientId, pr
         +new Date(row?.start_at) !== +new Date(times.startAt) || +new Date(row?.end_at) !== +new Date(times.endAt);
       if (scheduleChanged) await assertNoBlock(window.sb, {clinicId:mClinic.value,startAt:times.startAt,endAt:times.endAt,excludeId:isEdit?row?.id:null});
 
+      if (globalProviderControl && (!hasVerifiedGlobalAdmin(G) || providerClinicLoaded !== mClinic.value || !selectableProviderIds.has(String(mProvider?.value || "")))) {
+        throw new Error("Seleciona um médico efetivamente associado à clínica (ou mantém o prestador do registo existente).");
+      }
       const tRes = await maybeTransferPatientToClinic({ patientId: pid, targetClinicId: mClinic.value });
       if (tRes?.cancelled) { mMsg.style.color = "#b00020"; mMsg.textContent = "Operação cancelada (transferência não confirmada)."; btnSave.disabled = false; return; }
 
@@ -2236,7 +2271,7 @@ export function openApptModal({ mode, row, prefillDatetime, prefillPatientId, pr
         notes: mNotes?.value?.trim() || null,
         mode: "presencial",
         meet_link: (proc === "Teleconsulta") ? (document.getElementById("mMeetLink")?.textContent?.trim() || null) : null,
-        provider_id: document.getElementById("mProvider")?.value || G.sessionUser?.id || null,
+        provider_id: globalProviderControl ? mProvider.value : (document.getElementById("mProvider")?.value || G.sessionUser?.id || null),
       };
       if (payload.notes === "") payload.notes = null;
       if (!isEdit && rescheduledFromId) payload.rescheduled_from_id = rescheduledFromId;
@@ -2274,6 +2309,10 @@ export function openApptModal({ mode, row, prefillDatetime, prefillPatientId, pr
 
       // Prompt FT apenas em novas consultas com doente
       if (!isEdit && pid) {
+        appointmentPersisted = true;
+        clearTimeout(searchTimer);
+        closeResults();
+        runCleanup();
         mMsg.textContent = "";
         const footer = mMsg.parentElement;
         footer.innerHTML = `
@@ -2338,7 +2377,7 @@ export async function refreshAgenda() {
   setAgendaStatus("loading", "A carregar marcações…");
 
   try {
-    const loaded = await loadAppointmentsForRange({ clinicId, startISO: r.startISO, endISO: r.endISO });
+    const loaded = await loadAppointmentsForRange({ clinicId, startISO: r.startISO, endISO: r.endISO, includeOtherProviders: G.globalAgendaViewAll === true });
     if (request !== agendaRefreshRequest) return;
     const timeColUsed = loaded.timeColUsed;
     const data = (loaded.data || []).filter(row => !Array.isArray(G.agendaClinicIds) || G.agendaClinicIds.includes(String(row.clinic_id)) || (G.agendaClinicIds.length > 0 && !row.clinic_id && row.mode === "bloqueio"));

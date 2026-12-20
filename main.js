@@ -33,12 +33,12 @@ import "./modules/state.js";   // inicializa G se necessário
 import "./modules/helpers.js"; // sem exports diretos necessários aqui
 
 // Módulos de serviço
-import { fetchMyRole, fetchVisibleClinics } from "./modules/auth.js";
-import { searchPatientsScoped }             from "./modules/db.js?v=20261219-followup-transfer";
+import { fetchMyRole, fetchVisibleClinics } from "./modules/auth.js?v=20261220-global-admin";
+import { searchPatientsScoped }             from "./modules/db.js?v=20261220-global-admin";
 import {
   renderAppShell,
   hydrateShellHeader
-}                                           from "./modules/shell.js?v=20261216-week-tabs";
+}                                           from "./modules/shell.js?v=20261220-global-admin";
 
 // Agenda
 import {
@@ -46,17 +46,17 @@ import {
   refreshAgenda,
   openApptModal,
   renderClinicsSelect
-}                                           from "./modules/agenda.js?v=20261219-followup-transfer";
+}                                           from "./modules/agenda.js?v=20261220-global-admin";
 
 // Doente
-import { abrirFichaDoente } from "./modules/abrir-doente.js?v=2026-10-08-pdf-nomes";
-import { openNewPatientMainModal } from "./modules/novo-doente.js?v=20261219-followup-transfer";
+import { abrirFichaDoente } from "./modules/abrir-doente.js?v=20261220-global-admin";
+import { openNewPatientMainModal } from "./modules/novo-doente.js?v=20261220-global-admin";
 
 // Pesquisa + Calendário
 import {
   wireQuickPatientSearch,
   openCalendarOverlay
-}                                           from "./modules/pesquisa.js";
+}                                           from "./modules/pesquisa.js?v=20261220-global-admin";
 
 // Exames
 import {
@@ -86,8 +86,8 @@ import {
 }                                           from "./modules/session.js";
 
 // Finanças
-import { initFinancas }                      from "./modules/financas.js?v=20261217-doc-states";
-import { initGestaoAgenda }                  from "./modules/gestaoagenda.js?v=20261216-week-tabs";
+import { initFinancas }                      from "./modules/financas.js?v=20261220-global-admin";
+import { initGestaoAgenda }                  from "./modules/gestaoagenda.js?v=20261220-global-admin";
 
 // Relatórios
 import "./modules/relatorios/relatorios.js";
@@ -106,7 +106,7 @@ window.__gc_openAcompanhamentoList = openAcompanhamentoList;
 import "./modules/relatorio-v2-bridge.js?v=2026-10-08-pdf-nomes";
 
 // Boot
-import { boot }                             from "./modules/boot.js?v=20261219-percurso-clinico";
+import { boot }                             from "./modules/boot.js?v=20261220-global-admin";
 
 /* ── pontes window.__gc_* ────────────────────────────────────────────── */
 /*
