@@ -35,3 +35,5 @@ jobs:
           .venv/bin/python -m playwright install --with-deps chromium
       - name: Run real Chromium with isolated fictional fixtures
         run: .venv/bin/python harness/tests/frontend-browser-test.py audited
+      - name: End-to-end real browser and isolated dev Auth/RLS
+        run: .venv/bin/python harness/tests/frontend-live-dev-e2e.py audited
