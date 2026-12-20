@@ -110,9 +110,12 @@ try:
   phase='real browser credentials'
   page.locator('#email').fill(EMAIL);page.locator('#password').fill(PASSWORD);page.locator('#btnLogin').click(no_wait_after=True)
   phase='real browser navigation'
-  page.wait_for_url('**/app.html',wait_until='domcontentloaded',timeout=30000)
+  # Existing login.js calls location.replace from the Auth event AND after
+  # signInWithPassword; a first navigation can be cancelled by the second.
+  # Wait for the actual MFA control rather than an intermediate load event.
   phase='real browser TOTP enrollment'
-  page.locator('#inpMFACode').wait_for(timeout=30000)
+  page.locator('#inpMFACode').wait_for(timeout=45000)
+  assert urlsplit(page.url).path=='/app.html'
   assert page.locator('[data-nav="management"]').count()==0
   secret=page.locator('b').filter(has_text=re.compile(r'^Secret:$')).locator('..').locator('span').inner_text()
   if int(time.time())%30>26:time.sleep(5)
