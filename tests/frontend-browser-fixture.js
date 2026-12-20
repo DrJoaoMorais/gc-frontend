@@ -27,7 +27,7 @@
     if(url!=='http://127.0.0.1:1'||key!=='fixture-only')throw Error('Live config forbidden');
     return {from:query,rpc:async (name,args)=>{
       window.__fixtureRpc.push({name,args,aal});
-      if(name==='gc_my_global_admin')return cfg.rpcFailure?{data:null,error:{message:'Unavailable simulated'}}:{data:aal==='aal2'&&window.__fixtureGlobalAllowed,error:null};
+      if(name==='gc_my_global_admin')return (cfg.rpcFailure||window.__fixtureRpcFailure)?{data:null,error:{message:'Unavailable simulated'}}:{data:aal==='aal2'&&window.__fixtureGlobalAllowed,error:null};
       if(name==='gc_agenda_pending_finance_status')return {data:{count:0,rows:[]},error:null};
       return {data:[],error:null};
     },auth:{getSession:async()=>({data:{session},error:null}),getUser:async()=>({data:{user:session.user},error:null}),

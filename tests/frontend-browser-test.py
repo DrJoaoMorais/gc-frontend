@@ -65,13 +65,15 @@ with sync_playwright() as pw:
   btn.click();p.wait_for_function('window.G.globalAgendaViewAll === false')
   # The existing GC deliberately refuses a new appointment until one clinic is selected.
   p.locator('#awClinicPicker summary').click()
-  p.locator('#awClinicPicker input[data-clinic="10000000-0000-4000-8000-000000000001"]').click()
-  p.wait_for_function('document.querySelector("#selClinic")?.value==="10000000-0000-4000-8000-000000000001"')
+  p.locator('#awClinicPicker input[data-clinic="10000000-0000-4000-8000-000000000002"]').click()
+  p.wait_for_function('document.querySelector("#selClinic")?.value==="10000000-0000-4000-8000-000000000002"')
   p.locator('#btnNewAppt').click()
-  p.locator('#mClinic').select_option('10000000-0000-4000-8000-000000000002')
+  assert p.locator('#mClinic').input_value()=='10000000-0000-4000-8000-000000000002'
   p.wait_for_function('document.querySelector("#mProvider")?.options.length===2 && !document.querySelector("#mProvider").disabled')
   assert p.locator('#mProvider').input_value()==''
   assert p.locator('#mProvider option').evaluate_all('(opts)=>opts.map(o=>o.value)')==['','20000000-0000-4000-8000-000000000002']
+  p.locator('#mProvider').select_option('20000000-0000-4000-8000-000000000002')
+  assert p.locator('#mProvider').input_value()=='20000000-0000-4000-8000-000000000002'
   # Revocation in a separate scenario: no appointment submitted.
  def revoked(p):
   ready(p,'Médico',2,True,True)
@@ -81,6 +83,19 @@ with sync_playwright() as pw:
   assert p.locator('#awAllProviders').count()==0
   assert 'Médico' in p.locator('#hdrRole').inner_text()
   assert p.evaluate('window.G.globalAgendaViewAll') is False
+ def transport_failure_draft(p):
+  ready(p,'Médico',2,True,True)
+  p.locator('#awClinicPicker summary').click()
+  p.locator('#awClinicPicker input[data-clinic="10000000-0000-4000-8000-000000000001"]').click()
+  p.wait_for_function('document.querySelector("#selClinic")?.value==="10000000-0000-4000-8000-000000000001"')
+  p.locator('#btnNewAppt').click()
+  p.locator('#mNotes').fill('Rascunho clínico fictício não gravado')
+  p.evaluate('window.__fixtureRpcFailure=true;window.__fixtureAuthCallback("TOKEN_REFRESHED",window.__fixtureSession)')
+  p.wait_for_function('window.G.globalAdminCapability.verified===false && window.G.globalAdminCapability.allowed===false')
+  assert p.locator('#mNotes').input_value()=='Rascunho clínico fictício não gravado'
+  p.evaluate('window.__fixtureRpcFailure=false;window.__fixtureAuthCallback("TOKEN_REFRESHED",window.__fixtureSession)')
+  p.wait_for_function('window.G.globalAdminCapability.verified===true && window.G.globalAdminCapability.allowed===true')
+  assert p.locator('#mNotes').input_value()=='Rascunho clínico fictício não gravado'
  def ordinary(p):
   ready(p,'Médico',1,False,False);assert p.locator('#awAllProviders').count()==0;assert own(p)
  def legacy(p):
@@ -97,6 +112,7 @@ with sync_playwright() as pw:
   ready(p,'Médico',2,True,True)
  run('global médico, scope agenda and provider',{'role':'medico','global':True},global_case)
  run('global revocation',{'role':'medico','global':True},revoked)
+ run('temporary network failure preserves clinical draft',{'role':'medico','global':True},transport_failure_draft)
  run('ordinary doctor',{'role':'medico'},ordinary)
  run('RPC failure fallback',{'role':'medico','global':True,'rpcFailure':True},ordinary)
  run('legacy superadmin',{'role':'super_admin'},legacy)
