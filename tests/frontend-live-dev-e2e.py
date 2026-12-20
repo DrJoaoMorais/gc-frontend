@@ -2,6 +2,7 @@
 No passwords, access tokens, OTP seeds, signed URLs or browser diagnostics are logged.
 An operator seeds and revokes the exact disposable account while the test waits.
 """
+import traceback
 import base64, hashlib, hmac, json, os, re, secrets, struct, sys, threading, time, urllib.error, urllib.request, functools
 from pathlib import Path
 from http.server import ThreadingHTTPServer,SimpleHTTPRequestHandler
@@ -31,6 +32,8 @@ class Handler(SimpleHTTPRequestHandler):
   self.send_header('Cache-Control','no-store');super().end_headers()
  def do_GET(self):
   path=urlsplit(self.path).path
+  if path=='/gc-test-sdk.js':
+   self.send_response(200);self.send_header('Content-type','text/javascript');self.end_headers();self.wfile.write(sdk_bytes);return
   if path in ('/','/index.html','/app.html','/login.js'):
    name='index.html' if path=='/' else path[1:]
    src=(ROOT/name).read_text()
@@ -42,15 +45,27 @@ class Handler(SimpleHTTPRequestHandler):
     src,n1=re.subn(r'const SUPABASE_URL\s*=\s*"[^"]+";', 'const SUPABASE_URL = '+json.dumps(DEV)+';',src)
     src,n2=re.subn(r'const SUPABASE_KEY\s*=\s*"[^"]+";', 'const SUPABASE_KEY = '+json.dumps(KEY)+';',src)
     assert n1==n2==1
+   if name in ('index.html','app.html'):
+    src,n=re.subn(r'https://(?:cdn\.jsdelivr\.net/npm|unpkg\.com)/@supabase/supabase-js@2', '/gc-test-sdk.js',src)
+    assert n==1
    data=src.encode();self.send_response(200);self.send_header('Content-type','text/javascript' if name.endswith('.js') else 'text/html');self.end_headers();self.wfile.write(data);return
   # Only normal frontend resources. No unrelated HTML pages or private files.
   if path.startswith(('/modules/','/assets/','/icons/')) or path in ('/main.js','/manifest.webmanifest','/favicon.ico','/favicon.svg','/logo.png'):
    return super().do_GET()
   self.send_error(404)
 server=None
+sdk_bytes=None
+page=None
+network=[]
 try:
  settings=api('/auth/v1/settings')
  assert settings['mailer_autoconfirm'] is True and settings['disable_signup'] is False
+ phase='download official browser SDK'
+ # Use the same official v2 UMD bundle as index.html and app.html, but serve it
+ # locally for CI so CDN redirects/CORS cannot interfere with the test.
+ with urllib.request.urlopen('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js',timeout=30) as resp:
+  sdk_bytes=resp.read()
+ assert len(sdk_bytes)>100000
  phase='signup synthetic account'
  created=api('/auth/v1/signup',{'email':EMAIL,'password':PASSWORD,'data':{'nome_completo':'GC Browser Synthetic'}})
  token=created['access_token'];assert created['user']['email']==EMAIL and created['user'].get('email_confirmed_at')
@@ -72,15 +87,30 @@ try:
    # Only the temporary local frontend, dev API, and official SDK CDN paths
    # already used by the audited GC. No production service or third parties.
    sdk=(u.startswith('https://cdn.jsdelivr.net/npm/@supabase/supabase-js@') or u.startswith('https://unpkg.com/@supabase/supabase-js@')) and r.request.resource_type=='script'
-   if u.startswith(local+'/') or u.startswith(DEV+'/') or sdk:r.continue_()
+   if u.startswith(local+'/') or u.startswith(DEV+'/'):r.continue_()
    else:blocked.append(urlsplit(u).netloc);r.abort()
   ctx.route('**/*',route)
   page=ctx.new_page()
   page.set_default_timeout(20000)
-  phase='real browser login'
+  def record(resp):
+   u=urlsplit(resp.url)
+   if resp.url.startswith(DEV+'/'):
+    # Do not log paths that contain user/factor identifiers or any query.
+    s=u.path.split('/')
+    label='/'.join(s[:4]) if len(s)>3 and s[1] in ('auth','rest') else '/other'
+    if label.startswith('/auth/v1/factors'):label='/auth/v1/factors'
+    network.append((label,resp.status))
+   elif resp.url.startswith(local+'/') and u.path in ('/index.html','/app.html','/login.js','/gc-test-sdk.js','/main.js'):
+    network.append((u.path,resp.status))
+  page.on('response',record)
+  phase='real browser login page'
   page.goto(local+'/index.html',wait_until='domcontentloaded')
-  page.locator('#email').fill(EMAIL);page.locator('#password').fill(PASSWORD);page.locator('#btnLogin').click()
-  page.wait_for_url('**/app.html',timeout=30000)
+  phase='real browser SDK ready'
+  page.wait_for_function('typeof window.supabase?.createClient==="function"')
+  phase='real browser credentials'
+  page.locator('#email').fill(EMAIL);page.locator('#password').fill(PASSWORD);page.locator('#btnLogin').click(no_wait_after=True)
+  phase='real browser navigation'
+  page.wait_for_url('**/app.html',wait_until='domcontentloaded',timeout=30000)
   phase='real browser TOTP enrollment'
   page.locator('#inpMFACode').wait_for(timeout=30000)
   assert page.locator('[data-nav="management"]').count()==0
@@ -118,7 +148,10 @@ try:
   ctx.close();browser.close()
  print('PASS browser end-to-end connected only to isolated development Supabase',flush=True)
 except BaseException as e:
- print('FAIL sanitized phase='+phase+' type='+type(e).__name__,flush=True)
+ msg=str(e)
+ reasons=[tag for tag in ('ERR_ABORTED','ERR_CONNECTION_REFUSED','ERR_EMPTY_RESPONSE','ERR_CERT','Timeout','Target page','interrupted by another navigation','strict mode violation','not visible','not enabled','Execution context was destroyed','Connection closed') if tag.lower() in msg.lower()]
+ # Only whitelisted categories, never the raw exception nor arbitrary page text.
+ print('FAIL sanitized phase='+phase+' type='+type(e).__name__+' reasons='+str(reasons)+' lines='+str([f.lineno for f in traceback.extract_tb(e.__traceback__) if f.filename.endswith('frontend-live-dev-e2e.py')])+' status='+str(network[-35:]),flush=True)
  sys.exit(1)
 finally:
  if server:server.shutdown()
