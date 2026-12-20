@@ -44,7 +44,7 @@ with sync_playwright() as pw:
   except Exception as e:
    print('FAIL',name,str(e)[:800], 'errors:',errors[:3],'404:',sorted(set(failed))[:15],flush=True)
    print('state',page.evaluate('({role:window.G?.role, view:window.G?.currentView, clinics:window.G?.clinics?.length, body:document.body.innerText.slice(0,350)})'),flush=True)
-   raise
+   results.append({'scenario':name,'passed':False,'error':str(e)[:800],'pageerrors':errors[:3]})
   finally:ctx.close()
  def ready(p,role,count,management,global_):
   p.wait_for_function('window.G?.clinics?.length === '+str(count)+' && document.querySelector("#hdrRole")?.textContent.includes('+json.dumps(role)+')')
@@ -63,6 +63,10 @@ with sync_playwright() as pw:
   assert p.locator('#awFinance').count()==1
   # Return to own and test a global-managed provider in a second clinic.
   btn.click();p.wait_for_function('window.G.globalAgendaViewAll === false')
+  # The existing GC deliberately refuses a new appointment until one clinic is selected.
+  p.locator('#awClinicPicker summary').click()
+  p.locator('#awClinicPicker input[data-clinic="10000000-0000-4000-8000-000000000001"]').click()
+  p.wait_for_function('document.querySelector("#selClinic")?.value==="10000000-0000-4000-8000-000000000001"')
   p.locator('#btnNewAppt').click()
   p.locator('#mClinic').select_option('10000000-0000-4000-8000-000000000002')
   p.wait_for_function('document.querySelector("#mProvider")?.options.length===2 && !document.querySelector("#mProvider").disabled')
@@ -101,3 +105,4 @@ with sync_playwright() as pw:
  browser.close()
 server.shutdown()
 print(json.dumps(results,ensure_ascii=False))
+if any(not r["passed"] for r in results): sys.exit(1)
