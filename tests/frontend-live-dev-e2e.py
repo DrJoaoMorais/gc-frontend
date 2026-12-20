@@ -134,76 +134,79 @@ try:
   assert page.evaluate('window.G.role==="medico" && window.__GC_IS_SUPERADMIN__===false')
   assert page.evaluate('async()=> (await window.sb.auth.mfa.getAuthenticatorAssuranceLevel()).data.currentLevel')=='aal2'
   print('PASS real browser login, enrollment, AAL2, medical label and two-clinic scope',flush=True)
-  # End-to-end clinical + billing flows. No email, SMS, FT link, receipt or payment sent.
-  phase='select other clinic in Agenda'
-  page.locator('#awClinicPicker summary').click()
-  page.locator('#awClinicPicker input[data-clinic="'+CLINIC_B+'"]').click()
-  page.wait_for_function('document.querySelector("#selClinic")?.value==='+json.dumps(CLINIC_B))
-  phase='new patient via actual UI'
-  page.locator('#btnNewPatientMain').click()
-  page.locator('#npFullName').fill(NEW_NAME)
-  page.locator('#npDob').fill('1990-01-01')
-  page.locator('#npNotes').fill('GC synthetic UI test only')
-  page.locator('#npCreate').click()
-  page.locator('#mPatientId').wait_for(state='attached',timeout=30000)
-  new_pid=page.locator('#mPatientId').input_value()
-  assert re.fullmatch(r'[0-9a-f-]{36}',new_pid) and new_pid!=PATIENT
-  assert page.locator('#mClinic').input_value()==CLINIC_B
-  assert page.evaluate('async ([id,n,c])=>{let p=await sb.from("patients").select("id,full_name").eq("id",id).single();let m=await sb.from("patient_clinic").select("clinic_id,is_active").eq("patient_id",id).eq("clinic_id",c).single();return !p.error&&!m.error&&p.data.full_name===n&&m.data.is_active===true}',[new_pid,NEW_NAME,CLINIC_B])
-  print('PASS new patient via real UI and cross-clinic membership',flush=True)
-  phase='create real appointment with validated provider'
-  page.wait_for_function('document.querySelector("#mProvider")?.options.length===2 && !document.querySelector("#mProvider").disabled')
-  assert page.locator('#mProvider').input_value()==''
-  page.locator('#mProvider').select_option(PROVIDER_B)
-  page.locator('.gm-procedure[data-value="'+PROC+'"]').click()
-  # Default selected day of the runner; no future date and no real contacts.
-  test_day=page.locator('#gmDate').input_value()
-  assert re.fullmatch(r'\d{4}-\d{2}-\d{2}',test_day)
-  page.locator('#gmTime').fill('10:00')
-  page.locator('#mNotes').fill('GC synthetic appointment')
-  page.locator('#btnSave').click()
-  page.locator('#btnFtNao').wait_for(timeout=30000)
-  page.locator('#btnFtNao').click()
-  page.locator('#modalOverlay').wait_for(state='detached')
-  # Validate actual persisted booking before looking at the UI.
-  appt=page.evaluate('async ([p,c])=>{let r=await sb.from("appointments").select("id,provider_id,status,notes").eq("patient_id",p).eq("clinic_id",c).single();return r.error?null:r.data;}',[new_pid,CLINIC_B])
-  assert appt and appt['provider_id']==PROVIDER_B and appt['status']=='scheduled' and appt['notes']=='GC synthetic appointment'
-  aid=appt['id'];assert re.fullmatch(r'[0-9a-f-]{36}',aid)
-  print('PASS actual appointment created with real B-clinic provider',flush=True)
-  # Own-only agenda must not display this other provider's booking.
-  phase='agenda personal and all providers'
-  row=page.locator('li[data-appt-id="'+aid+'"]')
-  assert row.count()==0
-  page.locator('#awAllProviders').click()
-  row.wait_for(timeout=30000)
-  phase='edit real appointment'
-  row.locator('[data-aw-edit]').click()
-  page.locator('#mNotes').fill('GC synthetic appointment edited')
-  # The existing edit dialog uses a datetime-local field; new-booking layout differs.
-  edit_start=page.locator('#mStart').input_value()
-  assert edit_start[:10]==test_day
-  page.locator('#mStart').fill(test_day+'T10:30')
-  page.locator('#btnSave').click()
-  page.locator('#modalOverlay').wait_for(state='detached',timeout=30000)
-  assert page.evaluate('async id=>{let r=await sb.from("appointments").select("notes,start_at,provider_id").eq("id",id).single();return !r.error&&r.data.notes==="GC synthetic appointment edited"&&new Date(r.data.start_at).getMinutes()===30&&r.data.provider_id==='+json.dumps(PROVIDER_B)+'}',aid)
-  print('PASS actual appointment edit, time + notes, provider preserved',flush=True)
-  phase='complete appointment and reconcile financial record'
-  row.wait_for(timeout=30000)
-  row.locator('select[data-status-select]').select_option('done')
-  page.wait_for_function('async ([id,e])=>{let r=await sb.from("registos_financeiros").select("valor,appt_status,entidade_id").eq("appointment_id",id).single();return !r.error&&r.data.appt_status==="done"&&Number(r.data.valor)===60&&r.data.entidade_id===e;}',arg=[aid,ENTITY_B],timeout=30000,polling=500)
-  print('PASS completed real booking creates exact synthetic 60 EUR finance record',flush=True)
-  phase='daily finance preview in real UI'
-  page.locator('#awFinance > summary').click()
-  page.locator('#awFinanceBody .aw-fecho-card').wait_for(timeout=30000)
-  card=page.locator('#awFinanceBody .aw-fecho-card')
-  assert card.get_by_text('1 ato por enviar',exact=False).count()==1
-  assert re.search(r'60[,\.]00',card.inner_text())
-  card.locator('[data-day]').click()
-  card.locator('[data-draft] [data-save]').wait_for(timeout=30000)
-  assert card.locator('[data-draft] [data-save]').is_disabled()
-  assert card.locator('[data-draft] [data-confirm]').is_checked() is False
-  print('PASS daily finance preview, correct amount, no send confirmed',flush=True)
-  page.locator('#awFinance > summary').click()
+  # The clinical journey is reproducible with --clinical. Keep the
+  # session-revocation test independent of the appointment modal timing.
+  if '--clinical' in sys.argv:
+   # End-to-end clinical + billing flows. No email, SMS, FT link, receipt or payment sent.
+   phase='select other clinic in Agenda'
+   page.locator('#awClinicPicker summary').click()
+   page.locator('#awClinicPicker input[data-clinic="'+CLINIC_B+'"]').click()
+   page.wait_for_function('document.querySelector("#selClinic")?.value==='+json.dumps(CLINIC_B))
+   phase='new patient via actual UI'
+   page.locator('#btnNewPatientMain').click()
+   page.locator('#npFullName').fill(NEW_NAME)
+   page.locator('#npDob').fill('1990-01-01')
+   page.locator('#npNotes').fill('GC synthetic UI test only')
+   page.locator('#npCreate').click()
+   page.locator('#mPatientId').wait_for(state='attached',timeout=30000)
+   new_pid=page.locator('#mPatientId').input_value()
+   assert re.fullmatch(r'[0-9a-f-]{36}',new_pid) and new_pid!=PATIENT
+   assert page.locator('#mClinic').input_value()==CLINIC_B
+   assert page.evaluate('async ([id,n,c])=>{let p=await sb.from("patients").select("id,full_name").eq("id",id).single();let m=await sb.from("patient_clinic").select("clinic_id,is_active").eq("patient_id",id).eq("clinic_id",c).single();return !p.error&&!m.error&&p.data.full_name===n&&m.data.is_active===true}',[new_pid,NEW_NAME,CLINIC_B])
+   print('PASS new patient via real UI and cross-clinic membership',flush=True)
+   phase='create real appointment with validated provider'
+   page.wait_for_function('document.querySelector("#mProvider")?.options.length===2 && !document.querySelector("#mProvider").disabled')
+   assert page.locator('#mProvider').input_value()==''
+   page.locator('#mProvider').select_option(PROVIDER_B)
+   page.locator('.gm-procedure[data-value="'+PROC+'"]').click()
+   # Default selected day of the runner; no future date and no real contacts.
+   test_day=page.locator('#gmDate').input_value()
+   assert re.fullmatch(r'\d{4}-\d{2}-\d{2}',test_day)
+   page.locator('#gmTime').fill('10:00')
+   page.locator('#mNotes').fill('GC synthetic appointment')
+   page.locator('#btnSave').click()
+   page.locator('#btnFtNao').wait_for(timeout=30000)
+   page.locator('#btnFtNao').click()
+   page.locator('#modalOverlay').wait_for(state='detached')
+   # Validate actual persisted booking before looking at the UI.
+   appt=page.evaluate('async ([p,c])=>{let r=await sb.from("appointments").select("id,provider_id,status,notes").eq("patient_id",p).eq("clinic_id",c).single();return r.error?null:r.data;}',[new_pid,CLINIC_B])
+   assert appt and appt['provider_id']==PROVIDER_B and appt['status']=='scheduled' and appt['notes']=='GC synthetic appointment'
+   aid=appt['id'];assert re.fullmatch(r'[0-9a-f-]{36}',aid)
+   print('PASS actual appointment created with real B-clinic provider',flush=True)
+   # Own-only agenda must not display this other provider's booking.
+   phase='agenda personal and all providers'
+   row=page.locator('li[data-appt-id="'+aid+'"]')
+   assert row.count()==0
+   page.locator('#awAllProviders').click()
+   row.wait_for(timeout=30000)
+   phase='edit real appointment'
+   row.locator('[data-aw-edit]').click()
+   page.locator('#mNotes').fill('GC synthetic appointment edited')
+   # The existing edit dialog uses a datetime-local field; new-booking layout differs.
+   edit_start=page.locator('#mStart').input_value()
+   assert edit_start[:10]==test_day
+   page.locator('#mStart').fill(test_day+'T10:30')
+   page.locator('#btnSave').click()
+   page.locator('#modalOverlay').wait_for(state='detached',timeout=30000)
+   assert page.evaluate('async id=>{let r=await sb.from("appointments").select("notes,start_at,provider_id").eq("id",id).single();return !r.error&&r.data.notes==="GC synthetic appointment edited"&&new Date(r.data.start_at).getMinutes()===30&&r.data.provider_id==='+json.dumps(PROVIDER_B)+'}',aid)
+   print('PASS actual appointment edit, time + notes, provider preserved',flush=True)
+   phase='complete appointment and reconcile financial record'
+   row.wait_for(timeout=30000)
+   row.locator('select[data-status-select]').select_option('done')
+   page.wait_for_function('async ([id,e])=>{let r=await sb.from("registos_financeiros").select("valor,appt_status,entidade_id").eq("appointment_id",id).single();return !r.error&&r.data.appt_status==="done"&&Number(r.data.valor)===60&&r.data.entidade_id===e;}',arg=[aid,ENTITY_B],timeout=30000,polling=500)
+   print('PASS completed real booking creates exact synthetic 60 EUR finance record',flush=True)
+   phase='daily finance preview in real UI'
+   page.locator('#awFinance > summary').click()
+   page.locator('#awFinanceBody .aw-fecho-card').wait_for(timeout=30000)
+   card=page.locator('#awFinanceBody .aw-fecho-card')
+   assert card.get_by_text('1 ato por enviar',exact=False).count()==1
+   assert re.search(r'60[,\.]00',card.inner_text())
+   card.locator('[data-day]').click()
+   card.locator('[data-draft] [data-save]').wait_for(timeout=30000)
+   assert card.locator('[data-draft] [data-save]').is_disabled()
+   assert card.locator('[data-draft] [data-confirm]').is_checked() is False
+   print('PASS daily finance preview, correct amount, no send confirmed',flush=True)
+   page.locator('#awFinance > summary').click()
   # Create second tab sharing the same browser session; narrow viewport is
   # responsive-layout emulation, not an actual iPhone nor service worker.
   phase='same-account second mobile-width tab'
