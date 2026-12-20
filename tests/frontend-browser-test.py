@@ -107,7 +107,7 @@ with sync_playwright() as pw:
   p.locator('#awClinicPicker summary').click()
   p.locator('#awClinicPicker input[data-clinic="10000000-0000-4000-8000-000000000002"]').click()
   p.wait_for_function('document.querySelector("#selClinic")?.value==="10000000-0000-4000-8000-000000000002"')
-  p.evaluate('''() => {window.__closeEvents=[];document.addEventListener('click',e=>{if(e.target.closest('#btnFtNao'))window.__closeEvents.push('decline')},true)}''')
+  p.evaluate('''() => {window.__closeEvents=[];window.__declineTrace=[];for(const type of ['pointerdown','mousedown','mouseup','click'])document.addEventListener(type,e=>{const b=document.querySelector('#btnFtNao');if(!b)return;const r=b.getBoundingClientRect();const target=e.target.closest('button')||e.target;window.__declineTrace.push({type,target:target.id||target.tagName,x:e.clientX,y:e.clientY,bounds:[r.x,r.y,r.width,r.height],notice:document.querySelector('#mAvisoTurno')?.style.display,results:document.querySelector('#mPatientResults')?.style.display})},true);document.addEventListener('click',e=>{if(e.target.closest('#btnFtNao'))window.__closeEvents.push('decline')},true)}''')
   for i in range(24):
    p.evaluate('''() => window.__gc_openApptModal({mode:"new",row:null,prefillPatientId:"30000000-0000-4000-8000-000000000001",prefillPatientName:"Paciente fictício B",prefillClinicId:"10000000-0000-4000-8000-000000000002"})''')
    p.wait_for_function('document.querySelector("#mProvider")?.options.length===2 && !document.querySelector("#mProvider").disabled')
@@ -117,8 +117,13 @@ with sync_playwright() as pw:
    p.locator('#mNotes').fill('Synthetic cycle '+str(i))
    p.locator('#btnSave').click()
    p.locator('#btnFtNao').wait_for()
+   p.evaluate('window.__declineTrace.length=0')
    p.locator('#btnFtNao').click()
-   p.locator('#modalOverlay').wait_for(state='detached',timeout=8000)
+   try:
+    p.locator('#modalOverlay').wait_for(state='detached',timeout=3000)
+   except Exception:
+    print('MODAL_DIAGNOSTIC '+json.dumps({'cycle':i,'trace':p.evaluate('window.__declineTrace'),'state':p.evaluate('()=>({decline:!!document.querySelector("#btnFtNao"),roots:document.querySelectorAll("#modalRoot").length,inserted:window.__fixtureAppointments.length})')}),flush=True)
+    raise
    assert p.evaluate('window.__fixtureAppointments.length')==i+1
    assert p.evaluate('window.__closeEvents.length')==i+1
   assert p.evaluate('window.__fixtureAppointments.every(x=>x.provider_id==="20000000-0000-4000-8000-000000000002")')
