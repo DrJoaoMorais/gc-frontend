@@ -193,7 +193,7 @@ try:
   page.wait_for_function('async ([id,e])=>{let r=await sb.from("registos_financeiros").select("valor,appt_status,entidade_id").eq("appointment_id",id).single();return !r.error&&r.data.appt_status==="done"&&Number(r.data.valor)===60&&r.data.entidade_id===e;}',arg=[aid,ENTITY_B],timeout=30000,polling=500)
   print('PASS completed real booking creates exact synthetic 60 EUR finance record',flush=True)
   phase='daily finance preview in real UI'
-  page.locator('#awFinance summary').click()
+  page.locator('#awFinance > summary').click()
   page.locator('#awFinanceBody .aw-fecho-card').wait_for(timeout=30000)
   card=page.locator('#awFinanceBody .aw-fecho-card')
   assert card.get_by_text('1 ato por enviar',exact=False).count()==1
@@ -203,7 +203,7 @@ try:
   assert card.locator('[data-draft] [data-save]').is_disabled()
   assert card.locator('[data-draft] [data-confirm]').is_checked() is False
   print('PASS daily finance preview, correct amount, no send confirmed',flush=True)
-  page.locator('#awFinance summary').click()
+  page.locator('#awFinance > summary').click()
   # Create second tab sharing the same browser session; narrow viewport is
   # responsive-layout emulation, not an actual iPhone nor service worker.
   phase='same-account second mobile-width tab'
