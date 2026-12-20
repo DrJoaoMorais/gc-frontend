@@ -166,8 +166,18 @@ try:
    page.locator('#mNotes').fill('GC synthetic appointment')
    page.locator('#btnSave').click()
    page.locator('#btnFtNao').wait_for(timeout=30000)
+   phase='decline optional FT link and close appointment'
+   # Collect only event categories/DOM booleans, never text or patient data.
+   page.evaluate('''() => {window.__gcTestDeclineEvents=[];for(const e of ['pointerdown','mousedown','mouseup','click'])document.addEventListener(e,x=>{if(x.target.closest('#btnFtNao'))window.__gcTestDeclineEvents.push(e)},true)}''')
    page.locator('#btnFtNao').click()
-   page.locator('#modalOverlay').wait_for(state='detached')
+   try:
+    page.locator('#modalOverlay').wait_for(state='detached',timeout=15000)
+   except BaseException:
+    print('MODAL_DIAGNOSTIC '+json.dumps(page.evaluate('''()=>({events:window.__gcTestDeclineEvents,modal:!!document.querySelector('#modalOverlay'),declinePresent:!!document.querySelector('#btnFtNao'),savePresent:!!document.querySelector('#btnSave'),modalRootCount:document.querySelectorAll('#modalRoot').length})''')),flush=True)
+    raise
+   assert page.evaluate('window.__gcTestDeclineEvents.includes("click")')
+   print('PASS optional FT decline closed actual modal',flush=True)
+   phase='verify saved appointment'
    # Validate actual persisted booking before looking at the UI.
    appt=page.evaluate('async ([p,c])=>{let r=await sb.from("appointments").select("id,provider_id,status,notes").eq("patient_id",p).eq("clinic_id",c).single();return r.error?null:r.data;}',[new_pid,CLINIC_B])
    assert appt and appt['provider_id']==PROVIDER_B and appt['status']=='scheduled' and appt['notes']=='GC synthetic appointment'

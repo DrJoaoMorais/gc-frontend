@@ -32,8 +32,8 @@ jobs:
         run: |
           python3 -m venv .venv
           .venv/bin/python -m pip install playwright==1.62.0
-          .venv/bin/python -m playwright install --with-deps chromium
+          .venv/bin/python -m playwright install --with-deps chromium webkit
       - name: Run real Chromium with isolated fictional fixtures
-        run: .venv/bin/python harness/tests/frontend-browser-test.py audited
+        run: .venv/bin/python harness/tests/frontend-browser-test.py audited --webkit
       - name: End-to-end real browser and isolated dev Auth/RLS
-        run: .venv/bin/python harness/tests/frontend-live-dev-e2e.py audited
+        run: .venv/bin/python harness/tests/frontend-live-dev-e2e.py audited --clinical

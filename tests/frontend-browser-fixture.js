@@ -6,7 +6,8 @@
   let aal=cfg.aal||'aal2';
   const session={user:{id:USER,email:'fixture@example.invalid'},access_token:'fake-local-only'};
   window.__fixtureSession=session;window.__fixtureGlobalAllowed=cfg.global===true;
-  window.__fixtureQueries=[];window.__fixtureRpc=[];
+  window.__fixtureQueries=[];window.__fixtureRpc=[];window.__fixtureAppointments=[];
+  const PID='30000000-0000-4000-8000-000000000001';
   const clinics=[{id:C1,name:'Clínica teste A',slug:'test-a'},{id:C2,name:'Clínica teste B',slug:'test-b'}];
   const members=[{user_id:USER,clinic_id:C1,role:cfg.role,display_name:'Utilizador teste',is_active:true,profiles:{nome_completo:'Utilizador teste'}},
   {user_id:OTHER,clinic_id:C2,role:'medico',display_name:'Médico B',is_active:true,profiles:{nome_completo:'Médico B'}}];
@@ -17,10 +18,24 @@
     obj.single=obj.maybeSingle=()=>{single=true;return obj};
     obj.then=(resolve,reject)=>{
       window.__fixtureQueries.push({table,ops});
+      const insertion=ops.find(o=>o[0]==='insert');
+      if(cfg.booking===true && table==='appointments' && insertion){
+        const payload=insertion[1];
+        if(payload.patient_id!==PID||payload.clinic_id!==C2||payload.provider_id!==OTHER)throw Error('wrong fixture booking scope');
+        const row={...payload,id:'40000000-0000-4000-8000-'+String(window.__fixtureAppointments.length+1).padStart(12,'0')};
+        window.__fixtureAppointments.push(row);
+        const delay=30+(window.__fixtureAppointments.length%5)*20;
+        return new Promise(r=>setTimeout(()=>r({data:[{id:row.id}],error:null}),delay)).then(resolve,reject);
+      }
       if(ops.some(o=>['insert','update','delete','upsert'].includes(o[0])))return Promise.resolve({error:{message:'Mutação não autorizada no ensaio local'},data:null}).then(resolve,reject);
-      let rows=table==='clinics'?clinics:table==='clinic_members'?members:table==='procedure_types'?[{id:1,name:'Consulta',active:true}]:[];
+      let rows=table==='clinics'?clinics:table==='clinic_members'?members:table==='procedure_types'?[{id:1,name:'Consulta',active:true}]:cfg.booking&&table==='patient_clinic'?[{patient_id:PID,clinic_id:C2,is_active:true}]:cfg.booking&&table==='patients'?[{id:PID,full_name:'Paciente fictício B'}]:[];
       for(const [m,k,v] of ops){if(m==='eq')rows=rows.filter(r=>r[k]===v);if(m==='in')rows=rows.filter(r=>v?.includes(r[k]));}
-      return Promise.resolve({data:single?(rows[0]||null):rows,error:null,count:rows.length}).then(resolve,reject);
+      const result={data:single?(rows[0]||null):rows,error:null,count:rows.length};
+      if(cfg.booking&&['dias_consulta_avulsos','horarios_recorrentes','clinic_members','patient_clinic'].includes(table)){
+        const delay=20+(window.__fixtureQueries.length%7)*25;
+        return new Promise(r=>setTimeout(()=>r(result),delay)).then(resolve,reject);
+      }
+      return Promise.resolve(result).then(resolve,reject);
     };return obj;
   }
   window.supabase={createClient(url,key){

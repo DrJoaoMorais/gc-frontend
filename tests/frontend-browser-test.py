@@ -24,8 +24,8 @@ url=f'http://127.0.0.1:{server.server_port}'
 results=[]
 with sync_playwright() as pw:
  browser=pw.chromium.launch(**({'executable_path':'/usr/bin/chromium'} if Path('/usr/lib/chromium/chromium').is_file() else {}), args=['--no-sandbox','--disable-dev-shm-usage'])
- def run(name,cfg,callback):
-  ctx=browser.new_context(service_workers='block',viewport={'width':1400,'height':1000})
+ def run(name,cfg,callback,engine=None,device=None):
+  ctx=(engine or browser).new_context(service_workers='block',**(device or {'viewport':{'width':1400,'height':1000}}))
   blocked=[];errors=[];failed=[]
   def route(r):
    if r.request.url.startswith(url+'/'):r.continue_()
@@ -102,6 +102,35 @@ with sync_playwright() as pw:
   ready(p,'SUPERADMINISTRADOR',2,True,False);assert p.evaluate('window.__GC_IS_SUPERADMIN__') is True
  def admin(p):
   ready(p,'Administrador',1,True,False);assert p.locator('#awAllProviders').count()==0
+ def repeated_booking_close(p):
+  ready(p,'Médico',2,True,True)
+  p.locator('#awClinicPicker summary').click()
+  p.locator('#awClinicPicker input[data-clinic="10000000-0000-4000-8000-000000000002"]').click()
+  p.wait_for_function('document.querySelector("#selClinic")?.value==="10000000-0000-4000-8000-000000000002"')
+  p.evaluate('''() => {window.__closeEvents=[];document.addEventListener('click',e=>{if(e.target.closest('#btnFtNao'))window.__closeEvents.push('decline')},true)}''')
+  for i in range(24):
+   p.evaluate('''() => window.__gc_openApptModal({mode:"new",row:null,prefillPatientId:"30000000-0000-4000-8000-000000000001",prefillPatientName:"Paciente fictício B",prefillClinicId:"10000000-0000-4000-8000-000000000002"})''')
+   p.wait_for_function('document.querySelector("#mProvider")?.options.length===2 && !document.querySelector("#mProvider").disabled')
+   p.locator('#mProvider').select_option('20000000-0000-4000-8000-000000000002')
+   p.locator('.gm-procedure[data-value="Consulta"]').click()
+   p.locator('#gmTime').fill('10:00')
+   p.locator('#mNotes').fill('Synthetic cycle '+str(i))
+   p.locator('#btnSave').click()
+   p.locator('#btnFtNao').wait_for()
+   p.locator('#btnFtNao').click()
+   p.locator('#modalOverlay').wait_for(state='detached',timeout=8000)
+   assert p.evaluate('window.__fixtureAppointments.length')==i+1
+   assert p.evaluate('window.__closeEvents.length')==i+1
+  assert p.evaluate('window.__fixtureAppointments.every(x=>x.provider_id==="20000000-0000-4000-8000-000000000002")')
+  print('PASS 24 repeated synthetic appointment saves and FT declines, no duplicate inserts',flush=True)
+ def mobile_case(p):
+  ready(p,'Médico',2,True,True)
+  assert p.evaluate('window.innerWidth<=430')
+  assert p.locator('#awAllProviders').get_attribute('aria-pressed')=='false'
+  p.evaluate('window.__fixtureGlobalAllowed=false;window.__fixtureAuthCallback("TOKEN_REFRESHED",window.__fixtureSession)')
+  p.wait_for_function('window.G?.clinics?.length===1 && window.G.globalAdminCapability.allowed===false && !document.querySelector("[data-nav=management]")')
+  assert 'Médico' in p.locator('#hdrRole').inner_text()
+  assert p.locator('#awAllProviders').count()==0
  def mfa(p):
   p.locator('#inpMFACode').wait_for()
   assert not p.evaluate('window.__fixtureRpc.some(x=>x.name==="gc_my_global_admin")')
@@ -118,7 +147,12 @@ with sync_playwright() as pw:
  run('legacy superadmin',{'role':'super_admin'},legacy)
  run('local administrator',{'role':'admin'},admin)
  run('MFA simulated gating',{'role':'medico','global':True,'aal':'aal1'},mfa)
+ run('repeated appointment modal closure',{'role':'medico','global':True,'booking':True},repeated_booking_close)
  browser.close()
+ if '--webkit' in sys.argv:
+  webkit=pw.webkit.launch()
+  run('WebKit iPhone emulation role and revocation',{'role':'medico','global':True},mobile_case,engine=webkit,device=pw.devices['iPhone 13'])
+  webkit.close()
 server.shutdown()
 print(json.dumps(results,ensure_ascii=False))
 if any(not r["passed"] for r in results): sys.exit(1)
