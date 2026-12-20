@@ -179,7 +179,10 @@ try:
   phase='edit real appointment'
   row.locator('[data-aw-edit]').click()
   page.locator('#mNotes').fill('GC synthetic appointment edited')
-  page.locator('#gmTime').fill('10:30')
+  # The existing edit dialog uses a datetime-local field; new-booking layout differs.
+  edit_start=page.locator('#mStart').input_value()
+  assert edit_start[:10]==test_day
+  page.locator('#mStart').fill(test_day+'T10:30')
   page.locator('#btnSave').click()
   page.locator('#modalOverlay').wait_for(state='detached',timeout=30000)
   assert page.evaluate('async id=>{let r=await sb.from("appointments").select("notes,start_at,provider_id").eq("id",id).single();return !r.error&&r.data.notes==="GC synthetic appointment edited"&&new Date(r.data.start_at).getMinutes()===30&&r.data.provider_id==='+json.dumps(PROVIDER_B)+'}',aid)
@@ -187,7 +190,7 @@ try:
   phase='complete appointment and reconcile financial record'
   row.wait_for(timeout=30000)
   row.locator('select[data-status-select]').select_option('done')
-  page.wait_for_function('async ([id,e])=>{let r=await sb.from("registos_financeiros").select("valor,appt_status,entidade_id").eq("appointment_id",id).single();return !r.error&&r.data.appt_status==="done"&&Number(r.data.valor)===60&&r.data.entidade_id===e;}',arg=[aid,ENTITY_B],timeout=30000)
+  page.wait_for_function('async ([id,e])=>{let r=await sb.from("registos_financeiros").select("valor,appt_status,entidade_id").eq("appointment_id",id).single();return !r.error&&r.data.appt_status==="done"&&Number(r.data.valor)===60&&r.data.entidade_id===e;}',arg=[aid,ENTITY_B],timeout=30000,polling=500)
   print('PASS completed real booking creates exact synthetic 60 EUR finance record',flush=True)
   phase='daily finance preview in real UI'
   page.locator('#awFinance summary').click()
