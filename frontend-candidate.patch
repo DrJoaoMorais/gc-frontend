@@ -270,7 +270,46 @@
          mProvider.innerHTML = `<option value="">Erro ao carregar</option>`;
        }
      }
-@@ -2224,6 +2249,9 @@
+@@ -1902,27 +1927,34 @@
+   }
+ 
+   let searchTimer = null;
++  let appointmentPersisted = false;
+   async function runSearch() {
++    if (appointmentPersisted || !overlay.isConnected) return;
+     const clinicId = mClinic?.value || "";
+     const term     = (mPatientQuery?.value || "").trim();
+     if (!term || term.length < 2 || !clinicId) { closeResults(); return; }
+     showResultsLoading();
+     try {
+       const pts = await searchPatientsScoped({ clinicId, q: term, limit: 30 });
++      if (appointmentPersisted || !overlay.isConnected) return;
+       if (!pts || pts.length === 0) { showResultsEmpty(); return; }
+       showResultsList(pts);
+-    } catch (e) { console.error("Pesquisa doente (modal) falhou:", e); showResultsError(); }
++    } catch (e) {
++      if (appointmentPersisted || !overlay.isConnected) return;
++      console.error("Pesquisa doente (modal) falhou:", e); showResultsError();
++    }
+   }
+   function scheduleSearch() { if (searchTimer) clearTimeout(searchTimer); searchTimer = setTimeout(runSearch, 250); }
+ 
+-  function onDocMouseDown(ev) {
++  function onDocClick(ev) {
+     const t = ev.target;
+     const inInput   = mPatientQuery   && (t === mPatientQuery   || t?.closest?.("#mPatientQuery"));
+     const inResults = mPatientResults && (t === mPatientResults || t?.closest?.("#mPatientResults"));
+     if (!inInput && !inResults) closeResults();
+   }
+-  document.addEventListener("mousedown", onDocMouseDown);
+-  addCleanup(() => document.removeEventListener("mousedown", onDocMouseDown));
++  // Click-away runs after the button activation, not between press and release.
++  document.addEventListener("click", onDocClick);
++  addCleanup(() => document.removeEventListener("click", onDocClick));
+ 
+   function openNewPatientForm() {
+     const clinicId = mClinic?.value || "";
+@@ -2224,6 +2256,9 @@
          +new Date(row?.start_at) !== +new Date(times.startAt) || +new Date(row?.end_at) !== +new Date(times.endAt);
        if (scheduleChanged) await assertNoBlock(window.sb, {clinicId:mClinic.value,startAt:times.startAt,endAt:times.endAt,excludeId:isEdit?row?.id:null});
  
@@ -280,7 +319,7 @@
        const tRes = await maybeTransferPatientToClinic({ patientId: pid, targetClinicId: mClinic.value });
        if (tRes?.cancelled) { mMsg.style.color = "#b00020"; mMsg.textContent = "Operação cancelada (transferência não confirmada)."; btnSave.disabled = false; return; }
  
-@@ -2236,7 +2264,7 @@
+@@ -2236,7 +2271,7 @@
          notes: mNotes?.value?.trim() || null,
          mode: "presencial",
          meet_link: (proc === "Teleconsulta") ? (document.getElementById("mMeetLink")?.textContent?.trim() || null) : null,
@@ -289,7 +328,18 @@
        };
        if (payload.notes === "") payload.notes = null;
        if (!isEdit && rescheduledFromId) payload.rescheduled_from_id = rescheduledFromId;
-@@ -2338,7 +2366,7 @@
+@@ -2274,6 +2309,10 @@
+ 
+       // Prompt FT apenas em novas consultas com doente
+       if (!isEdit && pid) {
++        appointmentPersisted = true;
++        clearTimeout(searchTimer);
++        closeResults();
++        runCleanup();
+         mMsg.textContent = "";
+         const footer = mMsg.parentElement;
+         footer.innerHTML = `
+@@ -2338,7 +2377,7 @@
    setAgendaStatus("loading", "A carregar marcações…");
  
    try {
