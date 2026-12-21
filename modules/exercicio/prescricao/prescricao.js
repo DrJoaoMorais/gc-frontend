@@ -772,7 +772,7 @@ export async function initCarePrescription({ patientId, clinicId, portalLinkId, 
     openSettings() { if(_embeddedCare?.saving||step2EmEdicao())return;const settings=document.getElementById('gcwoPlanSettings');if(!settings)return;settings.open=true;settings.scrollIntoView({block:'start',behavior:'smooth'}); },
     refreshCalendar() { if (!step2EmEdicao() && !_patologia) renderCalGrid(); },
     hasActiveEditor() { return !!_patologia?.coifaSaving || !!_criarTreino?.editar || !!_criarTreino?.destinoEscolha || step2EmEdicao(); },
-    hasUnsavedChanges() { return haSessoesPorGravar() || !!_criarTreino?.dirty || !!_panelDraft || !!_pendingSlot; },
+    hasUnsavedChanges() { return haSessoesPorGravar() || pubalgiaRascunhoPendente() || !!_criarTreino?.dirty || !!_panelDraft || !!_pendingSlot; },
     open(mode) {
       if (_embeddedCare.saving) return;
       if (['coifa', 'bankart', 'tsa', 'rsa'].includes(mode) && !step2EmEdicao()) abrirPatologia({ protocoloInicial: mode });
@@ -811,7 +811,7 @@ function wireAvisoSairSemGravar() {
   if (_beforeUnloadWired) return;
   _beforeUnloadWired = true;
   window.addEventListener('beforeunload', (e) => {
-    if (!haSessoesPorGravar() && !_criarTreino?.dirty && !_panelDraft) return;
+    if (!haSessoesPorGravar() && !pubalgiaRascunhoPendente() && !_criarTreino?.dirty && !_panelDraft) return;
     e.preventDefault();
     e.returnValue = '';
   });
@@ -7298,20 +7298,25 @@ function selecionarAbaPubalgia(letra) {
   _patologia.selecionados = p.selecoes[letra];
   _patologia.adicionadosCatalogo = p.adicionados[letra];
 }
+function pubalgiaRascunhoPendente() {
+  return !!_patologia?.pubalgia?.rascunhoAlterado && !_patologia.pubalgia.guardado;
+}
+function confirmarDescartarPubalgia() {
+  return !pubalgiaRascunhoPendente() || window.confirm('Existem alterações por gravar nos circuitos A/B. Sair e descartar essas alterações?');
+}
 function invalidarPubalgia() {
   const p = _patologia.pubalgia;
   if (!p) return;
   p.confirmado = false;
   p.guardado = false;
+  p.rascunhoAlterado = true;
   _patologia.coifaEnvioErro = '';
   _patologia.coifaPlanoGuardado = false;
-  const checkbox = document.getElementById('gcwoPubalgiaConfirmar');
-  if (checkbox) checkbox.checked = false;
   const botao = document.getElementById('gcwoPatAvancar');
-  const problema = erroPubalgia(p);
+  const problema = erroPubalgia(p, false);
   if (botao) botao.disabled = !!problema;
   const estado = document.getElementById('gcwoPatGuardarErro');
-  if (estado) estado.textContent = problema;
+  if (estado) estado.textContent = problema || (p.modo !== 'three' ? 'A confirmação clínica será pedida ao gravar.' : '');
 }
 function padraoPubalgia(p) {
   return p.modo === 'three' ? PUBALGIA_TRES : p.padrao;
@@ -7329,7 +7334,7 @@ function diasPubalgia(p) {
   }
   return dias;
 }
-function erroPubalgia(p) {
+function erroPubalgia(p, exigirConfirmacao = true) {
   if (!p.inicio || !p.fim || p.inicio < isoHoje() || p.inicio < _state.startDate ||
       p.fim < p.inicio || p.fim > _state.endDate ||
       (_state.linkExpiryDate && p.fim > _state.linkExpiryDate)) {
@@ -7341,7 +7346,7 @@ function erroPubalgia(p) {
   for (const letra of PUBALGIA_CIRCUITOS) {
     if (dias.some(d=>d.letra===letra) && !p.selecoes[letra].size) return 'Selecione pelo menos um exercício no Circuito '+letra+'.';
   }
-  if (p.modo !== 'three' && !p.confirmado) return 'Confirme a distribuição e a adequação da carga semanal.';
+  if (exigirConfirmacao && p.modo !== 'three' && !p.confirmado) return 'Confirme a distribuição e a adequação da carga semanal.';
   return '';
 }
 function mudarModoPubalgia(modo) {
@@ -7710,7 +7715,23 @@ async function avancarPubalgia() {
   const button=document.getElementById('gcwoPatAvancar');
   const error=document.getElementById('gcwoPatGuardarErro');
   const falhar=msg=>{alvo.coifaEnvioErro=msg; if(_patologia===alvo)renderPatologiaBody();};
-  let problema=erroPubalgia(p);
+  if (p.guardado && !alvo.coifaInclusaoConfirmada) {
+    // O plano já foi gravado. Não recriar sessões nem substituir as do próprio dia.
+    alvo.pubalgiaSaving=true;
+    button.disabled=true;
+    try {
+      alvo.coifaInclusaoConfirmada=await _embeddedCare.onSaved?.({incluirPatologia:true})===true;
+      alvo.coifaEnvioErro=alvo.coifaInclusaoConfirmada?'':'Plano guardado, mas não foi possível confirmar o acesso. Tente novamente.';
+    } catch {
+      alvo.coifaEnvioErro='Plano guardado, mas não foi possível confirmar o acesso. Tente novamente.';
+    } finally {
+      alvo.pubalgiaSaving=false;
+      if(_patologia===alvo)renderPatologiaBody();
+    }
+    return;
+  }
+  p.rascunhoAlterado=true;
+  let problema=erroPubalgia(p, false);
   if(problema){falhar(problema);return;}
   problema=validarPrescricao();
   if(problema&&(_state.sessions.length||problema!=='Adiciona pelo menos uma sessão.')){falhar(problema);return;}
@@ -7734,6 +7755,12 @@ async function avancarPubalgia() {
     falhar('Há sessões de outra fase de pubalgia neste período. Reveja o calendário antes de criar a nova distribuição.');
     return;
   }
+  if (erroPubalgia(p)) {
+    const resumo=resumoPubalgia(p).map(r=>'Circuito '+r.letra+': '+r.exercicios+' exercícios, '+r.sessoes+' sessões no período').join('\n');
+    if (!window.confirm('Confirmação clínica da carga semanal\n\n'+resumo+'\n\nO protocolo-base prevê três sessões não consecutivas por semana. Confirma a distribuição individualizada e a adequação da carga semanal?\n\nOK = confirmar, gravar e disponibilizar.')) return;
+    p.confirmado=true;
+  }
+  if (erroPubalgia(p)) return;
   if(existentes.length&&!window.confirm('Substituir '+existentes.length+' sessões futuras desta mesma fase dentro das datas selecionadas? As sessões de outros protocolos e as datas fora do período mantêm-se.'))return;
   alvo.pubalgiaSaving=true;
   button.disabled=true;
@@ -7772,10 +7799,12 @@ async function avancarPubalgia() {
     }
     if(!await handleGerar({button,error,manterFase:alvo})){
       _state.sessions=anteriores;
+      falhar(error?.textContent || 'Não foi possível guardar os circuitos. O rascunho foi preservado; tente novamente.');
       return;
     }
     alvo.coifaEnvioErro='';
     p.guardado=true;
+    p.rascunhoAlterado=false;
     renderPatologiaBody();
     document.getElementById('asQuickShare')?.scrollIntoView({block:'nearest'});
   } catch(err) {
@@ -7786,7 +7815,7 @@ async function avancarPubalgia() {
     if(root)root.inert=false;
     if(_patologia===alvo) {
       const btn=document.getElementById('gcwoPatAvancar');
-      if(btn)btn.disabled=!!erroPubalgia(p);
+      if(btn)btn.disabled=!!erroPubalgia(p, false);
     }
   }
 }
@@ -8057,6 +8086,7 @@ function renderPatologia() {
     <div id="gcwoPatologiaBody"></div>
   `;
   document.getElementById('gcwoPatBackToLanding').addEventListener('click', () => {
+    if (!confirmarDescartarPubalgia()) return;
     const biblioteca = _patologia.biblioteca;
     _patologia = null;
     if (biblioteca) { renderLanding(); return; }
@@ -8326,10 +8356,10 @@ function renderResumoProtocoloPatologia(compacto = false) {
   const total = pubalgia ? PUBALGIA_CIRCUITOS.reduce((n,l)=>n+pubalgia.selecoes[l].size,0) : _patologia.selecionados.size;
   const resumoLocais = [...grupos.entries()].map(([local, entradas]) => `${local || 'Sem local'} (${entradas.length})`).join(' · ');
   if (compacto) return `<div class="gcwo-coifa-actions" id="gcwoPatPublicacao">
-    ${pubalgia && pubalgia.modo!=='three'?'<label class="gcwo-pubalgia-aviso" style="flex:0 0 100%;box-sizing:border-box;margin:0"><input type="checkbox" id="gcwoPubalgiaConfirmar" '+(pubalgia.confirmado?'checked':'')+'> <span><b>Confirmação clínica</b> — o protocolo-base prevê três sessões não consecutivas por semana. Confirmo a distribuição individualizada e a adequação da carga semanal.</span></label>':''}
-    <button type="button" class="gcBtnSuccess" id="gcwoPatAvancar" ${total && !_patologia.coifaSaving && (!pubalgia || !erroPubalgia(pubalgia)) ? '' : 'disabled'}>${_embeddedCare ? 'Disponibilizar ao doente' : 'Preparar plano do doente'}</button>
+    ${pubalgia && pubalgia.modo!=='three' && !pubalgia.confirmado && !pubalgia.guardado ? '<p class="gcwo-pubalgia-aviso" style="flex:0 0 100%;box-sizing:border-box;margin:0"><b>Confirmação clínica</b> — será pedida ao gravar, antes de disponibilizar o plano.</p>' : ''}
+    <button type="button" class="gcBtnSuccess" id="gcwoPatAvancar" ${total && !_patologia.coifaSaving && (!pubalgia || (pubalgia.guardado && !_patologia.coifaInclusaoConfirmada) || !erroPubalgia(pubalgia, false)) ? '' : 'disabled'}>${_embeddedCare ? (pubalgia ? (pubalgia.guardado && !_patologia.coifaInclusaoConfirmada ? 'Confirmar acesso ao plano gravado' : 'Gravar e disponibilizar ao doente') : 'Disponibilizar ao doente') : 'Preparar plano do doente'}</button>
     ${pubalgia ? renderResumoPubalgia(pubalgia) : total ? `<span>${escHtml(resumoLocais)}</span>` : ''}
-    <p id="gcwoPatGuardarErro" role="status">${escHtml(_patologia.coifaEnvioErro || (pubalgia ? erroPubalgia(pubalgia) : '') || (_embeddedCare && !_patologia.coifaPlanoGuardado ? _patologia.coifaErro || _patologia.coifaMensagem : '') || '')}</p>
+    <p id="gcwoPatGuardarErro" role="status">${escHtml(_patologia.coifaEnvioErro || (pubalgia ? erroPubalgia(pubalgia, false) : '') || (_embeddedCare && !_patologia.coifaPlanoGuardado ? _patologia.coifaErro || _patologia.coifaMensagem : '') || '')}</p>
   </div>`;
   return `
     <div class="gcwo-pat-resumo">
@@ -9371,7 +9401,7 @@ function wireCartoesProtocoloPatologia(scope) {
   });
   scope.querySelectorAll('[data-pat-protocolo]').forEach(btn => btn.addEventListener('click', async () => {
     const id = btn.getAttribute('data-pat-protocolo');
-    if (_patologia.protocoloId === id) return;
+    if (_patologia.protocoloId === id || !confirmarDescartarPubalgia()) return;
     await carregarFasesPatologia(id);
     document.getElementById(_embeddedCare ? 'gcwoPatologiaBody' : 'gcwoPatLayout')?.scrollIntoView({ behavior: 'instant', block: 'start' });
   }));
@@ -9391,11 +9421,6 @@ function wirePatologiaBody() {
     _patologia.pubalgia[input.dataset.pubalgiaData]=input.value;
     invalidarPubalgia(); renderPatologiaBody();
   }));
-  document.getElementById('gcwoPubalgiaConfirmar')?.addEventListener('change',e=>{
-    _patologia.pubalgia.confirmado=e.target.checked;
-    _patologia.coifaEnvioErro='';
-    renderPatologiaBody();
-  });
   host.querySelectorAll('[data-pubalgia]').forEach(btn => btn.addEventListener('click', () => {
     aplicarCircuitoPubalgia(btn.dataset.pubalgia);
     renderPatologiaBody();
@@ -9443,7 +9468,7 @@ function wirePatologiaBody() {
   }));
   host.querySelectorAll('[data-pat-fase]').forEach(btn => btn.addEventListener('click', () => {
     const id = btn.getAttribute('data-pat-fase');
-    if (_patologia.faseId === id) return;
+    if (_patologia.faseId === id || !confirmarDescartarPubalgia()) return;
     carregarExerciciosFasePatologia(id);
   }));
   host.querySelectorAll('[data-pat-modificador]').forEach(chk => chk.addEventListener('change', () => {
@@ -9516,7 +9541,7 @@ function wirePatologiaBody() {
     _patologia.coifaLado = row.operated_side;
     recuperarRevisaoCoifa();
   });
-  document.getElementById('gcwoCoifaVoltar')?.addEventListener('click', () => abrirPatologia({ biblioteca: _patologia.biblioteca }));
+  document.getElementById('gcwoCoifaVoltar')?.addEventListener('click', () => { if(confirmarDescartarPubalgia()) abrirPatologia({ biblioteca: _patologia.biblioteca }); });
   document.getElementById('gcwoCoifaPlanos')?.addEventListener('click', abrirHistoricoPlanoCoifa);
   document.getElementById('gcwoCoifaGuardar')?.addEventListener('click', guardarRevisaoCoifa);
   document.getElementById('gcwoCoifaInstrucao')?.addEventListener('input', e => {
