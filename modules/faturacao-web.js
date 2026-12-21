@@ -1,8 +1,8 @@
-import { renderEstadoFaturacao } from './rendimentos-dashboard.js';
+import { renderEstadoFaturacao } from './rendimentos-dashboard.js?v=20261221-close-layout';
 import { emissaoMensalEmAtraso } from './faturacao-mensal.js';
 import { escapeHtml as e } from './helpers.js';
 import { emailURL } from './agenda-contactos.js';
-import { loadFinanceForAgenda } from './financas.js?v=20261220-global-admin';
+import { loadFinanceForAgenda } from './financas.js?v=20261221-close-layout';
 import { appointmentsFor, historyFor } from './agenda-financeiro.js?v=20261220-global-admin';
 import { buildRequest, euro, isSent, lisbonDay, monthBounds, sentForRecord } from './agenda-fecho-model.js';
 
@@ -275,9 +275,9 @@ export function renderFaturacao(content, back, {day, dailyClinic = '', acoesNaCl
       </div>
       <div class="gc-fat-day-controls" role="group" aria-label="Faturação do dia">
         <div class="gc-fat-day-state">${estadosDia.map(([label,tom])=>renderEstadoFaturacao(label,tom,e)).join('')}</div>
-        ${podePedir ? '<a href="#" class="gc-btn-primary" data-open-day-email>Pedir fatura à Novo Cuidar</a>'
+        ${podePrepararDia && linhasPdf.length ? '<a href="#" class="gc-btn-primary" data-open-day-email>Pedir fatura à Novo Cuidar</a>'
           : '<button type="button" class="gc-btn" disabled>Pedir fatura à Novo Cuidar</button>'}
-        <button type="button" class="gc-btn" disabled>Marcar pedido enviado</button>
+        <button type="button" class="gc-btn" data-confirm-day="sent" ${podePedir ? "" : "disabled"}>Marcar pedido enviado</button>
         <button type="button" class="gc-btn" data-confirm-day="issued" ${!enviado || emitido || historicoAgregado ? 'disabled' : ''}>Confirmar emissão</button>
         <button type="button" class="gc-btn" data-confirm-day="paid" ${!emitido || recebido || historicoAgregado ? 'disabled' : ''}>Marcar como recebido</button>
       </div>` : dailyBilling && start===end && podePrepararDia ? `<div class="gc-fat-footer gc-fat-day-actions">
@@ -390,6 +390,7 @@ ${dailyBilling ? '' : `      ${start === end && visible.some(row => available(ro
 
     result.querySelectorAll('[data-confirm-day]').forEach(button => {
       button.onclick = () => {
+        if (button.dataset.confirmDay === "sent" && !pedidoDia()) return;
         if (!busy && window.confirm(`${button.textContent} · ${start.split('-').reverse().join('/')}?`)) {
           void confirmarDia(button.dataset.confirmDay);
         }
@@ -413,12 +414,13 @@ ${dailyBilling ? '' : `      ${start === end && visible.some(row => available(ro
         event.preventDefault();
         return;
       }
+      if ((historicoDia.some(Boolean) || linhasPdf.some(row=>row.web_pedido_id)) && !window.confirm("Já existem movimentos de faturação deste dia. Queres abrir o email novamente?")) { event.preventDefault(); return; }
       const pedido = pedidoDia();
       const href = pedido && billingEmailURL(pedido.recipient,pedido.subject,pedido.body);
       if (href) {
         mailLink.href = href;
         status.textContent = 'Anexa ao email o ficheiro obtido em «Descarregar PDF».';
-        if (cartaoDia) void confirmarDia('sent');
+        if (cartaoDia) status.textContent += ' Depois do envio, confirma manualmente em «Marcar pedido enviado».';
       } else {
         event.preventDefault();
         if (pedido) status.textContent = 'Configura os destinatários da Novo Cuidar para abrir o email.';

@@ -86,7 +86,7 @@ import {
 }                                           from "./modules/session.js";
 
 // Finanças
-import { initFinancas }                      from "./modules/financas.js?v=20261220-global-admin";
+import { initFinancas }                      from "./modules/financas.js?v=20261221-close-layout";
 import { initGestaoAgenda }                  from "./modules/gestaoagenda.js?v=20261220-global-admin";
 
 // Relatórios
