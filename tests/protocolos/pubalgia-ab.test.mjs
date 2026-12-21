@@ -10,3 +10,30 @@ test('Pubalgia A/B: datas, seleção/dose independente, confirmação, gravaçã
   const results=await new Function(harness)();
   assert.equal(results.length,20);
 });
+
+test('Pubalgia A/B: confirmação clínica junto do botão de publicação',()=>{
+  const footer= slice('function renderResumoProtocoloPatologia(', 'function eProtocoloCoifa(');
+  const calendar= slice('function renderPlaneamentoPubalgia(', 'function fasePubalgiaParaDoente(');
+  assert.ok(!calendar.includes('gcwoPubalgiaConfirmar'),'Não duplica a confirmação no calendário');
+  const render=new Function('modo','confirmado','problema',`
+    const pubalgia = modo ? {modo,confirmado,selecoes:{A:new Map([['a',{}]]),B:new Map([['b',{}]])}} : null;
+    const _patologia={protocolos:[{id:'p',name:'Protocolo'}],protocoloId:'p',fases:[],faseExerciciosCount:{},selecionados:new Map([['a',{}]]),pubalgia};
+    const _embeddedCare=true, PUBALGIA_CIRCUITOS=['A','B'];
+    const agruparSelecaoPatologiaPorLocal=()=>new Map(), renderResumoPubalgia=()=>'<div>Resumo A/B</div>';
+    const erroPubalgia=p=>problema || (p.modo!=='three' && !p.confirmado?'Confirme a distribuição e a adequação da carga semanal.':'');
+    const escHtml=x=>String(x??'');
+    ${footer}
+    return renderResumoProtocoloPatologia(true);
+  `);
+  const initial=render('six',false,'');
+  assert.equal((initial.match(/id="gcwoPubalgiaConfirmar"/g)||[]).length,1);
+  assert.ok(initial.indexOf('id="gcwoPubalgiaConfirmar"')<initial.indexOf('id="gcwoPatAvancar"'));
+  assert.match(initial,/id="gcwoPatAvancar" disabled/);
+  assert.match(initial,/Confirme a distribuição/);
+  const confirmed=render('six',true,'');
+  assert.match(confirmed,/id="gcwoPubalgiaConfirmar" checked/);
+  assert.doesNotMatch(confirmed,/id="gcwoPatAvancar" disabled/);
+  assert.match(render('custom',true,'Período inválido'),/id="gcwoPatAvancar" disabled/);
+  assert.doesNotMatch(render('three',false,''),/gcwoPubalgiaConfirmar|id="gcwoPatAvancar" disabled/);
+  assert.doesNotMatch(render(null,false,''),/gcwoPubalgiaConfirmar|id="gcwoPatAvancar" disabled/);
+});

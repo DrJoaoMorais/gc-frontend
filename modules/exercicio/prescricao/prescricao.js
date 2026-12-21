@@ -7308,7 +7308,10 @@ function invalidarPubalgia() {
   const checkbox = document.getElementById('gcwoPubalgiaConfirmar');
   if (checkbox) checkbox.checked = false;
   const botao = document.getElementById('gcwoPatAvancar');
-  if (botao) botao.disabled = !!erroPubalgia(p);
+  const problema = erroPubalgia(p);
+  if (botao) botao.disabled = !!problema;
+  const estado = document.getElementById('gcwoPatGuardarErro');
+  if (estado) estado.textContent = problema;
 }
 function padraoPubalgia(p) {
   return p.modo === 'three' ? PUBALGIA_TRES : p.padrao;
@@ -7382,7 +7385,6 @@ function renderPlaneamentoPubalgia(p) {
       <label>Semana <select data-pubalgia-semana><option value="0" ${p.semana===0?'selected':''}>Semana 1</option><option value="1" ${p.semana===1?'selected':''}>Semana 2</option></select></label></div>
     <div class="gcwo-pubalgia-dias">${padrao.map((letra,i)=>`<button type="button" class="gcwo-pubalgia-dia ${letra.toLowerCase()}" data-pubalgia-dia="${i}" aria-label="${DIAS_SEMANA[i].full}: ${rotulo(letra)}. Alterar dia."><span>${DIAS_SEMANA[i].label}</span><b>${rotulo(letra)}</b></button>`).join('')}</div>
     <p class="gcwo-muted">Clique num dia para alterar A, B ou descanso. O padrão repete-se de duas em duas semanas, dentro das datas selecionadas.</p>
-    ${p.modo!=='three'?'<label class="gcwo-pubalgia-aviso"><input type="checkbox" id="gcwoPubalgiaConfirmar" '+(p.confirmado?'checked':'')+'> <span><b>Confirmação clínica</b> — o protocolo-base prevê três sessões não consecutivas por semana. Confirmo a distribuição individualizada e a adequação da carga semanal.</span></label>':''}
     <div class="gcwo-pubalgia-abas">${PUBALGIA_CIRCUITOS.map(letra=>`<button type="button" class="gcwo-pubalgia-aba ${letra.toLowerCase()}${p.ativo===letra?' selecionada':''}" data-pubalgia="${letra}" aria-pressed="${p.ativo===letra}"><b>Circuito ${letra}</b><small>${p.selecoes[letra].size} exercícios · ${padrao.map((c,i)=>c===letra?DIAS_SEMANA[i].label:null).filter(Boolean).join(' · ')||'Sem dias nesta semana'}</small></button>`).join('')}</div>
     <p class="gcwo-muted">As seleções e doses dos dois circuitos são independentes.</p>
     <details class="gcwo-pubalgia-previa"><summary>Pré-visualizar calendário e exercícios do doente</summary>${resumoPubalgia(p).map(r=>`<h4>Circuito ${r.letra}</h4><ul>${[...p.selecoes[r.letra]].map(([id,info])=>`<li>${escHtml(_state.exercisesCatalog.find(e=>e.id===id)?.name||'Exercício')} — ${escHtml(resumoDoseNaFase({...faseDoseInicial(info),...info.doseDraft},faseDoseInicial(info)))}</li>`).join('')}</ul>`).join('')}<p>O doente vê apenas as sessões reais do dia no seu calendário.</p></details>
@@ -8324,6 +8326,7 @@ function renderResumoProtocoloPatologia(compacto = false) {
   const total = pubalgia ? PUBALGIA_CIRCUITOS.reduce((n,l)=>n+pubalgia.selecoes[l].size,0) : _patologia.selecionados.size;
   const resumoLocais = [...grupos.entries()].map(([local, entradas]) => `${local || 'Sem local'} (${entradas.length})`).join(' · ');
   if (compacto) return `<div class="gcwo-coifa-actions" id="gcwoPatPublicacao">
+    ${pubalgia && pubalgia.modo!=='three'?'<label class="gcwo-pubalgia-aviso" style="flex:0 0 100%;box-sizing:border-box;margin:0"><input type="checkbox" id="gcwoPubalgiaConfirmar" '+(pubalgia.confirmado?'checked':'')+'> <span><b>Confirmação clínica</b> — o protocolo-base prevê três sessões não consecutivas por semana. Confirmo a distribuição individualizada e a adequação da carga semanal.</span></label>':''}
     <button type="button" class="gcBtnSuccess" id="gcwoPatAvancar" ${total && !_patologia.coifaSaving && (!pubalgia || !erroPubalgia(pubalgia)) ? '' : 'disabled'}>${_embeddedCare ? 'Disponibilizar ao doente' : 'Preparar plano do doente'}</button>
     ${pubalgia ? renderResumoPubalgia(pubalgia) : total ? `<span>${escHtml(resumoLocais)}</span>` : ''}
     <p id="gcwoPatGuardarErro" role="status">${escHtml(_patologia.coifaEnvioErro || (pubalgia ? erroPubalgia(pubalgia) : '') || (_embeddedCare && !_patologia.coifaPlanoGuardado ? _patologia.coifaErro || _patologia.coifaMensagem : '') || '')}</p>
