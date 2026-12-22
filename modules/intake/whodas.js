@@ -72,11 +72,12 @@ export function whodasPatientHtml(form,a) {
   const work=`<div class="gc-whodas-instruction"><p>${esc(form.workInstruction)}</p><fieldset><legend>Trabalho / escola — preencher D5.5–D5.8?</legend><label><input type="radio" name="work_applicable" value="yes" ${a.work_applicable===true?'checked':''}> Sim</label> <label><input type="radio" name="work_applicable" value="no" ${a.work_applicable===false?'checked':''}> Não</label></fieldset><p data-whodas-work-item ${a.work_applicable===false?'hidden':''}>${esc(form.workPrompt)}</p></div>`;
   return `<div class="app gc-whodas" lang="pt-BR"><h1>${esc(form.title)}</h1><p>${esc(form.intro)}</p><p>${esc(form.instruction)}</p><form novalidate><p><strong>${esc(form.prompt)}</strong></p>${form.sections.map((s,i)=>`<section>${i===5?`<h2>${esc(s.title)}</h2><p>${esc(form.participationPrompt)}</p>`:(s.title?`<h2>${esc(s.title)}</h2>`:'')}${s.items.map(p=>(p[0]==='D5.5'?work:'')+item(p)).join('')}</section>`).join('')}<section>${form.days.map(([id,label])=>`<label class="gc-whodas-days">${esc(id)} — ${esc(label)}<input name="${id}" type="number" min="0" max="30" step="1" inputmode="numeric" value="${validDay(a[id])?a[id]:''}" aria-label="${esc(label)}"><small>Anote o número de dias</small></label>`).join('')}</section><p>${esc(form.end)}</p><p class="gc-whodas-attribution">${esc(form.ack)}<br>${esc(form.disclaimer)}</p><div class="navbar"><button type="button" class="nav-btn ghost" data-whodas-save>Guardar</button><button type="submit" class="nav-btn primary">Concluir questionário</button></div><p role="status" aria-live="polite" data-whodas-status></p></form></div>`;
 }
-export function mountWhodasPatient({root,form,answers,sb,token,onComplete}) {
+export function mountWhodasPatient({root,form,answers,sb,token,onComplete,saveAnswers=null}) {
   const a=cleanAnswers(form.type,answers||{});
   root.innerHTML=whodasPatientHtml(form,a);
   const el=root.querySelector('form'),status=el.querySelector('[data-whodas-status]');
   let busy=false;
+  if(saveAnswers){el.querySelector('[data-whodas-save]').hidden=true;el.querySelector('[type=submit]').textContent='Guardar na ficha';}
   el.addEventListener('change',e=>{
     const {name,value}=e.target;
     if(name==='work_applicable'){
@@ -91,7 +92,7 @@ export function mountWhodasPatient({root,form,answers,sb,token,onComplete}) {
     if(busy)return;
     if(complete){const missing=missingAnswers(form.type,a);if(missing.length){status.textContent=missing.includes('H2+H3')?'H2 e H3 não podem somar mais de 30 dias.':'Complete as respostas em falta: '+missing.join(', ')+'.';return;}}
     busy=true;status.textContent='A guardar…';const controls=[...el.querySelectorAll('input,button')];controls.forEach(x=>x.disabled=true);
-    try{await saveWhodas(sb,{token,type:form.type,answers:a,complete});if(complete)onComplete();else status.textContent='Respostas guardadas.';}
+    try{if(saveAnswers){if(!complete)return;await saveAnswers(cleanAnswers(form.type,a));}else await saveWhodas(sb,{token,type:form.type,answers:a,complete});if(complete)onComplete();else status.textContent='Respostas guardadas.';}
     catch{status.textContent='Não foi possível confirmar a gravação. As respostas mantêm-se neste ecrã; tente novamente.';}
     finally{busy=false;controls.forEach(x=>x.disabled=false);}
   }

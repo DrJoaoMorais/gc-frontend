@@ -724,7 +724,7 @@
     .fd-copy-anterior:disabled { opacity:.45;cursor:default; }
   </style>
   <link rel="stylesheet" href="../../../comparativo/evolutivo.css" />
-  <link rel="stylesheet" href="./questionarios-workspace.css?v=20261222-groups" />
+  <link rel="stylesheet" href="./questionarios-workspace.css?v=20261222-direct" />
 </head>
 <body>
 <div class="fd-app">
@@ -1084,7 +1084,7 @@
     import { openConsentHub } from '../../../consentimentos_hub.js';
     import { fetchMyRole } from '../../../auth.js';
     import { buildFriendlyFileName } from '../../../relatorios/v2/_shell/shell-v2.js?v=2026-10-08-pdf-nomes';
-    import { mountQuestionariosWorkspace } from './questionarios-workspace.js?v=20261222-groups';
+    import { mountQuestionariosWorkspace } from './questionarios-workspace.js?v=20261222-direct';
     import { initObjetivosCatalogo } from './objetivos-catalogo.js?v=2026-10-24-horizontal';
     import { gerarFraseObjectivos } from './objetivos-frase.js';
 
@@ -1168,7 +1168,7 @@
       const page = document.getElementById('fd-page');
       if (page) page.style.paddingTop = (off + 8) + 'px';
       const questionarios = document.getElementById('fd-questionarios');
-      if (questionarios) questionarios.style.paddingTop = (off + 8) + 'px';
+      if (questionarios) {questionarios.style.paddingTop = (off + 8) + 'px';questionarios.style.setProperty('--gcq-offset', off + 'px');}
       const sb = document.querySelector('.fd-sb');
       if (sb) sb.style.paddingTop = (off + 8) + 'px';
       const rail = document.getElementById('fd-antec-rail');

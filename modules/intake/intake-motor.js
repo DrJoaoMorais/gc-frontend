@@ -21,10 +21,20 @@ let _toastTimer = null;
 let _root = null;
 let _reuma = null;
 let _reumaBusy = false;
+let _staffMode = null;
+
+// Private clinical capture is mounted only by the authenticated patient workspace.
+// It never calls token/consent RPCs and never saves until explicit conclusion.
+export async function mountStaffIntake({root,type,form,save,onComplete}) {
+  if(!root || typeof save!=='function') throw Error('Contexto clínico indisponível');
+  _root=root; _staffMode={form,save,onComplete}; _ctx={questionnaire_type:type,respostas:{}};
+  _token=null; _respostas={}; _secaoIdx=0; _maxSecaoAlcancada=0; _indexAberto=false;
+  await _iniciarQuestionario(root);
+}
 
 (async function () {
   const root = document.getElementById('intake-root');
-  if (!root) return;
+  if (!root || root.dataset.staff === 'true') return;
   _root = root;
   const qp = new URLSearchParams(location.search);
   _token = qp.get('t') || '';
@@ -77,6 +87,7 @@ function _renderErro(root, tipo) {
 }
 
 function _renderConcluido(root) {
+  if(_staffMode){root.innerHTML='<div class="gate"><h2>Registo guardado</h2><p>O resultado está disponível no histórico da ficha.</p></div>';_staffMode.onComplete?.();return;}
   root.innerHTML =
     '<div class="gate">' +
     '<h2>Questionário já concluído</h2>' +
@@ -135,9 +146,9 @@ async function _iniciarQuestionario(root) {
   let mod;
   if (/^whodas(?:12|36)_self_ptbr_v1$/.test(tipo)) {
     try {
-      const whodas=await import('./whodas.js?v=20261222-whodas');
-      const form=await whodas.fetchWhodasForm(window.sb,{type:tipo,token:_token});
-      whodas.mountWhodasPatient({root,form,answers:_ctx.respostas,sb:window.sb,token:_token,onComplete:()=>_renderConcluido(root)});
+      const whodas=await import('./whodas.js?v=20261222-direct');
+      const form=_staffMode?whodas.validateForm(_staffMode.form,tipo):await whodas.fetchWhodasForm(window.sb,{type:tipo,token:_token});
+      whodas.mountWhodasPatient({root,form,answers:_ctx.respostas,sb:window.sb,token:_token,saveAnswers:_staffMode?(_answers)=>_staffMode.save(_answers):null,onComplete:()=>_renderConcluido(root)});
     } catch { _renderErro(root,'generico'); }
     return;
   }
@@ -243,8 +254,8 @@ function _render() {
 
   h += '<div class="navbar">' +
     '<button id="btnAnterior" class="nav-btn ghost"' + (_secaoIdx === 0 ? ' disabled' : '') + '>Anterior</button>' +
-    (_cfg.reuma ? '<button id="btnGuardarReuma" class="nav-btn ghost">Guardar</button>' : '') +
-    '<button id="btnSeguinte" class="nav-btn primary">' + (ultima ? 'Concluir questionário' : 'Seguinte') + '</button>' +
+    (_cfg.reuma && !_staffMode ? '<button id="btnGuardarReuma" class="nav-btn ghost">Guardar</button>' : '') +
+    '<button id="btnSeguinte" class="nav-btn primary">' + (ultima ? (_staffMode?'Guardar na ficha':'Concluir questionário') : 'Seguinte') + '</button>' +
     '</div>';
 
   h += '</div>'; // .app
@@ -326,8 +337,8 @@ function _wireApp() {
       }
       btnSeg.disabled = true;
       try {
-        const saved = await window.sb.rpc('intake_gravar_resposta', { p_token: _token, p_question_id: semana.id, p_answer: dias });
-        if (saved.error || saved.data !== true) throw new Error('Gravação recusada');
+        if(!_staffMode){const saved = await window.sb.rpc('intake_gravar_resposta', { p_token: _token, p_question_id: semana.id, p_answer: dias });
+        if (saved.error || saved.data !== true) throw new Error('Gravação recusada');}
       } catch {
         _avisarErroGravacao();
         btnSeg.disabled = false;
@@ -347,11 +358,12 @@ function _wireApp() {
     const sb = window.sb;
     let data, error;
     try {
-      ({ data, error } = await sb.rpc('intake_concluir', { p_token: _token }));
+      if(_staffMode){await _staffMode.save(structuredClone(_respostas));data=true;}else ({ data, error } = await sb.rpc('intake_concluir', { p_token: _token }));
     } catch (e) { error = e; }
     if (error || data !== true) {
       btnSeg.disabled = false;
-      btnSeg.textContent = 'Concluir questionário';
+      btnSeg.textContent = _staffMode?'Guardar na ficha':'Concluir questionário';
+      if(_staffMode)_avisarErroGravacao();
       return;
     }
     _renderConcluido(_root);
@@ -365,6 +377,7 @@ async function _guardarReuma(sections) {
     if (v !== undefined && v !== null && !_reuma.isValidScaleAnswer(p,v)) throw new Error('Resposta inválida');
     return [p.id, v ?? null];
   }));
+  if(_staffMode)return;
   const controls=[..._root.querySelectorAll('.perguntas input,.perguntas select,.reuma-tick')];
   controls.forEach(el=>el.disabled=true);
   try {
@@ -813,7 +826,7 @@ function _gravarResposta(questionId, valor) {
     }
   }
   const sb = window.sb;
-  if (!sb || !_token) return;
+  if (_staffMode || !sb || !_token) return;
   sb.rpc('intake_gravar_resposta', { p_token: _token, p_question_id: questionId, p_answer: valor })
     .then(function (res) {
       if (!res || res.error || res.data !== true) { _avisarErroGravacao(); return; }
