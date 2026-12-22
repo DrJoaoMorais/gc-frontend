@@ -2685,7 +2685,7 @@ function _renderVencidos(rows) {
     ).join("");
     return `<div class="gc-venc-card" data-id="${r.id}"
       style="display:flex;align-items:center;gap:10px;padding:8px 12px;background:#fff;border:0.5px solid #FCA5A5;border-left:3px solid #EF4444;border-radius:8px;">
-      <span class="gc-venc-patient" data-pid="${r.patient_id || ""}"
+      <span class="gc-venc-patient" data-pid="${escapeHtml(r.patient_id || "")}" data-clinic-id="${escapeHtml(r.entidades_financeiras?.clinic_id || "")}"
         style="flex:1;font-size:13px;font-weight:700;color:#1d4ed8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer;"
         title="Ver ficha do doente">${nome}${clinica ? `<span style="font-weight:400;color:#9CA3AF;font-size:11px;margin-left:6px;">${clinica}</span>` : ""}</span>
       <span class="gc-venc-day" data-dayiso="${dayISO}"
@@ -2708,16 +2708,17 @@ function _renderVencidos(rows) {
       <div style="display:flex;flex-direction:column;gap:6px;">${cards}</div>
     </div>`;
 
-  /* Nome → abre ficha do doente */
+  /* Nome → abre o processo clínico atual, tal como na lista diária da Agenda */
   section.querySelectorAll(".gc-venc-patient").forEach(el => {
     const pid = el.dataset.pid;
-    if (!pid) return;
+    const clinicId = el.dataset.clinicId;
+    if (!pid || !clinicId) return;
     el.addEventListener("click", async (e) => {
       e.stopPropagation();
       e.preventDefault();
       try {
         const pt = await fetchPatientById(pid);
-        if (pt) openPatientViewModal(pt);
+        if (pt) window.__gc_openFeedPanel(pid, clinicId);
       } catch (err) { console.warn("gc-venc open patient:", err); }
     });
   });
