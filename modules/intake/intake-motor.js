@@ -22,6 +22,7 @@ let _root = null;
 let _reuma = null;
 let _reumaBusy = false;
 let _staffMode = null;
+const URINARY_TYPE='urinary_symptoms_v1';
 
 // Private clinical capture is mounted only by the authenticated patient workspace.
 // It never calls token/consent RPCs and never saves until explicit conclusion.
@@ -328,6 +329,17 @@ function _wireApp() {
       catch { _avisarErroGravacao(); btnSeg.disabled = false; return; }
       finally { _reumaBusy = false; }
     }
+    let urinaryControls=[];
+    if(_ctx.questionnaire_type===URINARY_TYPE){
+      if(_reumaBusy)return;
+      const {validUrinaryAnswers}=await import('./configs/urinary_symptoms_v1.js');
+      if(!validUrinaryAnswers(_respostas)){alert('Responda a todos os itens antes de concluir.');return;}
+      _reumaBusy=true;btnSeg.disabled=true;
+      urinaryControls=Array.from(_root.querySelectorAll('.choice-item')).filter(el=>!el.disabled);urinaryControls.forEach(el=>el.disabled=true);
+      try{if(!_staffMode){const frozen=structuredClone(_respostas);const writes=await Promise.all(Object.entries(frozen).map(([id,value])=>window.sb.rpc('intake_gravar_resposta',{p_token:_token,p_question_id:id,p_answer:value})));if(writes.some(r=>r.error||r.data!==true))throw Error('Gravação recusada');}}
+      catch{_avisarErroGravacao();btnSeg.disabled=false;urinaryControls.forEach(el=>el.disabled=false);return;}
+      finally{_reumaBusy=false;}
+    }
     const semana = _cfg.seccoes.flatMap(sec => sec.perguntas).find(p => p.tipo === 'semana_treino');
     if (semana && (_cfg.seccoes[_secaoIdx].perguntas.includes(semana) || _secaoIdx === _cfg.seccoes.length - 1)) {
       const dias = _respostas[semana.id];
@@ -361,6 +373,7 @@ function _wireApp() {
       if(_staffMode){await _staffMode.save(structuredClone(_respostas));data=true;}else ({ data, error } = await sb.rpc('intake_concluir', { p_token: _token }));
     } catch (e) { error = e; }
     if (error || data !== true) {
+      urinaryControls.forEach(el=>el.disabled=false);
       btnSeg.disabled = false;
       btnSeg.textContent = _staffMode?'Guardar na ficha':'Concluir questionário';
       if(_staffMode)_avisarErroGravacao();
@@ -826,7 +839,7 @@ function _gravarResposta(questionId, valor) {
     }
   }
   const sb = window.sb;
-  if (_staffMode || !sb || !_token) return;
+  if (_staffMode || _ctx.questionnaire_type===URINARY_TYPE || !sb || !_token) return;
   sb.rpc('intake_gravar_resposta', { p_token: _token, p_question_id: questionId, p_answer: valor })
     .then(function (res) {
       if (!res || res.error || res.data !== true) { _avisarErroGravacao(); return; }

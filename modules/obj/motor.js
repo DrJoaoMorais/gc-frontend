@@ -47,6 +47,8 @@ const FUNC_DOR_OPTS = [
   _renderPage(config);
   const requestedTab=qp.get('tab');
   if(['exame','pedidos'].includes(requestedTab))document.querySelector(`.ob-tab[data-tab="${requestedTab}"]`)?.click();
+  const focus=qp.get('focus');
+  if(r==='pfp'&&['pfp_hb','pfp_repouso'].includes(focus))requestAnimationFrame(()=>document.getElementById('scale-'+focus)?.scrollIntoView({block:'start'}));
   const _ed = document.getElementById('examDate');
   if (_ed) { _ed.value = new Date().toISOString().split('T')[0]; _ed.max = new Date().toISOString().split('T')[0]; }
   if (window._examCtx.assessmentId) {

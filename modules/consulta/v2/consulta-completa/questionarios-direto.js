@@ -1,6 +1,7 @@
 import {buildReumaConfig,scoreSummary} from '../../../intake/configs/reumatologia-v2.js?v=20261222-direct';
 import {isWhodas,validateForm,buildWhodasReport,whodasLabel} from '../../../intake/whodas.js?v=20261222-direct';
 import {catalog,renderFields,readFields,validateFields,total,interpretation,escapeHtml as e} from '../../../terapeuta/forms.js';
+import {TYPE as URINARY,urinaryResult} from '../../../intake/configs/urinary_symptoms_v1.js';
 export const DIRECT_PATIENT_ROLES=['medico','super_admin'];
 export const DIRECT_PRO_ROLES=[...DIRECT_PATIENT_ROLES,'fisioterapeuta','enfermeiro'];
 export const isProfessional=type=>type.startsWith('professional:');
@@ -58,7 +59,7 @@ export function createDirectWorkspace({host,sb,patientId,clinicId,role,onSaved,o
       }else{
         const form=isWhodas(type)?await whodas(type):null;
         if(destroyed||!dlg.open)return;
-        const frame=document.createElement('iframe');frame.title=title;frame.gcStaffQuestionnaire={type,form,save,onComplete(){close.textContent='Fechar';}};frame.src='/modules/intake/staff-form.html?v=20261222-direct';body.replaceChildren(frame);started=true;
+        const frame=document.createElement('iframe');frame.title=title;frame.gcStaffQuestionnaire={type,form,save,onComplete(){close.textContent='Fechar';}};frame.src='/modules/intake/staff-form.html?v=20261222-urinario-face';body.replaceChildren(frame);started=true;
       }
     }catch(err){body.textContent=err.message||'Formulário indisponível.';}
   }
@@ -72,6 +73,7 @@ export function createDirectWorkspace({host,sb,patientId,clinicId,role,onSaved,o
       return [scale.title,source,date,interpretation(scale,a),...values,a.notes].filter(Boolean).join('\n');
     }
     if(isWhodas(r.instrument)){const form=await whodas(r.instrument,r.id);return [source,date,buildWhodasReport(form,r.answers).text].join('\n');}
+    if(r.instrument===URINARY)return [source,date,urinaryResult(r.answers)].join('\n');
     if(r.instrument==='pre_consulta_v2'){
       const cfg=(await import('../../../intake/configs/pre_consulta_v2.js')).default;
       return [cfg.titulo,source,date,...cfg.seccoes.flatMap(s=>[s.titulo,...s.perguntas.filter(p=>r.answers[p.id]!=null).map(p=>p.label+': '+(typeof r.answers[p.id]==='object'?JSON.stringify(r.answers[p.id]):r.answers[p.id]))])].join('\n');

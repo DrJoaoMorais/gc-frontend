@@ -1,6 +1,6 @@
-import {createDirectWorkspace,directAllowed} from './questionarios-direto.js?v=20261222-direct';
-import { mountProfessionalPanel } from './questionarios-profissionais.js?v=20261222-direct';
-import { PRE, CATALOG, normalized, intakeLabel, intakeState, toggleIntakeSelection, selectedQuestionnaireType, defaultExpiry, activeIntakes } from './questionarios-model.js?v=20261222-whodas';
+import {createDirectWorkspace,directAllowed} from './questionarios-direto.js?v=20261222-urinario-face';
+import { mountProfessionalPanel } from './questionarios-profissionais.js?v=20261222-urinario-face';
+import { PRE, CATALOG, normalized, intakeLabel, intakeState, toggleIntakeSelection, selectedQuestionnaireType, defaultExpiry, activeIntakes } from './questionarios-model.js?v=20261222-urinario-face';
 import { openIntakeResponseModal } from '../../../relatorios/v2/intake-viewer/intake-viewer.js?v=20261222-whodas';
 
 import { isWhodas } from '../../../intake/whodas.js?v=20261222-whodas';
@@ -29,7 +29,7 @@ export function mountQuestionariosWorkspace({ host, patientId, clinicId, sb=wind
     <div id="gcq-history-error" class="gcq-error" role="alert" hidden></div>
     <section class="gcq-catalog-layout" id="gcq-catalog">
       <article class="gcq-panel"><h2>Questionários e escalas</h2><p class="gcq-muted">Abra para preencher no GC. Marque a caixa apenas se pretender enviar por link.</p>
-        <div class="gcq-tools"><label class="gcq-search"><span aria-hidden="true">⌕</span><input id="gcq-search" type="search" placeholder="Pesquisar questionários e escalas" aria-label="Pesquisar instrumentos"></label><select id="gcq-category" aria-label="Categoria"><option value="all">Todas as categorias</option><option value="pre">Pré-consulta</option><option value="reuma">Reumatologia / axial</option><option value="upper">Membro superior</option><option value="function">Funcionalidade e incapacidade</option></select></div>
+        <div class="gcq-tools"><label class="gcq-search"><span aria-hidden="true">⌕</span><input id="gcq-search" type="search" placeholder="Pesquisar questionários e escalas" aria-label="Pesquisar instrumentos"></label><select id="gcq-category" aria-label="Categoria"><option value="all">Todas as categorias</option><option value="pre">Pré-consulta</option><option value="reuma">Reumatologia / axial</option><option value="upper">Membro superior</option><option value="function">Funcionalidade e incapacidade</option><option value="pelvic">Pavimento pélvico / urinário</option></select></div>
         <div class="gcq-instruments gcq-unified" id="gcq-instruments">${CATALOG.map(card).join('')}</div>
         <p class="gcq-note">BASFI, BASDAI, HAQ-DI e QuickDASH: registos digitais adaptados, não versões validadas. WHODAS: versão OMS em português do Brasil, quando disponível.</p>
         <p id="gcq-no-results" class="gcq-muted" hidden>Não foram encontrados instrumentos.</p>
@@ -56,13 +56,13 @@ export function mountQuestionariosWorkspace({ host, patientId, clinicId, sb=wind
   }
   function showError(text='') {const el=$('#intakeGerarErro');el.hidden=!text;el.textContent=text;}
   function syncActiveChoice() {
-    const active = selection.has(PRE) ? activeIntakes(rows,clinicId).find(row=>!isWhodas(row.questionnaire_type)) : null;
+    const active = selection.has(PRE) ? activeIntakes(rows,clinicId).find(row=>!isWhodas(row.questionnaire_type)&&row.questionnaire_type!=='urinary_symptoms_v1') : null;
     const el=$('#gcq-active'); el.hidden=!active;
     if (!active) {el.innerHTML='';activeChoice='';return;}
     el.innerHTML=`<div class="gcq-warning"><strong>Já existe um pedido ativo nesta clínica</strong><p>${esc(intakeLabel(active.questionnaire_type))} · válido até ${fmtDate(active.expires_at)}</p><label><input type="radio" name="gcq-existing" value="keep" ${activeChoice==='keep'?'checked':''}> Manter ambos</label><label><input type="radio" name="gcq-existing" value="replace" ${activeChoice==='replace'?'checked':''}> Substituir este pedido (o link anterior deixa de funcionar)</label></div>`;
     el.querySelectorAll('input').forEach(input=>{input.disabled=busy;input.onchange=()=>{activeChoice=input.value;syncSend();}});
   }
-  function syncSend(){const active=selection.has(PRE)&&activeIntakes(rows,clinicId).some(row=>!isWhodas(row.questionnaire_type));$('#intakeGerar').disabled=busy||!historyReady||!selection.size||(active&&!activeChoice);}
+  function syncSend(){const active=selection.has(PRE)&&activeIntakes(rows,clinicId).some(row=>!isWhodas(row.questionnaire_type)&&row.questionnaire_type!=='urinary_symptoms_v1');$('#intakeGerar').disabled=busy||!historyReady||!selection.size||(active&&!activeChoice);}
   function syncSelection(){
     $$('.gcq-instrument').forEach(el=>{const on=selection.has(el.dataset.qId);el.classList.toggle('is-selected',on);el.querySelector('input').checked=on;el.querySelector('input').disabled=busy;});
     $('#gcq-selected-count').textContent=selection.size;
@@ -95,12 +95,12 @@ export function mountQuestionariosWorkspace({ host, patientId, clinicId, sb=wind
     try {const {data,error}=await sb.from('intake_tokens').select('id, clinic_id, questionnaire_type, status, expires_at, created_at, completed_at, rgpd_accepted_at').eq('patient_id',patientId).order('created_at',{ascending:false});if(!alive()||epoch!==historyEpoch)return false;if(error)throw error;rows=data||[];historyReady=true;historyFailure=false;$('#gcq-history-error').hidden=true;renderCounts();syncSelection();if(tab==='history'){renderList();renderResult();}return true;}
     catch(e){if(!alive()||epoch!==historyEpoch)return false;historyReady=false;historyFailure=true;const el=$('#gcq-history-error');el.hidden=tab==='professional';el.innerHTML='Não foi possível consultar os questionários. <button type="button" class="gcq-link">Tentar novamente</button>';el.querySelector('button').onclick=refreshHistory;$('#gcq-latest').textContent='Histórico indisponível.';$('#gcq-history-list').textContent='Histórico indisponível.';syncSend();return false;}
   }
-  async function loadAppointments(){try{const {data,error}=await sb.from('appointments').select('id, start_at').eq('patient_id',patientId).gte('start_at',new Date().toISOString()).order('start_at',{ascending:true}).limit(10);if(!alive())return;if(error)throw error;$('#intakeConsulta').innerHTML='<option value="">Nenhuma</option>'+(data||[]).map(a=>`<option value="${esc(a.id)}">${fmtDate(a.start_at)} ${esc(new Date(a.start_at).toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'}))}</option>`).join('');}catch(e){if(alive())$('#gcq-appointment-error').hidden=false;}}
+  async function loadAppointments(){try{const {data,error}=await sb.from('appointments').select('id, start_at').eq('patient_id',patientId).eq('clinic_id',clinicId).gte('start_at',new Date().toISOString()).order('start_at',{ascending:true}).limit(10);if(!alive())return;if(error)throw error;$('#intakeConsulta').innerHTML='<option value="">Nenhuma</option>'+(data||[]).map(a=>`<option value="${esc(a.id)}">${fmtDate(a.start_at)} ${esc(new Date(a.start_at).toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'}))}</option>`).join('');}catch(e){if(alive())$('#gcq-appointment-error').hidden=false;}}
   async function generate(){
     if(busy||!historyReady)return;showError();let type;try{type=selectedQuestionnaireType(selection);}catch(e){showError('Seleção inválida.');return;}if(!type){showError('Selecione pelo menos um instrumento.');return;}if(isWhodas(type)&&!whodasReady){showError('WHODAS indisponível.');return;}
     const expiry=$('#intakeExpira').value, appointmentId=$('#intakeConsulta').value||null;
     const expires=new Date(expiry+'T23:59:59');if(!expiry||!Number.isFinite(expires.getTime())||expires<=new Date()){showError('Indique uma data limite válida.');return;}
-    const active=selection.has(PRE)?activeIntakes(rows,clinicId).find(row=>!isWhodas(row.questionnaire_type)):null;if(active&&!activeChoice){showError('Escolha se pretende manter ou substituir o pedido ativo.');return;}
+    const active=selection.has(PRE)?activeIntakes(rows,clinicId).find(row=>!isWhodas(row.questionnaire_type)&&row.questionnaire_type!=='urinary_symptoms_v1'):null;if(active&&!activeChoice){showError('Escolha se pretende manter ou substituir o pedido ativo.');return;}
     const replace=active&&activeChoice==='replace'?active:null;
     setBusy(true);$('#intakeResultado').innerHTML='';let link=null, warning='';
     try {
