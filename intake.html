@@ -206,12 +206,14 @@ fieldset.reuma-question{padding-top:10px}
   @media(max-width:350px){.reuma-compact .perguntas{padding-inline:8px}.reuma-compact .reuma-question{padding-inline:8px}.reuma-compact .reuma-tick small{font-size:10px}.reuma-compact .reuma-question-text{font-size:13.5px}}
 
 
+/* WHODAS: native categorical controls, no preselection or numeric anchors. */
+.gc-whodas h1{font-size:22px;line-height:1.3}.gc-whodas h2{font-size:18px;margin:26px 0 12px}.gc-whodas>p,.gc-whodas form>p,.gc-whodas-instruction p{line-height:1.5}.gc-whodas-item{margin:12px 0;border:1px solid #d5deeb;border-radius:12px;padding:12px;min-width:0}.gc-whodas-item[hidden],.gc-whodas [hidden]{display:none!important}.gc-whodas-item legend{font-weight:600;line-height:1.4;padding:0 6px}.gc-whodas-choices{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:7px}.gc-whodas-choices label{display:flex;align-items:center;gap:6px;border:1px solid #d4dfeb;padding:10px 7px;border-radius:8px;line-height:1.25;min-height:44px;font-size:13px}.gc-whodas-choices input{flex-shrink:0;accent-color:#1956d2}.gc-whodas-choices label:has(input:checked){background:#e5efff;border-color:#1956d2}.gc-whodas-days{display:block;margin:20px 0;line-height:1.4;font-weight:600}.gc-whodas-days input{display:block;width:100px;margin:8px 0;padding:10px;border:1px solid #aebcd0;border-radius:8px;font:inherit}.gc-whodas-days small{font-weight:400}.gc-whodas-attribution{font-size:12px;color:#475569}.gc-whodas .navbar{position:static}.gc-whodas [role=status]{min-height:24px;color:#102e50}
 </style>
 </head>
 <body>
 <div class="phone">
   <div id="intake-root"></div>
 </div>
-<script type="module" src="/modules/intake/intake-motor.js?v=20261218-reumatologia-v2-compact"></script>
+<script type="module" src="/modules/intake/intake-motor.js?v=20261222-whodas"></script>
 </body>
 </html>

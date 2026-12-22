@@ -496,10 +496,10 @@ async function removeMedicationEventFromDialog(){
   if(error){alert(error.message||'Não foi possível retirar a programação.');return}
   $('medEventDialog').close();selectedMedicationEvent=null;await loadMedicationEvents();markSaved('Programação retirada. O histórico clínico foi preservado.');
 }
-const QUESTIONNAIRE_TYPES={pre_consulta:'Pré-Reabilitação Metabólica',pre_consulta_v2:'Pré-Reabilitação Metabólica — V2'};
+const QUESTIONNAIRE_TYPES={whodas12_self_ptbr_v1:'WHODAS 2.0 — 12 itens',whodas36_self_ptbr_v1:'WHODAS 2.0 — 36 itens',pre_consulta:'Pré-Reabilitação Metabólica',pre_consulta_v2:'Pré-Reabilitação Metabólica — V2'};
 const questionnaireLabel=row=>QUESTIONNAIRE_TYPES[row.questionnaire_type]||row.questionnaire_type||'Questionário';
 const questionnaireState=row=>row.status==='completed'?['Concluído','on']:(row.status==='expired'||new Date(row.expires_at)<=new Date())?['Expirado','']:row.status==='in_progress'?['Em preenchimento','attention']:['Pendente','attention'];
-async function openQuestionnaireResponse(row){const {openIntakeResponseModal}=await import('./relatorios/v2/intake-viewer/intake-viewer.js');await openIntakeResponseModal({patientId,clinicId,tokenRow:row,onClose:loadQuestionnaires})}
+async function openQuestionnaireResponse(row){const {openIntakeResponseModal}=await import('./relatorios/v2/intake-viewer/intake-viewer.js?v=20261222-whodas');await openIntakeResponseModal({patientId,clinicId,tokenRow:row,onClose:loadQuestionnaires})}
 function questionnaireDirectLink(row){return row?.token?`https://gc.joaomorais.pt/intake.html?t=${encodeURIComponent(row.token)}`:''}
 async function terminarQuestionario(button){
   const row=questionHistory.find(item=>item.id===button.dataset.endQuestionnaire);

@@ -1,6 +1,8 @@
 import { SCALE_CATALOG } from '../../../intake/configs/reumatologia-v2.js?v=20261218-reuma-v2';
-import { PRE, CATALOG, normalized, intakeLabel, intakeState, toggleIntakeSelection, selectedQuestionnaireType, defaultExpiry, activeIntakes } from './questionarios-model.js?v=20261218-questionarios-workspace';
-import { openIntakeResponseModal } from '../../../relatorios/v2/intake-viewer/intake-viewer.js?v=20261218-questionarios-workspace';
+import { PRE, CATALOG, normalized, intakeLabel, intakeState, toggleIntakeSelection, selectedQuestionnaireType, defaultExpiry, activeIntakes } from './questionarios-model.js?v=20261222-whodas';
+import { openIntakeResponseModal } from '../../../relatorios/v2/intake-viewer/intake-viewer.js?v=20261222-whodas';
+
+import { isWhodas } from '../../../intake/whodas.js?v=20261222-whodas';
 
 const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function fmtDate(iso) {
@@ -16,6 +18,7 @@ function card(item) { return `<label class="gcq-instrument" data-q-id="${esc(ite
 export function mountQuestionariosWorkspace({ host, patientId, clinicId, sb=window.sb, initialTab='catalog', onClose, openResponse=openIntakeResponseModal } = {}) {
   if (!host || !patientId || !clinicId) throw new Error('Doente ou clínica não identificados.');
   let selection = new Set(), rows = [], filter='all', activeId=null, tab=initialTab==='history'?'history':'catalog';
+  let whodasReady=false;
   let historyReady=false, busy=false, destroyed=false, activeChoice='', reviewEpoch=0, historyEpoch=0;
   const alive=()=>!destroyed && host.isConnected;
   const $=s=>host.querySelector(s), $$=s=>Array.from(host.querySelectorAll(s));
@@ -25,9 +28,10 @@ export function mountQuestionariosWorkspace({ host, patientId, clinicId, sb=wind
     <div id="gcq-history-error" class="gcq-error" role="alert" hidden></div>
     <section class="gcq-catalog-layout" id="gcq-catalog">
       <article class="gcq-panel"><h2>Catálogo</h2><p class="gcq-muted">Escolha os instrumentos que pretende enviar ao doente.</p>
-        <div class="gcq-tools"><label class="gcq-search"><span aria-hidden="true">⌕</span><input id="gcq-search" type="search" placeholder="Pesquisar questionários e escalas" aria-label="Pesquisar instrumentos"></label><select id="gcq-category" aria-label="Categoria"><option value="all">Todas as categorias</option><option value="pre">Pré-consulta</option><option value="reuma">Reumatologia</option></select></div>
+        <div class="gcq-tools"><label class="gcq-search"><span aria-hidden="true">⌕</span><input id="gcq-search" type="search" placeholder="Pesquisar questionários e escalas" aria-label="Pesquisar instrumentos"></label><select id="gcq-category" aria-label="Categoria"><option value="all">Todas as categorias</option><option value="pre">Pré-consulta</option><option value="reuma">Reumatologia</option><option value="whodas" hidden>Funcionalidade</option></select></div>
         <div data-q-category="pre"><h3>Pré-consulta</h3>${card(CATALOG[0])}</div>
-        <div data-q-category="reuma"><div class="gcq-section-title"><h3>Reumatologia / Doença inflamatória</h3><button type="button" class="gcq-link" id="gcq-select-all">Selecionar todas</button></div><div class="gcq-instruments" id="intakeReuma">${CATALOG.slice(1).map(card).join('')}</div><p class="gcq-note">Formulários digitais adaptados, não formalmente validados. O HAQ-DI tem como referência o instrumento original em inglês.</p></div>
+        <div data-q-category="reuma"><div class="gcq-section-title"><h3>Reumatologia / Doença inflamatória</h3><button type="button" class="gcq-link" id="gcq-select-all">Selecionar todas</button></div><div class="gcq-instruments" id="intakeReuma">${CATALOG.filter(s=>s.category==='reuma').map(card).join('')}</div><p class="gcq-note">Formulários digitais adaptados, não formalmente validados. O HAQ-DI tem como referência o instrumento original em inglês.</p></div>
+        <div data-q-category="whodas" hidden><h3>Funcionalidade e incapacidade</h3><div class="gcq-instruments">${CATALOG.filter(s=>s.category==='whodas').map(card).join('')}</div><p class="gcq-note">Versões em português do Brasil disponibilizadas pela OMS. Selecione uma versão por pedido.</p></div>
         <p id="gcq-no-results" class="gcq-muted" hidden>Não foram encontrados instrumentos.</p>
       </article>
       <div class="gcq-side"><article class="gcq-panel"><div class="gcq-section-title"><h2>Pedido a enviar</h2><span class="gcq-count" id="gcq-selected-count">0</span></div><div class="gcq-selected" id="gcq-selected"></div>
@@ -41,13 +45,13 @@ export function mountQuestionariosWorkspace({ host, patientId, clinicId, sb=wind
     <section id="gcq-history" hidden><div class="gcq-stats"><div><small>Concluídos</small><strong class="gcq-stat-complete" id="gcq-complete">—</strong></div><div><small>Por concluir</small><strong class="gcq-stat-pending" id="gcq-pending">—</strong></div><div><small>Expirados</small><strong class="gcq-stat-expired" id="gcq-expired">—</strong></div></div><div class="gcq-history-layout"><article class="gcq-panel gcq-history-panel"><div class="gcq-history-head"><div class="gcq-section-title"><h2>Pedidos enviados</h2><button type="button" class="gcq-link" id="gcq-refresh">Atualizar</button></div><div class="gcq-filters" aria-label="Filtrar pedidos"><button type="button" data-q-filter="all">Todos</button><button type="button" data-q-filter="complete">Concluídos</button><button type="button" data-q-filter="pending">Pendentes</button><button type="button" data-q-filter="expired">Expirados</button></div></div><div id="gcq-history-list" class="gcq-list">A carregar…</div></article><div id="gcq-result" class="gcq-panel gcq-result" aria-live="polite"><p class="gcq-muted">Selecione um pedido.</p></div></div></section>`;
   function showError(text='') {const el=$('#intakeGerarErro');el.hidden=!text;el.textContent=text;}
   function syncActiveChoice() {
-    const active = selection.has(PRE) ? activeIntakes(rows,clinicId)[0] : null;
+    const active = selection.has(PRE) ? activeIntakes(rows,clinicId).find(row=>!isWhodas(row.questionnaire_type)) : null;
     const el=$('#gcq-active'); el.hidden=!active;
     if (!active) {el.innerHTML='';activeChoice='';return;}
     el.innerHTML=`<div class="gcq-warning"><strong>Já existe um pedido ativo nesta clínica</strong><p>${esc(intakeLabel(active.questionnaire_type))} · válido até ${fmtDate(active.expires_at)}</p><label><input type="radio" name="gcq-existing" value="keep" ${activeChoice==='keep'?'checked':''}> Manter ambos</label><label><input type="radio" name="gcq-existing" value="replace" ${activeChoice==='replace'?'checked':''}> Substituir este pedido (o link anterior deixa de funcionar)</label></div>`;
     el.querySelectorAll('input').forEach(input=>{input.disabled=busy;input.onchange=()=>{activeChoice=input.value;syncSend();}});
   }
-  function syncSend(){const active=selection.has(PRE)&&activeIntakes(rows,clinicId).length>0;$('#intakeGerar').disabled=busy||!historyReady||!selection.size||(active&&!activeChoice);}
+  function syncSend(){const active=selection.has(PRE)&&activeIntakes(rows,clinicId).some(row=>!isWhodas(row.questionnaire_type));$('#intakeGerar').disabled=busy||!historyReady||!selection.size||(active&&!activeChoice);}
   function syncSelection(){
     $$('.gcq-instrument').forEach(el=>{const on=selection.has(el.dataset.qId);el.classList.toggle('is-selected',on);el.querySelector('input').checked=on;el.querySelector('input').disabled=busy;});
     const all=SCALE_CATALOG.every(s=>selection.has(s.id));$('#gcq-select-all').textContent=all?'Desmarcar todas':'Selecionar todas';$('#gcq-select-all').disabled=busy;
@@ -57,7 +61,7 @@ export function mountQuestionariosWorkspace({ host, patientId, clinicId, sb=wind
     $('#intakeHaqConfirmWrap').hidden=!selection.has('haq_di');syncActiveChoice();syncSend();
   }
   function setBusy(on){busy=on;$('#intakeExpira').disabled=on;$('#intakeConsulta').disabled=on;$('#intakeGerar').textContent=on?'A gerar…':'Gerar link';syncSelection();}
-  function catalogFilter(){const q=normalized($('#gcq-search').value), cat=$('#gcq-category').value;let n=0;$$('[data-q-category]').forEach(group=>{let count=0;group.querySelectorAll('[data-q-id]').forEach(el=>{const item=CATALOG.find(s=>s.id===el.dataset.qId);const match=(cat==='all'||item.category===cat)&&normalized(item.title+' '+item.purpose+' '+(item.category==='reuma'?'Reumatologia':'Pré-consulta')).includes(q);el.hidden=!match;if(match)count++;});group.hidden=!count;n+=count;});$('#gcq-no-results').hidden=n!==0;}
+  function catalogFilter(){const q=normalized($('#gcq-search').value), cat=$('#gcq-category').value;let n=0;$$('[data-q-category]').forEach(group=>{let count=0;group.querySelectorAll('[data-q-id]').forEach(el=>{const item=CATALOG.find(s=>s.id===el.dataset.qId);const match=(item.category!=='whodas'||whodasReady)&&(cat==='all'||item.category===cat)&&normalized(item.title+' '+item.purpose+' '+(item.category==='reuma'?'Reumatologia':'Pré-consulta')).includes(q);el.hidden=!match;if(match)count++;});group.hidden=!count;n+=count;});$('#gcq-no-results').hidden=n!==0;}
   function filteredRows(){return rows.filter(r=>{const key=intakeState(r).key;return filter==='all'||key===filter||(filter==='pending'&&['wait','progress'].includes(key));});}
   function renderCounts() {const count=k=>rows.filter(r=>intakeState(r).key===k).length;$('#gcq-total').textContent=rows.length;$('#gcq-complete').textContent=count('complete');$('#gcq-pending').textContent=count('wait')+count('progress');$('#gcq-expired').textContent=count('expired');$('#gcq-latest').innerHTML=rows.length?rows.slice(0,2).map(r=>`<button type="button" class="gcq-latest-row" data-open-q="${esc(r.id)}"><span><strong>${esc(intakeLabel(r.questionnaire_type))}</strong><small>${fmtDate(r.created_at)}</small></span>${statusBadge(r)}</button>`).join(''):'Sem pedidos anteriores.';$$('[data-open-q]').forEach(b=>b.onclick=()=>{activeId=b.dataset.openQ;filter='all';switchTab('history');});}
   function renderList(){
@@ -83,10 +87,10 @@ export function mountQuestionariosWorkspace({ host, patientId, clinicId, sb=wind
   }
   async function loadAppointments(){try{const {data,error}=await sb.from('appointments').select('id, start_at').eq('patient_id',patientId).gte('start_at',new Date().toISOString()).order('start_at',{ascending:true}).limit(10);if(!alive())return;if(error)throw error;$('#intakeConsulta').innerHTML='<option value="">Nenhuma</option>'+(data||[]).map(a=>`<option value="${esc(a.id)}">${fmtDate(a.start_at)} ${esc(new Date(a.start_at).toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'}))}</option>`).join('');}catch(e){if(alive())$('#gcq-appointment-error').hidden=false;}}
   async function generate(){
-    if(busy||!historyReady)return;showError();let type;try{type=selectedQuestionnaireType(selection);}catch(e){showError('Seleção inválida.');return;}if(!type){showError('Selecione pelo menos um instrumento.');return;}
+    if(busy||!historyReady)return;showError();let type;try{type=selectedQuestionnaireType(selection);}catch(e){showError('Seleção inválida.');return;}if(!type){showError('Selecione pelo menos um instrumento.');return;}if(isWhodas(type)&&!whodasReady){showError('WHODAS indisponível.');return;}
     const expiry=$('#intakeExpira').value, appointmentId=$('#intakeConsulta').value||null;
     const expires=new Date(expiry+'T23:59:59');if(!expiry||!Number.isFinite(expires.getTime())||expires<=new Date()){showError('Indique uma data limite válida.');return;}
-    const active=selection.has(PRE)?activeIntakes(rows,clinicId)[0]:null;if(active&&!activeChoice){showError('Escolha se pretende manter ou substituir o pedido ativo.');return;}
+    const active=selection.has(PRE)?activeIntakes(rows,clinicId).find(row=>!isWhodas(row.questionnaire_type)):null;if(active&&!activeChoice){showError('Escolha se pretende manter ou substituir o pedido ativo.');return;}
     const replace=active&&activeChoice==='replace'?active:null;
     setBusy(true);$('#intakeResultado').innerHTML='';let link=null, warning='';
     try {
@@ -104,6 +108,7 @@ export function mountQuestionariosWorkspace({ host, patientId, clinicId, sb=wind
   $('#gcq-search').oninput=catalogFilter;$('#gcq-category').onchange=catalogFilter;
   $$('[data-q-tab]').forEach(b=>b.onclick=()=>switchTab(b.dataset.qTab));$$('[data-q-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.qFilter;renderList();renderResult();});
   $('#gcq-back').onclick=()=>onClose?.();$('#gcq-view-history').onclick=()=>switchTab('history');$('#gcq-refresh').onclick=refreshHistory;$('#intakeGerar').onclick=generate;
-  syncSelection();switchTab(tab);const ready=Promise.all([refreshHistory(),loadAppointments()]);
+  async function loadWhodasAvailability(){try{const {data,error}=await sb.rpc('gc_whodas_available',{p_clinic_id:clinicId});if(!alive()||error||data!==true)return;whodasReady=true;$('#gcq-category option[value=whodas]').hidden=false;catalogFilter();}catch{/* Fail closed: no WHODAS link when backend is unavailable. */}}
+  syncSelection();switchTab(tab);const ready=Promise.all([refreshHistory(),loadAppointments(),loadWhodasAvailability()]);
   return {ready,showTab:switchTab,destroy(){destroyed=true;reviewEpoch++;historyEpoch++;host.replaceChildren();}};
 }

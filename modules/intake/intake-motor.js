@@ -133,6 +133,14 @@ function _formatarData(iso) {
 async function _iniciarQuestionario(root) {
   const tipo = _ctx.questionnaire_type;
   let mod;
+  if (/^whodas(?:12|36)_self_ptbr_v1$/.test(tipo)) {
+    try {
+      const whodas=await import('./whodas.js?v=20261222-whodas');
+      const form=await whodas.fetchWhodasForm(window.sb,{type:tipo,token:_token});
+      whodas.mountWhodasPatient({root,form,answers:_ctx.respostas,sb:window.sb,token:_token,onComplete:()=>_renderConcluido(root)});
+    } catch { _renderErro(root,'generico'); }
+    return;
+  }
   try {
     if (/^reumatologia_v[12]_(?:[1-9]|1[0-5])$/.test(tipo)) {
       _reuma = await import('./configs/reumatologia-v2.js?v=20261218-reuma-v2');

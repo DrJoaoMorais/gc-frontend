@@ -14,6 +14,8 @@ import { buildShellV2, loadClinicById, loadCurrentDoctor, getVinhetaDataUrl, bui
 import { buildPatientCard } from '../_components/patient-card.js?v=2026-10-06-seguros-v2';
 import { buildReumaReport } from './reuma-report.js?v=20261218-reuma-copy';
 
+import { isWhodas, fetchWhodasForm, buildWhodasReport, whodasLabel, WORK_IDS, validItem } from '../../../intake/whodas.js?v=20261222-whodas';
+
 const escAttr = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({
   '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'
 }[c]));
@@ -97,6 +99,7 @@ function formatAnswer(p, val) {
       return escHtml(txt).replace(/\n/g, '<br>');
     }
 
+    case 'whodas_item': return validItem(val) ? escHtml(p.choices[val])+' ('+val+')' : '<span class="gcv2-iv-empty">— resposta não válida —</span>';
     case 'reuma_resposta': {
       if (typeof val !== 'number' || !Number.isFinite(val) || val < p.min || val > p.max ||
           Math.abs(val/p.step-Math.round(val/p.step))>1e-8) return '<span class="gcv2-iv-empty">— resposta não válida —</span>';
@@ -205,9 +208,15 @@ export async function openIntakeResponseModal({ patientId, clinicId, tokenRow, o
   ensureIntakeViewerCss();
 
   const tipo = tokenRow.questionnaire_type;
-  let cfgMod, reuma = null;
+  let cfgMod, reuma = null, whodasForm=null;
   try {
-    if (/^reumatologia_v[12]_(?:[1-9]|1[0-5])$/.test(tipo)) {
+    if(isWhodas(tipo)) {
+      const {data: verified,error}=await window.sb.from('intake_tokens').select('id,patient_id,clinic_id,questionnaire_type,status,created_at,completed_at,rgpd_accepted_at').eq('id',tokenRow.id).eq('patient_id',patientId).eq('questionnaire_type',tipo).eq('status','completed').single();
+      if(error||!verified||inline&&!mount.isConnected)return;
+      tokenRow=verified; clinicId=verified.clinic_id;
+      whodasForm=await fetchWhodasForm(window.sb,{type:tipo,requestId:verified.id});
+      cfgMod={default:{titulo:whodasLabel(tipo),seccoes:whodasForm.sections.map(s=>({titulo:s.title||whodasLabel(tipo),perguntas:s.items.map(([id,label])=>({id,label,tipo:'whodas_item',choices:whodasForm.choices}))})).concat([{titulo:'Dias nos últimos 30 dias',perguntas:whodasForm.days.map(([id,label])=>({id,label,tipo:'numero',apoio:'dias'}))}])}};
+    } else if (/^reumatologia_v[12]_(?:[1-9]|1[0-5])$/.test(tipo)) {
       reuma = await import('../../../intake/configs/reumatologia-v2.js?v=20261218-reuma-v2');
       cfgMod = { default: reuma.buildReumaConfig(tipo) };
       // Verify this request is genuinely for this patient before retrieving responses.
@@ -239,7 +248,9 @@ export async function openIntakeResponseModal({ patientId, clinicId, tokenRow, o
   const dataRef = (tokenRow.completed_at || tokenRow.created_at || '').slice(0, 10);
   const reumaScores = reuma ? reuma.scoreSummary(cfg,Object.fromEntries(answersByQid)) : null;
 
-  const reumaReport = reuma ? buildReumaReport({cfg,scores:reumaScores,answers:answersByQid,completedAt:tokenRow.completed_at,isValidScaleAnswer:reuma.isValidScaleAnswer}) : null;
+  if(whodasForm && answersByQid.get('work_applicable')===false)for(const sec of cfg.seccoes)sec.perguntas=sec.perguntas.filter(p=>!WORK_IDS.includes(p.id));
+  const reumaReport = whodasForm ? buildWhodasReport(whodasForm,Object.fromEntries(answersByQid)) : reuma ? buildReumaReport({cfg,scores:reumaScores,answers:answersByQid,completedAt:tokenRow.completed_at,isValidScaleAnswer:reuma.isValidScaleAnswer}) : null;
+  const scored=!!(reuma||whodasForm);
   const copyText = reumaReport?.text;
   if (inline && !mount.isConnected) return;
   const overlay = document.createElement('div');
@@ -265,7 +276,7 @@ export async function openIntakeResponseModal({ patientId, clinicId, tokenRow, o
         <div id="gcv2-iv-preview-host"></div>
       </main>
 
-      ${reuma ? `<div class="gcv2-iv-export">
+      ${scored ? `<div class="gcv2-iv-export">
         <div class="gcv2-iv-export-note">Respostas registadas no GC. Pode arquivar o PDF ou copiar o resumo clínico.</div>
         <div id="gcv2-iv-export-status" role="status" aria-live="polite"></div>
         <div id="gcv2-iv-copy-fallback" hidden>
@@ -273,10 +284,10 @@ export async function openIntakeResponseModal({ patientId, clinicId, tokenRow, o
           <textarea id="gcv2-iv-copy-text" readonly rows="5"></textarea>
         </div>
       </div>` : ''}
-      <div class="gcv2-iv-actions${reuma?' gcv2-iv-actions-reuma':''}">
+      <div class="gcv2-iv-actions${scored?' gcv2-iv-actions-reuma':''}">
         ${inline ? '' : '<button class="gcv2-btn gcv2-btn-secondary" id="gcv2-iv-fechar">Fechar</button>'}
-        <button class="gcv2-btn ${reuma?'gcv2-btn-secondary':'gcv2-btn-primary'}" id="gcv2-iv-pdf">${reuma?'Guardar PDF no GC':'Gerar PDF'}</button>
-        ${reuma ? '<button class="gcv2-btn gcv2-btn-primary" id="gcv2-iv-copy">Copiar resultados</button>' : ''}
+        <button class="gcv2-btn ${scored?'gcv2-btn-secondary':'gcv2-btn-primary'}" id="gcv2-iv-pdf">${scored?'Guardar PDF no GC':'Gerar PDF'}</button>
+        ${scored ? '<button class="gcv2-btn gcv2-btn-primary" id="gcv2-iv-copy">Copiar resultados</button>' : ''}
       </div>
     </div>`;
   if (inline) mount.replaceChildren(overlay);
@@ -336,7 +347,7 @@ export async function openIntakeResponseModal({ patientId, clinicId, tokenRow, o
 
   // -------- Copiar resumo (sem nova gravação no GC) --------
   const exportStatus = overlay.querySelector('#gcv2-iv-export-status');
-  if (reuma) overlay.querySelector('#gcv2-iv-copy').addEventListener('click', async () => {
+  if (scored) overlay.querySelector('#gcv2-iv-copy').addEventListener('click', async () => {
     const fallback = overlay.querySelector('#gcv2-iv-copy-fallback');
     const field = overlay.querySelector('#gcv2-iv-copy-text');
     try {
@@ -379,12 +390,12 @@ export async function openIntakeResponseModal({ patientId, clinicId, tokenRow, o
       const blob = new Blob([buf], { type: 'application/pdf' });
 
       const friendlyFileName = buildFriendlyFileName('Questionario', patient?.full_name, dataRef);
-      if (!reuma) openAndDownloadPdf(blob, friendlyFileName);
+      if (!scored) openAndDownloadPdf(blob, friendlyFileName);
 
       // Guardar em documents/
       const ts = new Date().toISOString().replace(/[:.]/g, '-');
       const fileName = `questionario_${dataRef}_${ts}.pdf`;
-      const path = `clinic_${clinic?.id || 'unknown'}/patient_${patientId}/questionarios/${fileName}`;
+      const path = `clinic_${clinic?.id || 'unknown'}/patient_${patientId}/questionarios/${whodasForm?'whodas/':''}${fileName}`;
       const { error: upErr } = await window.sb.storage.from('documents').upload(path, blob, {
         contentType: 'application/pdf',
         upsert: true,
@@ -402,7 +413,7 @@ export async function openIntakeResponseModal({ patientId, clinicId, tokenRow, o
       });
       if (insErr) throw new Error(`Falha ao registar em documents: ${insErr.message || insErr}`);
 
-      if (reuma) {
+      if (scored) {
         btn.textContent = 'PDF guardado';
         exportStatus.textContent = 'PDF guardado nos documentos do doente no GC.';
         // A gravação já foi confirmada; uma falha ao abrir não altera esse estado.
@@ -415,10 +426,10 @@ export async function openIntakeResponseModal({ patientId, clinicId, tokenRow, o
       }
     } catch (err) {
       console.error('[intake-viewer] erro a gerar PDF:', err);
-      if (reuma) exportStatus.textContent = 'Não foi possível confirmar a gravação do PDF no GC. As respostas originais mantêm-se.';
+      if (scored) exportStatus.textContent = 'Não foi possível confirmar a gravação do PDF no GC. As respostas originais mantêm-se.';
       alert('Erro a gerar PDF: ' + (err?.message || err));
       btn.disabled = false;
-      btn.textContent = reuma?'Guardar PDF no GC':'Gerar PDF';
+      btn.textContent = scored?'Guardar PDF no GC':'Gerar PDF';
     }
   });
   return overlay;

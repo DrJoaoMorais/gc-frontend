@@ -1,10 +1,12 @@
 import { SCALE_CATALOG, questionnaireType, reumaTitle } from '../../../intake/configs/reumatologia-v2.js?v=20261218-reuma-v2';
 
+import { WHODAS_TYPES, isWhodas, whodasLabel } from '../../../intake/whodas.js?v=20261222-whodas';
+
 const TYPES = { pre_consulta: 'Pré-consulta', pre_consulta_v2: 'Pré-consulta (V2)' };
 export const PRE = 'pre_consulta_v2';
-export const CATALOG = [{ id: PRE, title: 'Questionário de pré-consulta', purpose: 'Recolha de informação clínica antes da consulta', category: 'pre' }, ...SCALE_CATALOG.map(s => ({ ...s, category:'reuma' }))];
+export const CATALOG = [{ id: PRE, title: 'Questionário de pré-consulta', purpose: 'Recolha de informação clínica antes da consulta', category: 'pre' }, ...SCALE_CATALOG.map(s => ({ ...s, category:'reuma' })), ...WHODAS_TYPES.map((id,i)=>({id,title:whodasLabel(id),purpose:i?'Avaliação funcional detalhada · 6 domínios':'Avaliação funcional breve',category:'whodas'}))];
 export const normalized = s => String(s ?? '').toLocaleLowerCase('pt-PT').normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-export const intakeLabel = type => TYPES[type] || reumaTitle(type) || type || 'Questionário';
+export const intakeLabel = type => TYPES[type] || reumaTitle(type) || whodasLabel(type) || type || 'Questionário';
 export function intakeState(row, now = new Date()) {
   if (row.status === 'completed') return { key:'complete', label:'Concluído' };
   if (row.status === 'expired' || (row.expires_at && new Date(row.expires_at) < now)) return { key:'expired', label:'Expirado' };
@@ -16,8 +18,8 @@ export function toggleIntakeSelection(current, id, checked) {
   if (!CATALOG.some(item => item.id === id)) return next;
   if (!checked) next.delete(id);
   else {
-    if (id === PRE) next.clear();
-    else next.delete(PRE);
+    if (id === PRE || isWhodas(id)) next.clear();
+    else { next.delete(PRE); for(const type of WHODAS_TYPES) next.delete(type); }
     next.add(id);
   }
   return next;
@@ -25,6 +27,7 @@ export function toggleIntakeSelection(current, id, checked) {
 export function selectedQuestionnaireType(selection) {
   const ids = [...selection];
   if (!ids.length) return null;
+  if(ids.some(isWhodas)) return ids.length===1 && isWhodas(ids[0]) ? ids[0] : null;
   if (ids.includes(PRE)) return ids.length === 1 ? PRE : null;
   return questionnaireType(ids);
 }
