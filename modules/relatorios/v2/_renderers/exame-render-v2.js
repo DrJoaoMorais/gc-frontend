@@ -233,7 +233,7 @@
     (sec.escalas || []).forEach(function (e) {
       var raw = data[e.id + '_score'];
       if (!hasVal(raw) || raw === '—') return;
-      var interpTxt = data[e.id + '_interp'];
+      var interpTxt = scaleReviewNote(data,e.id);
       cards += '<div class="gx2-esc-card">' +
         '<div class="gx2-esc-nome">' + esc(e.titulo) + '</div>' +
         '<div class="gx2-esc-score">' + esc(raw) + '</div>' +
@@ -245,29 +245,27 @@
   }
 
   /* ---------- Escalas funcionais (DASH / ASES / OSS…) ---------- */
-  function interpEscala(escCfg, score) {
-    if (!escCfg.interp || !escCfg.interp.length) return '';
-    var dir = escCfg.interpDir || 'asc';
-    var sorted = escCfg.interp.slice().sort(function (a, b) {
-      return dir === 'asc' ? b.threshold - a.threshold : a.threshold - b.threshold;
-    });
-    var match = sorted.find(function (band) {
-      return dir === 'asc' ? score >= band.threshold : score <= band.threshold;
-    });
-    return match ? match.txt : '';
+  function scaleReviewNote(data,id) {
+    var m=data.scale_review && data.scale_review[id];
+    if(!m || m.version!=='2026-12-22-r1')return 'Registo histórico — pontuação original não verificada; não comparar com versões revistas.';
+    if(m.scope==='adapted')return 'Registo adaptado — não corresponde a instrumento digital validado nem a incapacidade médico-legal.';
+    if(m.scope==='transcription')return 'Transcrição da ficha oficial — confirmar a versão de origem.';
+    if(m.scope==='professional')return 'Registo profissional — verificar protocolo aplicado.';
+    return 'Registo não validado.';
   }
+
   function blocoEscalas(cfg, data) {
     var escData = data.escalas || {};
     var cards = '';
     (cfg.escalas || []).forEach(function (e) {
       var s = num(escData[e.id + '_score']);
-      if (s === null) return;
+      if (s === null || !Number.isFinite(s)) return;
       var maxScore = e.score === 'soma' ? (e.optMax * (e.itens ? e.itens.length : 1)) : 100;
-      var interpTxt = interpEscala(e, s);
+      var interpTxt = scaleReviewNote(data,e.id);
       var evaLine = e.evaInput && hasVal(escData[e.evaInput.id])
         ? '<div class="gx2-esc-sub">EVA: ' + esc(escData[e.evaInput.id]) + '</div>' : '';
       cards += '<div class="gx2-esc-card">' +
-        '<div class="gx2-esc-nome">' + esc(e.id.toUpperCase()) + '</div>' +
+        '<div class="gx2-esc-nome">' + esc(e.titulo) + '</div>' +
         '<div class="gx2-esc-score">' + s + '/' + maxScore + '</div>' +
         evaLine +
         (interpTxt ? '<div class="gx2-esc-int">' + esc(interpTxt) + '</div>' : '') +

@@ -1,3 +1,4 @@
+import { SCALE_REVIEW_VERSION, ADAPTED_NOTE, HISTORIC_NOTE, NO_SCORE_NOTE, choiceValues, scopeFor, countAnswers, scoreScale, scoreSunnybrook, scaleText, isLegacyScale, referenceForRegion } from './scale-review.js?v=20261222-r1';
 import { wireTherapistRequests } from '../terapeuta/staff.js';
 /* motor.js — motor genérico exame objectivo. Config de ./configs/<r>.js */
 
@@ -7,6 +8,10 @@ let _motorCfg = null;
 let _romState = {};
 let _romConfigs = {};
 let _savedOnce = false;
+let _assessmentLoaded = false;
+let _storedScaleData = {};
+const _lockedScales = new Set();
+const _scaleResults = new Map();
 
 /* Modelo transversal de funcionalidade.
  * Capacidade e dor são dimensões independentes em todas as regiões.
@@ -35,23 +40,40 @@ const FUNC_DOR_OPTS = [
     document.body.innerHTML = '<p style="padding:20px;color:#dc2626;font-weight:600">Região inválida: ' + r + '</p>';
     return;
   }
-  const config = (await import('./configs/' + r + '.js?v=3')).default;
+  const config = (await import('./configs/' + r + '.js?v=20261222-r1')).default;
   window._examCtx = { patientId: qp.get('p') || null, clinicId: qp.get('c') || null, consultationId: qp.get('s') || null, patientName: qp.get('n') || null, assessmentId: qp.get('a') || null };
   _motorCfg = config;
+  _assessmentLoaded = !window._examCtx.assessmentId;
   _renderPage(config);
+  const requestedTab=qp.get('tab');
+  if(['exame','pedidos'].includes(requestedTab))document.querySelector(`.ob-tab[data-tab="${requestedTab}"]`)?.click();
   const _ed = document.getElementById('examDate');
   if (_ed) { _ed.value = new Date().toISOString().split('T')[0]; _ed.max = new Date().toISOString().split('T')[0]; }
-  if (window._examCtx.assessmentId) await _carregarAssessment(window._examCtx.assessmentId);
+  if (window._examCtx.assessmentId) {
+    const save=document.getElementById('btnCopy');
+    if(save)save.disabled=true;
+    try {
+      if(!await _carregarAssessment(window._examCtx.assessmentId))throw Error('Avaliação indisponível');
+      _assessmentLoaded=true;
+      if(save)save.disabled=false;
+    } catch {
+      const toast=document.getElementById('toast-err');
+      if(toast){toast.textContent='Não foi possível carregar o registo anterior. Gravação bloqueada para proteger o histórico.';toast.classList.add('show');}
+    }
+  }
 })();
 
 /* ════════ CARREGAR ASSESSMENT (edição) ════════ */
 async function _carregarAssessment(id) {
   const sb = window.sb;
   if (!sb) return;
-  const { data: row, error } = await sb.from('consultation_assessments')
-    .select('data, assessment_side, assessment_date')
-    .eq('id', id).single();
-  if (error || !row) return;
+  const c=window._examCtx||{};
+  let query=sb.from('consultation_assessments').select('data, assessment_side, assessment_date').eq('id',id).eq('assessment_type',_motorCfg.id);
+  if(c.patientId)query=query.eq('patient_id',c.patientId);
+  if(c.clinicId)query=query.eq('clinic_id',c.clinicId);
+  if(c.consultationId)query=query.eq('consultation_id',c.consultationId);
+  const {data:row,error}=await query.single();
+  if (error || !row || !row.data || typeof row.data!=='object') return false;
   const ed = document.getElementById('examDate');
   if (ed && row.assessment_date) ed.value = row.assessment_date;
   if (row.assessment_side) {
@@ -59,12 +81,14 @@ async function _carregarAssessment(id) {
       if (o.dataset.v === row.assessment_side) o.click();
     });
   }
-  if (row.data) _hidratarFormData(row.data);
+  _hidratarFormData(row.data);
+  return true;
 }
 
 function _hidratarFormData(d) {
   const cfg = _motorCfg;
   if (!cfg || !d) return;
+  _storedScaleData = d;
   function selOpt(id, val) {
     if (val == null) return;
     const el = document.getElementById(id);
@@ -103,7 +127,7 @@ function _hidratarFormData(d) {
         break;
       case 'params':
       case 'mrc': {
-        const obj = d[sec.id] || {};
+        const obj = d[sec.id] || (sec.id==='iciq_b_registo'?d.undefined:null) || {};
         sec.rows.forEach(function (row) { selOpt(row.id, obj[row.id]); });
         if (sec.notas) { const el = document.getElementById(sec.notas); if (el && d[sec.notas]) el.value = d[sec.notas]; }
         break;
@@ -176,20 +200,11 @@ function _hidratarFormData(d) {
       if (clEl && mv.cl != null) { clEl.value = mv.cl; clEl.dispatchEvent(new Event('input')); }
     });
   }
-  if (cfg.escalas && d.escalas) {
-    cfg.escalas.forEach(function (e) {
-      if (e.evaInput) { const evaEl = document.getElementById(e.evaInput.id); if (evaEl && d.escalas[e.evaInput.id] != null) evaEl.value = d.escalas[e.evaInput.id]; }
-      const items = d.escalas[e.id + '_items'];
-      if (!Array.isArray(items)) return;
-      const block = document.getElementById('scale-' + e.id);
-      if (!block) return;
-      block.querySelectorAll('.sq-row').forEach(function (row, i) {
-        row.querySelectorAll('.sq-opt').forEach(function (b) { b.classList.remove('sel'); });
-        if (items[i] != null) { const btn = row.querySelector('[data-v="' + items[i] + '"]'); if (btn) btn.classList.add('sel'); }
-      });
-      block.dispatchEvent(new Event('recalc'));
-    });
-  }
+  (cfg.escalas || []).forEach(e=>_restoreScale(e,d.escalas||{},d.scale_review||{}));
+  const grades = cfg.seccoes.filter(sec=>sec.tipo==='grading').flatMap(sec=>sec.escalas||[]);
+  const legacySunny = grades.some(e=>e.score==='sunnybrook'&&isLegacyScale(e,d,d.scale_review?.[e.id]));
+  grades.forEach(e=>_restoreScale(e,d,d.scale_review||{},legacySunny&&e.score==='sunnybrook'));
+  if(!legacySunny&&grades.some(e=>e.score==='sunnybrook'))_recalcSunnybrook();
   if (cfg.tabs?.pedidos) {
     const pedidos = d.pedidos_avaliacao || {};
     document.querySelectorAll('[data-pedido]').forEach(function (el) {
@@ -729,195 +744,132 @@ function _ratioTag(val, ref) {
 }
 
 /* ── ESCALAS ── */
-function _interpScore(esc, score) {
-  if (!esc.interp || !esc.interp.length) return '';
-  if (esc.score === 'dash') {
-    for (var i = 0; i < esc.interp.length; i++) {
-      if (score <= esc.interp[i].threshold) return esc.interp[i].txt;
-    }
-  } else {
-    for (var i = 0; i < esc.interp.length; i++) {
-      if (score >= esc.interp[i].threshold) return esc.interp[i].txt;
-    }
-  }
-  return '';
+function _scaleBlock(e){return document.getElementById('scale-'+(typeof e==='string'?e:e.id));}
+function _scaleValues(e){
+  const block=_scaleBlock(e);
+  return block?Array.from(block.querySelectorAll('.sq-row'),row=>{
+    const v=row.querySelector('.sq-opt.sel');return v?Number(v.dataset.v):null;
+  }):[];
 }
-
+function _scaleNotice(e){
+  switch(scopeFor(e)){
+    case 'blocked':return NO_SCORE_NOTE+' Consultar Questionários → QuickDASH para o registo assistido disponível.';
+    case 'professional':return 'Registo profissional; seguir os critérios da ficha de referência.';
+    case 'transcription':return 'Transcrição da ficha oficial preenchida pelo doente; confirmar a versão e os valores antes de utilizar.';
+    default:return ADAPTED_NOTE;
+  }
+}
+function _restoreScale(e,stored,meta,forceLegacy=false){
+  const block=_scaleBlock(e);if(!block)return;
+  const legacy=forceLegacy||isLegacyScale(e,stored,meta[e.id]);
+  const values=stored[e.id+'_items'];
+  if(e.evaInput&&stored[e.evaInput.id]!=null){
+    const input=document.getElementById(e.evaInput.id);if(input)input.value=stored[e.evaInput.id];
+  }
+  if(Array.isArray(values))block.querySelectorAll('.sq-row').forEach((row,i)=>{
+    row.querySelectorAll('.sq-opt').forEach(b=>b.classList.toggle('sel',values[i]!=null&&Number(b.dataset.v)===values[i]));
+  });
+  if(legacy){
+    _lockedScales.add(e.id);
+    // Old facial and FAAM responses may use different coding; don't show them as new choices.
+    if(e.score==='sunnybrook'||e.score==='hb'||e.score==='faam')block.querySelectorAll('.sq-opt.sel').forEach(b=>b.classList.remove('sel'));
+    block.querySelectorAll('.sq-opt, input').forEach(b=>b.disabled=true);
+    const raw=stored[e.id+'_score'];
+    document.getElementById(e.id+'_score').textContent=raw==null?'—':typeof raw==='number'&&e.score!=='hb'&&e.score!=='sunnybrook'?scaleText(e,raw):String(raw);
+    document.getElementById(e.id+'_interp').textContent=HISTORIC_NOTE+' Para uma nova medição, abrir um novo exame.';
+    return;
+  }
+  if(e.score!=='sunnybrook')_recalcScale(e);
+}
+function _scaleReference(e){return referenceForRegion(e,_motorCfg?.id);}
 function _renderEscalas(escalas) {
   return escalas.map(function (esc) {
     let h = '<div class="scale-block" id="scale-' + esc.id + '">';
+    const blocked=scopeFor(esc)==='blocked';
     h += '<div class="scale-title">' + esc.titulo + '</div>';
+    h += '<div class="scale-desc scale-review-note">' + _scaleNotice(esc) + '</div>';
     if (esc.desc) h += '<div class="scale-desc">' + esc.desc + '</div>';
-    h += '<div class="scale-score-row">' +
-         '<div class="scale-score" id="' + esc.id + '_score">—</div>' +
-         '<div class="scale-interp" id="' + esc.id + '_interp"></div>' +
-         '</div>';
+    const ref=_scaleReference(esc);
+    if(ref) h += '<div class="scale-desc">Preenchimento de referência: '+ref.group+'. '+ref.evidence+' '+ref.access+' <a href="'+ref.source+'" target="_blank" rel="noopener noreferrer">Fonte / condições</a>'+(ref.study?' · <a href="'+ref.study+'" target="_blank" rel="noopener noreferrer">Estudo / informação adicional</a>':'')+'</div>';
+    h += '<div class="scale-score-row"><div class="scale-score" id="'+esc.id+'_score">—</div><div class="scale-interp" id="'+esc.id+'_interp" role="status"></div></div>';
     if (esc.evaInput) {
-      h += '<div class="ases-eva-row" id="' + esc.evaInput.id + '_row">' +
-           '<span class="ases-eva-lbl">' + esc.evaInput.label + '</span>' +
-           '<input class="ases-eva-inp" type="number" id="' + esc.evaInput.id + '"' +
-           ' min="' + esc.evaInput.min + '" max="' + esc.evaInput.max + '"' +
-           ' step="' + esc.evaInput.step + '" placeholder="—">' +
-           '<span style="font-size:10px;color:#94a3b8;">0 = sem dor &nbsp;·&nbsp; 10 = dor máxima</span>' +
-           '<span class="ases-eva-aviso-txt">Necessário para calcular o score ASES</span>' +
-           '</div>';
+      h += '<div class="ases-eva-row" id="'+esc.evaInput.id+'_row"><label for="'+esc.evaInput.id+'">'+esc.evaInput.label+'</label><input class="ases-eva-inp" type="number" id="'+esc.evaInput.id+'" min="'+esc.evaInput.min+'" max="'+esc.evaInput.max+'" step="'+esc.evaInput.step+'" placeholder="—"></div>';
     }
-    h += '<div class="scale-legend">' + esc.legend + '</div>';
+    if(esc.legend) h += '<div class="scale-legend">' + esc.legend + '</div>';
     esc.itens.forEach(function (item, i) {
-      h += '<div class="sq-row"><span class="sq-num">' + (i + 1) + '</span><span class="sq-lbl">' + item + '</span><div class="sq-opts">';
-      for (let v = esc.optMin; v <= esc.optMax; v++) h += '<div class="sq-opt" data-v="' + v + '">' + v + '</div>';
+      h += '<div class="sq-row"><span class="sq-num">'+(i+1)+'</span><span class="sq-lbl">'+item+'</span><div class="sq-opts">';
+      const choices=esc.choices?.[i]||choiceValues(esc,i).map(value=>({value,label:String(value)}));
+      choices.forEach(c=>h+='<button type="button" class="sq-opt" data-v="'+c.value+'"'+(blocked?' disabled':'')+'>'+c.label+'</button>');
       h += '</div></div>';
     });
     return h + '</div>';
   }).join('');
 }
-
+function _setScaleResult(e,n,msg){
+  _scaleResults.set(e.id,n);
+  const el=document.getElementById(e.id+'_score'),interp=document.getElementById(e.id+'_interp');
+  if(el)el.textContent=scaleText(e,n);
+  if(interp)interp.textContent=msg||'';
+}
+function _recalcScale(e){
+  if(_lockedScales.has(e.id))return;
+  if(e.score==='sunnybrook'){_recalcSunnybrook();return;}
+  const values=_scaleValues(e), count=countAnswers(e,values);
+  const input=e.evaInput?document.getElementById(e.evaInput.id):null;
+  const eva=input&&input.value!==''?Number(input.value):null;
+  const n=scoreScale(e,values,{eva});
+  let msg='';
+  if(scopeFor(e)==='blocked')msg=NO_SCORE_NOTE;
+  else if(n===null&&(count>0||eva!==null))msg='Não calculável — verificar respostas ('+count+'/'+e.itens.length+')'+(e.evaInput?' e dor 0–10.':'.');
+  else if(n!==null)msg=scopeFor(e)==='adapted'?'Pontuação descritiva — registo adaptado.':'Resultado registado; consultar os critérios.';
+  _setScaleResult(e,n,msg);
+}
+function _recalcSunnybrook(){
+  const es=(_motorCfg?.seccoes||[]).flatMap(s=>s.escalas||[]).filter(e=>e.score==='sunnybrook');
+  if(es.length!==4||es.some(e=>_lockedScales.has(e.id)))return;
+  const [rest,vol,syn,composite]=['pfp_repouso','pfp_voluntarios','pfp_sincinesias','pfp_sunnybrook'].map(id=>es.find(e=>e.id===id));
+  if(!rest||!vol||!syn||!composite)return;
+  const r=_scaleValues(rest),v=_scaleValues(vol),s=_scaleValues(syn);
+  [rest,vol,syn].forEach((e,i)=>{
+    const a=[r,v,s][i],ok=a.length===e.itens.length&&countAnswers(e,a)===a.length;
+    _setScaleResult(e,ok?a.reduce((x,y)=>x+y,0):null,'');
+  });
+  const result=scoreSunnybrook(r,v,s);
+  _setScaleResult(composite,result?.composite??null,result?'Maior = melhor função facial.':'Completar as três componentes.');
+}
 function _wireEscalas(escalas) {
-  document.querySelectorAll('.sq-row').forEach(function (row) {
-    row.querySelectorAll('.sq-opt').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        row.querySelectorAll('.sq-opt').forEach(function (b) { b.classList.remove('sel'); });
-        btn.classList.add('sel');
-        const block = btn.closest('.scale-block');
-        if (block) block.dispatchEvent(new Event('recalc'));
-      });
+  (escalas||[]).forEach(e=>{
+    const block=_scaleBlock(e);if(!block)return;
+    block.querySelectorAll('.sq-row').forEach(row=>{
+      row.querySelectorAll('.sq-opt').forEach(btn=>btn.addEventListener('click',()=>{
+        if(btn.disabled||_lockedScales.has(e.id))return;
+        const was=btn.classList.contains('sel');
+        row.querySelectorAll('.sq-opt').forEach(b=>b.classList.remove('sel'));
+        if(!was)btn.classList.add('sel');
+        _recalcScale(e);
+      }));
     });
+    if(e.evaInput)document.getElementById(e.evaInput.id)?.addEventListener('input',()=>_recalcScale(e));
+    block.addEventListener('recalc',()=>_recalcScale(e));
   });
-  escalas.forEach(function (esc) {
-    if (esc.evaInput) {
-      const evaEl = document.getElementById(esc.evaInput.id);
-      if (evaEl) evaEl.addEventListener('input', function () {
-        const block = document.getElementById('scale-' + esc.id);
-        if (block) block.dispatchEvent(new Event('recalc'));
-      });
-    }
-    const el = document.getElementById('scale-' + esc.id);
-    if (!el) return;
-    el.addEventListener('recalc', function () {
-      const vals = [];
-      this.querySelectorAll('.sq-row').forEach(function (row) {
-        const s = row.querySelector('.sq-opt.sel');
-        vals.push(s ? parseInt(s.dataset.v) : null);
-      });
-      const filled = vals.filter(function (v) { return v !== null; });
-      const scoreEl = document.getElementById(esc.id + '_score');
-      const interpEl = document.getElementById(esc.id + '_interp');
-      if (!scoreEl) return;
-
-      if (esc.score === 'ases') {
-        const evaEl = esc.evaInput ? document.getElementById(esc.evaInput.id) : null;
-        const evaVal = evaEl && evaEl.value !== '' ? parseFloat(evaEl.value) : null;
-        const rowEl = esc.evaInput ? document.getElementById(esc.evaInput.id + '_row') : null;
-        const itensCompletos = filled.length === vals.length;
-        if (evaVal === null || isNaN(evaVal)) {
-          scoreEl.textContent = '—';
-          if (interpEl) interpEl.textContent = itensCompletos ? 'Falta o EVA de dor — necessário para o score' : 'componente de dor em falta';
-          if (evaEl) evaEl.classList.toggle('aviso-em-falta', itensCompletos);
-          if (rowEl) rowEl.classList.toggle('aviso', itensCompletos);
-          return;
-        }
-        if (evaEl) evaEl.classList.remove('aviso-em-falta');
-        if (rowEl) rowEl.classList.remove('aviso');
-        const pain = (10 - evaVal) * 5;
-        const func = filled.length ? (filled.reduce(function (a, b) { return a + b; }, 0) / 30) * 50 : 0;
-        const score = Math.round(pain + func);
-        scoreEl.textContent = score + '/100';
-        if (interpEl) interpEl.textContent = '';
-        return;
-      }
-
-      if (esc.score === 'prwe') {
-        const pain = vals.slice(0, 5).filter(function (v) { return v !== null; });
-        const func = vals.slice(5).filter(function (v) { return v !== null; });
-        if (!pain.length && !func.length) { scoreEl.textContent = '—'; if (interpEl) interpEl.textContent = ''; return; }
-        const painScore = pain.length ? pain.reduce(function (a, b) { return a + b; }, 0) : 0;
-        const funcScore = func.length ? func.reduce(function (a, b) { return a + b; }, 0) / 2 : 0;
-        const score = Math.round(painScore + funcScore);
-        scoreEl.textContent = score + '/100';
-        if (interpEl) interpEl.textContent = _interpScore(esc, score);
-        return;
-      }
-
-      if (esc.score === 'hoos') {
-        if (filled.length < vals.length) { scoreEl.textContent = '—'; if (interpEl) interpEl.textContent = ''; return; }
-        const hoosSum = vals.reduce(function (a, b) { return a + (b || 0); }, 0);
-        const score = Math.round(100 - (hoosSum / (esc.itens.length * 4)) * 100);
-        scoreEl.textContent = score + '/100';
-        if (interpEl) interpEl.textContent = '';
-        return;
-      }
-
-      if (esc.score === 'odi') {
-        if (filled.length < vals.length) { scoreEl.textContent = '—'; if (interpEl) interpEl.textContent = ''; return; }
-        const odiSum = filled.reduce(function (a, b) { return a + b; }, 0);
-        const pct = Math.round((odiSum / (esc.itens.length * esc.optMax)) * 100);
-        scoreEl.textContent = pct + '%';
-        if (interpEl) interpEl.textContent = _interpScore(esc, pct);
-        return;
-      }
-
-      if (esc.score === 'hb') {
-          const sel = vals[0];
-          if (sel === null) { scoreEl.textContent = '—'; if (interpEl) interpEl.textContent = ''; return; }
-          const labels = ['','I — Normal','II — Disfunção ligeira','III — Disfunção moderada','IV — Disfunção moderada–grave','V — Disfunção grave','VI — Paralisia total'];
-          scoreEl.textContent = labels[sel] || '—';
-          if (interpEl) interpEl.textContent = '';
-          return;
-        }
-
-        if (esc.score === 'sunnybrook') {
-          const el_r = document.getElementById('pfp_repouso_score');
-          const el_v = document.getElementById('pfp_voluntarios_score');
-          const el_s = document.getElementById('pfp_sincinesias_score');
-          const el_c = document.getElementById('pfp_sunnybrook_score');
-          const el_i = document.getElementById('pfp_sunnybrook_interp');
-          const getSubScore = function(blockId) {
-            const block = document.getElementById('scale-' + blockId);
-            if (!block) return null;
-            const vs = [];
-            block.querySelectorAll('.sq-row').forEach(function(row) {
-              const s = row.querySelector('.sq-opt.sel');
-              vs.push(s ? parseInt(s.dataset.v) : null);
-            });
-            if (vs.some(function(v) { return v === null; })) return null;
-            return vs.reduce(function(a,b) { return a+b; }, 0);
-          };
-          const R = getSubScore('pfp_repouso');
-          const V = getSubScore('pfp_voluntarios');
-          const S = getSubScore('pfp_sincinesias');
-          if (el_r) el_r.textContent = R !== null ? R + '/12' : '—';
-          if (el_v) el_v.textContent = V !== null ? V + '/25' : '—';
-          if (el_s) el_s.textContent = S !== null ? S + '/15' : '—';
-          if (R === null || V === null || S === null) {
-            if (el_c) el_c.textContent = '—';
-            if (el_i) el_i.textContent = '';
-            return;
-          }
-          const composite = Math.max(0, Math.min(100, (V * 4) - (R * 5) - S));
-          if (el_c) el_c.textContent = composite + '/100';
-          const sev = composite >= 90 ? 'Normal' : composite >= 76 ? 'Disfunção ligeira' : composite >= 61 ? 'Disfunção moderada' : composite >= 31 ? 'Disfunção moderada–grave' : 'Paralisia grave';
-          if (el_i) el_i.textContent = sev;
-          scoreEl.textContent = composite + '/100';
-          if (interpEl) interpEl.textContent = sev;
-          return;
-        }
-
-        if (!filled.length) {
-        scoreEl.textContent = '—';
-        if (interpEl) interpEl.textContent = '';
-        return;
-      }
-      const sum = filled.reduce(function (a, b) { return a + b; }, 0);
-      let score;
-      if (esc.score === 'dash') {
-        score = Math.round((sum - filled.length) / (filled.length * 4) * 100);
-      } else {
-        score = sum;
-      }
-      scoreEl.textContent = score;
-      if (interpEl) interpEl.textContent = _interpScore(esc, score);
+}
+function _storeScale(e,dest,previous,review,grading=false){
+  if(_lockedScales.has(e.id)){
+    // Historical records remain byte-for-byte identical for these fields, even when the exam is edited.
+    [e.id+'_score',e.id+'_items',e.id+'_interp',e.evaInput?.id].filter(Boolean).forEach(k=>{
+      if(Object.prototype.hasOwnProperty.call(previous,k))dest[k]=previous[k];
     });
-  });
+    return;
+  }
+  const values=_scaleValues(e);
+  const n=_scaleResults.get(e.id)??null;
+  const evaEl=e.evaInput?document.getElementById(e.evaInput.id):null;
+  const eva=evaEl&&evaEl.value!==''?Number(evaEl.value):null;
+  dest[e.id+'_score']=grading?scaleText(e,n):n;
+  dest[e.id+'_items']=values;
+  if(evaEl)dest[e.evaInput.id]=Number.isFinite(eva)?eva:null;
+  if(values.some(v=>v!==null)||n!==null||eva!==null)review[e.id]={version:SCALE_REVIEW_VERSION,scope:scopeFor(e),status:n===null?'incomplete':'recorded'};
+  else delete review[e.id];
 }
 
 /* ── HISTÓRIA CLÍNICA ── */
@@ -1161,7 +1113,7 @@ function _wireHandlers(cfg) {
     try { await navigator.clipboard.writeText(txt); } catch (e) {}
     const dataObj = typeof window._gerarData === 'function' ? window._gerarData() : {};
     const saved = window._saveExamToSupabase ? await window._saveExamToSupabase(txt, dataObj) : null;
-    if (saved !== false) {
+    if (saved === true) {
       _savedOnce = true;
       btn.textContent = 'Guardado ✓';
       btn.disabled = true;
@@ -1195,6 +1147,8 @@ window._gerarData = function () {
 
   const ladoEl = document.querySelector('#lado .opt.sel');
   const data = { lado: ladoEl ? ladoEl.dataset.v : null };
+  const review = {...(_storedScaleData.scale_review||{})};
+  data.scale_review=review;
 
   cfg.seccoes.forEach(function (sec) {
     switch (sec.tipo) {
@@ -1239,14 +1193,9 @@ window._gerarData = function () {
         break;
       }
       case 'grading': {
-          (sec.escalas || []).forEach(function (esc) {
-            const scoreEl = document.getElementById(esc.id + '_score');
-            const interpEl = document.getElementById(esc.id + '_interp');
-            data[esc.id + '_score'] = scoreEl ? scoreEl.textContent : '—';
-            if (interpEl && interpEl.textContent) data[esc.id + '_interp'] = interpEl.textContent;
-          });
-          break;
-        }
+        (sec.escalas||[]).forEach(e=>_storeScale(e,data,_storedScaleData,review,true));
+        break;
+      }
       case 'grupos': {
         const bloco = {};
         sec.grupos.forEach(function (g) {
@@ -1300,20 +1249,12 @@ window._gerarData = function () {
   }
 
   if (cfg.escalas) {
-    const esc = {};
-    cfg.escalas.forEach(function (e) {
-      const scoreEl = document.getElementById(e.id + '_score');
-      const raw = scoreEl ? scoreEl.textContent : '—';
-      esc[e.id + '_score'] = raw !== '—' ? parseInt(raw) : null;
-      const items = [];
-      const block = document.getElementById('scale-' + e.id);
-      if (block) block.querySelectorAll('.sq-row').forEach(function (row) {
-        const s = row.querySelector('.sq-opt.sel'); items.push(s ? parseInt(s.dataset.v) : null);
-      });
-      esc[e.id + '_items'] = items;
-      if (e.evaInput) { const evaEl = document.getElementById(e.evaInput.id); esc[e.evaInput.id] = evaEl && evaEl.value !== '' ? parseFloat(evaEl.value) : null; }
-    });
-    data.escalas = esc;
+    const esc={...(_storedScaleData.escalas||{})};
+    cfg.escalas.forEach(e=>_storeScale(e,esc,_storedScaleData.escalas||{},review));
+    data.escalas=esc;
+  }
+  if(cfg.seccoes.some(sec=>sec.id==='iciq_b_registo')&&_storedScaleData.undefined){
+    data.undefined={..._storedScaleData.undefined,...data.undefined};
   }
   const histTab = document.getElementById('tab-historia');
   if (histTab) {
@@ -1435,17 +1376,13 @@ window._gerarResumo = function () {
         break;
       }
       case 'grading': {
-          (sec.escalas || []).forEach(function (esc) {
-              const scoreEl = document.getElementById(esc.id + '_score');
-              const interpEl = document.getElementById(esc.id + '_interp');
-              const score = scoreEl ? scoreEl.textContent : '—';
-              const interp = interpEl ? interpEl.textContent : '';
-              if (score && score !== '—') {
-                linhas.push(esc.titulo + ': ' + score + (interp ? ' (' + interp + ')' : ''));
-              }
-            });
-            break;
-          }
+        (sec.escalas||[]).forEach(e=>{
+          const score=document.getElementById(e.id+'_score')?.textContent;
+          if(score&&score!=='—')linhas.push(e.titulo+': '+score+' — '+(_lockedScales.has(e.id)?HISTORIC_NOTE:_scaleNotice(e)));
+          else if(!_lockedScales.has(e.id)&&_scaleValues(e).some(v=>v!==null))linhas.push(e.titulo+': não calculável — '+_scaleNotice(e));
+        });
+        break;
+      }
       case 'grupos': {
         const notasEl = sec.notasKey ? document.getElementById(sec.notasKey) : null;
         const notas = notasEl ? notasEl.value.trim() : '';
@@ -1559,19 +1496,15 @@ window._gerarResumo = function () {
   }
 
   if (cfg.escalas) {
-    linhas.push('');
-    linhas.push('-- ESCALAS FUNCIONAIS --');
-    cfg.escalas.forEach(function (esc) {
-      const scoreEl = document.getElementById(esc.id + '_score');
-      if (!scoreEl || scoreEl.textContent === '—') return;
-      const maxStr = esc.score === 'dash' ? '/100' : esc.score === 'ases' || esc.score === 'odi' ? '' : '/' + (esc.optMax * esc.itens.length);
-      linhas.push(esc.titulo + ': ' + scoreEl.textContent + maxStr);
-      const block = document.getElementById('scale-' + esc.id);
-      if (block) block.querySelectorAll('.sq-row').forEach(function (row) {
-        const lbl = row.querySelector('.sq-lbl');
-        const sel = row.querySelector('.sq-opt.sel');
-        if (lbl && sel) linhas.push('  - ' + lbl.textContent.trim() + ': ' + sel.textContent.trim());
-      });
+    linhas.push('', '-- ESCALAS FUNCIONAIS --');
+    cfg.escalas.forEach(e=>{
+      const score=document.getElementById(e.id+'_score')?.textContent;
+      const historic=_lockedScales.has(e.id);
+      if(score&&score!=='—')linhas.push(e.titulo+': '+score+' — '+(historic?HISTORIC_NOTE:_scaleNotice(e)));
+      if(historic)return; // Don't reinterpret historical items using current anchors.
+      const vals=_scaleValues(e);
+      if(vals.some(v=>v!==null)&&(!score||score==='—'))linhas.push(e.titulo+': não calculável — '+_scaleNotice(e));
+      vals.forEach((v,i)=>{if(v!==null)linhas.push('  - '+e.itens[i]+': '+v);});
     });
   }
 
@@ -2079,59 +2012,46 @@ function _calcDynCervical(data, dynCfg) {
 /* ════════ saveExam ════════ */
 window._saveExamToSupabase = async function (txt, dataObj) {
   const c = window._examCtx || {};
-  if (!c.consultationId) return;
-  const sb = window.sb || (window.opener && window.opener.sb);
-  if (!sb) {
-    const te = document.getElementById('toast-err');
-    if (te) te.classList.add('show');
+  const toast = document.getElementById('toast-err');
+  const fail = message => {
+    if(toast){toast.textContent=message;toast.classList.add('show');}
     return false;
-  }
+  };
+  if (!c.consultationId) return fail('Abre o exame a partir de uma consulta ativa.');
+  if(c.assessmentId&&!_assessmentLoaded)return fail('Não foi possível carregar o registo anterior. Gravação bloqueada para proteger o histórico.');
+  const sb = window.sb || (window.opener && window.opener.sb);
+  if (!sb) return fail('Não foi possível guardar; os dados continuam no formulário.');
   try {
     const userRes = await sb.auth.getUser();
-    const authorId = userRes && userRes.data && userRes.data.user ? userRes.data.user.id : null;
-    const payload = Object.assign({ resumo: txt }, dataObj || {});
-    const lado = dataObj && dataObj.lado ? dataObj.lado : null;
+    const authorId = userRes?.data?.user?.id;
+    if(userRes.error || !authorId) throw new Error('Sessão inválida');
     const fields = {
-      assessment_side: lado,
+      assessment_side: dataObj?.lado || null,
       assessment_date: document.getElementById('examDate')?.value || new Date().toISOString().split('T')[0],
-      data: payload
+      data: Object.assign({ resumo: txt }, dataObj || {})
     };
-    if (_motorCfg && _motorCfg.id === 'teleconsulta') {
-      if (userRes.error || !authorId) throw new Error('Sessão inválida');
-      const query = c.assessmentId
-        ? sb.from('consultation_assessments').update(fields).eq('id', c.assessmentId).eq('consultation_id', c.consultationId)
-        : sb.from('consultation_assessments').insert(Object.assign({}, fields, {
-            consultation_id: c.consultationId, patient_id: c.patientId, clinic_id: c.clinicId,
-            author_user_id: authorId, assessment_type: 'teleconsulta'
-          }));
-      const result = await query.select('id').single();
-      if (result.error || !result.data?.id) throw result.error || new Error('Gravação não confirmada');
-      c.assessmentId = result.data.id;
-      const url = new URL(window.location.href);
-      url.searchParams.set('a', c.assessmentId);
-      window.history.replaceState(null, '', url);
-      document.getElementById('toast-err')?.classList.remove('show');
-      return true;
+    const type = _motorCfg?.id;
+    let query;
+    if(c.assessmentId){
+      query=sb.from('consultation_assessments').update(fields).eq('id',c.assessmentId).eq('consultation_id',c.consultationId);
+      if(c.patientId)query=query.eq('patient_id',c.patientId);
+      if(c.clinicId)query=query.eq('clinic_id',c.clinicId);
+      if(type)query=query.eq('assessment_type',type);
+    }else{
+      // A new exam cannot overwrite a pre-existing assessment through an upsert.
+      query=sb.from('consultation_assessments').insert({...fields,consultation_id:c.consultationId,patient_id:c.patientId,clinic_id:c.clinicId,author_user_id:authorId,assessment_type:type||'unknown'});
     }
-    const res = c.assessmentId
-      ? await sb.from('consultation_assessments').update(fields).eq('id', c.assessmentId)
-      : await sb.from('consultation_assessments').upsert(Object.assign({}, fields, {
-          consultation_id: c.consultationId,
-          patient_id: c.patientId,
-          clinic_id: c.clinicId,
-          author_user_id: authorId,
-          assessment_type: _motorCfg ? _motorCfg.id : 'unknown'
-        }), {
-          onConflict: 'patient_id,assessment_type,assessment_side,assessment_date',
-          ignoreDuplicates: false
-        });
-    if (res.error) console.error('saveExam:', res.error);
-  } catch (e) {
-    console.error('saveExam:', e);
-    if (_motorCfg && _motorCfg.id === 'teleconsulta') {
-      const te = document.getElementById('toast-err');
-      if (te) { te.textContent = 'Não foi possível guardar. Os dados continuam no formulário; tenta novamente.'; te.classList.add('show'); }
-      return false;
-    }
+    const result=await query.select('id').single();
+    if(result.error||!result.data?.id)throw result.error||new Error('Gravação não confirmada');
+    c.assessmentId=result.data.id;
+    _assessmentLoaded=true;
+    // URL synchronisation is secondary to successful persistence.
+    try{const url=new URL(window.location.href);url.searchParams.set('a',c.assessmentId);window.history.replaceState(null,'',url);}catch{}
+    toast?.classList.remove('show');
+    return true;
+  }catch(e){
+    console.error('saveExam:',e);
+    if(e?.code==='23505')return fail('Já existe um exame para esta região, lado e data. Abre o registo existente para o editar; o histórico não foi substituído.');
+    return fail('Não foi possível guardar. Os dados continuam no formulário; tenta novamente.');
   }
 };

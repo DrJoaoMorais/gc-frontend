@@ -175,24 +175,28 @@ export default {
       grade: ['Ausente','Presente'],
     },
 
-    // 9. ICIQ-UI SF
-    {
-      titulo: 'ICIQ-UI SF — Incontinência Urinária',
-      tipo: 'params',
-      notas: 'notas_mob',
-      rows: [
-        { id: 'iciq_ui_q1', label: 'Q1 — Frequência de perda',          opts: ['0','1','2','3','4','5'] },
-        { id: 'iciq_ui_q2', label: 'Q2 — Quantidade de perda',          opts: ['0','1','2','3','4','5','6'] },
-        { id: 'iciq_ui_q3', label: 'Q3 — Impacto qualidade de vida',    opts: ['0','1','2','3','4','5','6','7','8','9','10'] },
-        { id: 'iciq_ui_q4', label: 'Q4 — Quando perde (não score)',      opts: ['Esforço','Urgência','Sono','Sem razão','Sempre'] },
-      ],
+    // ICIQ-UI SF: transcrição numérica do formulário de referência, não um novo questionário.
+    { tipo: 'grading', id: 'iciq_ui_transcricao', titulo: 'ICIQ-UI SF — registo de pontuação',
+      escalas: [{
+        id: 'iciq_ui_transcricao', titulo: 'ICIQ-UI SF — transcrição de respostas pontuadas',
+        score: 'iciq', optMin: 0, optMax: 10,
+        desc: 'Depois de o doente preencher a versão oficial, registar os pontos dos três itens pontuados. As circunstâncias de perda não contam para a pontuação.',
+        legend: 'Frequência 0–5 · quantidade 0/2/4/6 · impacto 0–10. Maior = mais sintomas/impacto.',
+        itens: ['Pontos: frequência','Pontos: quantidade','Pontos: impacto'],
+        choices: [Array.from({length:6},(_,value)=>({value,label:String(value)})),[0,2,4,6].map(value=>({value,label:String(value)})),Array.from({length:11},(_,value)=>({value,label:String(value)}))],
+        source: 'https://iciq.net/iciq-ui-sf'
+      }]
     },
+
+    { tipo: 'params', id: 'iciq_ui_circunstancias', titulo: 'Circunstâncias das perdas urinárias — nota clínica sem pontuação',
+      rows: [], notas: 'notas_iciq_ui_circunstancias', notasPlaceholder: 'Registar as circunstâncias referidas no item não pontuado da ficha de referência, quando aplicável.' },
 
     // 10. ICIQ-B
     {
-      titulo: 'ICIQ-B — Incontinência Intestinal',
+      id: 'iciq_b_registo',
+      titulo: 'Sintomas intestinais — registo clínico (não é o ICIQ-B)',
       tipo: 'params',
-      notas: 'notas_mob',
+      notas: 'notas_iciq_b_registo',
       rows: [
         { id: 'iciq_b_freq',    label: 'Frequência de escape intestinal', opts: ['0','1','2','3','4'] },
         { id: 'iciq_b_urg',     label: 'Urgência fecal',                  opts: ['0','1','2','3','4'] },

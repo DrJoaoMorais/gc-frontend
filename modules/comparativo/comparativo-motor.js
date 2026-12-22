@@ -87,7 +87,9 @@ export async function lerSerie(patientId, assessmentType, cfg) {
     for (const caminho of caminhos) {
       const valor = caminho.get(d);
       if (valor == null || valor === '') continue;
-      series[caminho.param].push({ data: row.assessment_date, valor });
+      const point={ data: row.assessment_date, valor };
+      if(caminho.param.startsWith('escalas.'))point.scaleVersion=d.scale_review?.[caminho.param.slice(8,-6)]?.version||'historico';
+      series[caminho.param].push(point);
     }
   }
 

@@ -450,53 +450,17 @@ function ombDyn(dyn, assessmentId) {
 }
 
 /* ----- secção: escalas funcionais + interpretação ----- */
-function ombEscalas(escalas) {
+function ombEscalas(escalas,review={}) {
   if (!escalas) return '';
-  const oss = escalas.oss_score, ases = escalas.ases_score, dash = escalas.dash_score;
-  if (!ombTem(oss) && !ombTem(ases) && !ombTem(dash)) return '';
-
-  const _faixaOSS = (n) => {
-    if (n >= 40) return 'Excelente (40–48)';
-    if (n >= 30) return 'Bom (30–39)';
-    if (n >= 20) return 'Moderado (20–29)';
-    return 'Fraco (<20)';
-  };
-  const _barCor = (pct) => pct >= 75 ? '#166534' : pct >= 50 ? '#92400e' : '#991b1b';
-
-  const cartoes = [];
-  if (ombTem(dash)) {
-    const n = Number(dash), pct = Math.round((1 - n / 100) * 100);
-    cartoes.push(`
-      <div class="cc-omb-escala-card">
-        <div class="cc-omb-escala-head"><span class="cc-omb-escala-nome">QuickDASH</span><span class="cc-omb-escala-valor">${n}<span class="cc-omb-escala-max">/100</span></span></div>
-        <div class="cc-omb-escala-bar-wrap"><div class="cc-omb-escala-bar" style="width:${Math.round(n)}%;background:#991b1b;"></div></div>
-        <div class="cc-omb-escala-faixa">MCID ~10 pts · 0 = sem incapacidade</div>
-      </div>`);
+  const cartoes=[];
+  for(const [id,nome,max] of [['dash','QuickDASH',100],['ases','ASES',100],['oss','OSS',48]]){
+    const val=escalas[id+'_score'];
+    if(!ombTem(val)||!Number.isFinite(Number(val)))continue;
+    const meta=review[id];
+    const note=meta?.version==='2026-12-22-r1'?'Registo adaptado, não validado':'Histórico — não verificado';
+    cartoes.push(`<div class="cc-omb-escala-card"><div class="cc-omb-escala-head"><span class="cc-omb-escala-nome">${nome}</span><span class="cc-omb-escala-valor">${Number(val)}<span class="cc-omb-escala-max">/${max}</span></span></div><div class="cc-omb-escala-faixa">${note}</div></div>`);
   }
-  if (ombTem(ases)) {
-    const n = Number(ases), pct = Math.round(n);
-    cartoes.push(`
-      <div class="cc-omb-escala-card">
-        <div class="cc-omb-escala-head"><span class="cc-omb-escala-nome">ASES</span><span class="cc-omb-escala-valor">${n}<span class="cc-omb-escala-max">/100</span></span></div>
-        <div class="cc-omb-escala-bar-wrap"><div class="cc-omb-escala-bar" style="width:${pct}%;background:${_barCor(pct)};"></div></div>
-        <div class="cc-omb-escala-faixa">Normativo ~92 · 100 = função total</div>
-      </div>`);
-  }
-  if (ombTem(oss)) {
-    const n = Number(oss), pct = Math.round((n / 48) * 100);
-    cartoes.push(`
-      <div class="cc-omb-escala-card">
-        <div class="cc-omb-escala-head"><span class="cc-omb-escala-nome">OSS</span><span class="cc-omb-escala-valor">${n}<span class="cc-omb-escala-max">/48</span></span></div>
-        <div class="cc-omb-escala-bar-wrap"><div class="cc-omb-escala-bar" style="width:${pct}%;background:${_barCor(pct)};"></div></div>
-        <div class="cc-omb-escala-faixa">${_faixaOSS(n)}</div>
-      </div>`);
-  }
-
-  return `
-    <div class="cc-omb-seccao">
-      <p class="cc-omb-rotulo">Escalas funcionais</p>
-      <div class="cc-omb-escalas-grid">${cartoes.join('')}</div>
-    </div>`;
+  return cartoes.length?`<div class="cc-omb-seccao"><p class="cc-omb-rotulo">Escalas funcionais</p><div class="cc-omb-escalas-grid">${cartoes.join('')}</div></div>`:'';
 }
 
 /* Monta o registo de ombro completo. */
@@ -513,7 +477,7 @@ export function renderOmbro(ex, idx) {
     + ombDyn(d.dyn, ex.id)
     + ombTestes(d.testes)
     + ombChipsAchados('Funcional', d.func, OMB_FUNC_ORDEM)
-    + ombEscalas(d.escalas);
+    + ombEscalas(d.escalas,d.scale_review);
 
   if (!corpo.trim()) {
     corpo = `<p class="cc-vazio">Exame de ombro sem campos preenchidos.</p>`;
@@ -642,7 +606,8 @@ function cmpCelulas(p, eixo, series) {
 
   return eixo.map((data, i) => {
     const last = (i === eixo.length - 1) ? ' cc-cmp-v-last' : '';
-    const va = mapA.has(data) ? escapeTexto(mapA.get(data)) : '—';
+    const pt=(series[p]||[]).find(x=>x.data===data);
+    const va = mapA.has(data) ? escapeTexto(mapA.get(data))+(p.startsWith('escalas.')?(pt?.scaleVersion==='2026-12-22-r1'?' (adapt.)':' (hist.)'):'') : '—';
     let inner = `<span class="cc-cmp-a">${va}</span>`;
     if (temPassiva) {
       const vp = mapP.has(data) ? escapeTexto(mapP.get(data)) : '—';
@@ -661,7 +626,7 @@ function cmpGrupoHtml(g, series, eixo) {
       const dataAtual = eixo[eixo.length - 1];
       const temAtual  = pts.some(pt => pt.data === dataAtual);
       const extractor = CMP_PARAMS[p].num;
-      const setaHtml = (temAtual && pts.length >= 2)
+      const setaHtml = (!p.startsWith('escalas.') && temAtual && pts.length >= 2)
         ? (() => {
             const vAtual = extractor ? extractor(pts[pts.length - 1].valor) : pts[pts.length - 1].valor;
             const vAnt   = extractor ? extractor(pts[pts.length - 2].valor) : pts[pts.length - 2].valor;

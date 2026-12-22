@@ -13,7 +13,7 @@ export const SCALE_CATALOG = Object.freeze([
     source: 'https://www.reuma.pt/docs/BASDAI_VAS_PT.pdf',
     note: 'Versão portuguesa — Reuma.pt. Registe os valores das cinco primeiras linhas (0–10 cm) e a duração da rigidez em minutos.' },
   { id: 'quickdash', bit: 8, title: 'QuickDASH', purpose: 'Incapacidade dos membros superiores', max: 100,
-    source: 'https://dash.iwh.on.ca/sites/dash/public/translations/QuickDASH_Portuguese.pdf',
+    source: 'https://dash.iwh.on.ca/sites/dash/files/translations/QuickDASH_Portuguese.pdf',
     note: 'Instrumento original do Institute for Work & Health, versão portuguesa. Use as 11 linhas do questionário principal, por ordem. O módulo opcional de trabalho/desporto não faz parte deste resultado.' },
 ].map(Object.freeze));
 

@@ -724,7 +724,7 @@
     .fd-copy-anterior:disabled { opacity:.45;cursor:default; }
   </style>
   <link rel="stylesheet" href="../../../comparativo/evolutivo.css" />
-  <link rel="stylesheet" href="./questionarios-workspace.css?v=20261218-questionarios-workspace" />
+  <link rel="stylesheet" href="./questionarios-workspace.css?v=20261222-groups" />
 </head>
 <body>
 <div class="fd-app">
@@ -1084,7 +1084,7 @@
     import { openConsentHub } from '../../../consentimentos_hub.js';
     import { fetchMyRole } from '../../../auth.js';
     import { buildFriendlyFileName } from '../../../relatorios/v2/_shell/shell-v2.js?v=2026-10-08-pdf-nomes';
-    import { mountQuestionariosWorkspace } from './questionarios-workspace.js?v=20261222-whodas';
+    import { mountQuestionariosWorkspace } from './questionarios-workspace.js?v=20261222-groups';
     import { initObjetivosCatalogo } from './objetivos-catalogo.js?v=2026-10-24-horizontal';
     import { gerarFraseObjectivos } from './objetivos-frase.js';
 
@@ -1812,43 +1812,27 @@
         }
       }
 
-      /* --- ESCALAS --- */
+      /* --- ESCALAS: mostrar apenas resultados gravados e respetiva versão. --- */
       let escHtml = '';
-      if (d.escalas) {
-        const soma = arr => (arr||[]).filter(x=>x!=null).reduce((a,b)=>a+b,0);
-        const filled = arr => (arr||[]).filter(x=>x!=null).length;
-
-        const calcASES = () => {
-          const items = d.escalas.ases_items;
-          if (!items || !filled(items)) return null;
-          const eva = d.eva?.rep != null ? Number(d.eva.rep) : null;
-          if (eva == null) return null; /* sem EVA não calculamos */
-          return Math.round((10 - eva) * 5 + soma(items) / 30 * 50);
-        };
-        const calcOSS = () => {
-          const items = d.escalas.oss_items;
-          if (!items || !filled(items)) return null;
-          return soma(items); /* soma directa 0–48 */
-        };
-        const calcDASH = () => {
-          const items = d.escalas.dash_items;
-          if (!items || !filled(items)) return null;
-          const n = filled(items);
-          return Math.round((soma(items)/n - 1) * 25);
-        };
-
-        const esc_map = [
-          ['dash_score', 'DASH', 100, calcDASH],
-          ['ases_score', 'ASES', 100, calcASES],
-          ['oss_score',  'OSS',   48, calcOSS],
-          ['prwe_score', 'PRWE', 150, null],
+      if (d.escalas || d.scale_review) {
+        const joint=ex.assessment_type==='joelho'?'KOOS':'HOOS';
+        const scaleMap = [
+          ['dash','QuickDASH',100],['ases','ASES',100],['oss','OSS',48],['oes','OES',48],
+          ['prwe','PRWE',100],['ndi','NDI',100],['odi','ODI',100],
+          ['faam_adl','FAAM-ADL',100],['faam_sport','FAAM-Sport',100],
+          ...[['sint','Sintomas'],['dor','Dor'],['avd','AVD'],['desp','Desporto'],['qdv','Qualidade de vida']].map(([id,label])=>['hoos_'+id,joint+' — '+label,100]),
+          ['pfp_hb','House-Brackmann',null],['pfp_sunnybrook','Sunnybrook',null],['iciq_ui_transcricao','ICIQ-UI SF (transcrição)',null]
         ];
-        esc_map.forEach(([k, nome, max, calcFn]) => {
-          let v = d.escalas[k];
-          if ((v == null || v === '') && calcFn) v = calcFn();
-          if (v != null && v !== '') escHtml += `<div style="background:#f8fafc;border-radius:8px;padding:10px 12px;text-align:center;"><div style="font-size:10px;color:#94a3b8;">${nome}</div><div style="font-size:20px;font-weight:700;color:#0f2d52;">${v}<span style="font-size:12px;color:#94a3b8;">/${max}</span></div></div>`;
+        scaleMap.forEach(([id,nome,max])=>{
+          const v=max===null?d[id+'_score']:d.escalas?.[id+'_score'];
+          if(v==null||v===''||v==='—')return;
+          if(max!==null&&!Number.isFinite(Number(v)))return;
+          const meta=d.scale_review?.[id];
+          const note=meta?.version!=='2026-12-22-r1'?'Histórico — não verificado':meta.scope==='adapted'?'Registo adaptado, não validado':meta.scope==='transcription'?'Transcrição da ficha oficial':'Registo profissional';
+          const unidade=max===null?'':id==='ndi'||id==='odi'?'%':'/'+max;
+          escHtml += `<div style="background:#f8fafc;border-radius:8px;padding:10px 12px;text-align:center;"><div style="font-size:10px;color:#64748b;">${esc(nome)}</div><div style="font-size:20px;font-weight:700;color:#0f2d52;">${esc(v)}<span style="font-size:12px;color:#64748b;">${unidade}</span></div><div style="font-size:10px;color:#92400e;">${note}</div></div>`;
         });
-        if (escHtml) escHtml = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(80px,1fr));gap:8px;">${escHtml}</div>`;
+        if (escHtml) escHtml = `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;">${escHtml}</div>`;
       }
 
       /* --- NOTAS por secção (regra: tudo o que está preenchido aparece) --- */
@@ -3735,7 +3719,7 @@
       document.getElementById('fd-mobile-options')?.setAttribute('aria-expanded','false');
       aplicarOffsets();
       fdQuestionariosWorkspace = mountQuestionariosWorkspace({
-        host: fdQuestionariosHost, patientId: PATIENT_ID, clinicId, initialTab, onClose: fdCloseQuestionarios
+        host: fdQuestionariosHost, patientId: PATIENT_ID, clinicId, initialTab, userRole:fdUserRole, onClose: fdCloseQuestionarios
       });
       window.scrollTo({top:0,behavior:'auto'});
     }

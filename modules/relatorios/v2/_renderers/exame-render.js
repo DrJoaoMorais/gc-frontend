@@ -146,7 +146,7 @@
     escalas.forEach(function (e) {
       const raw = data[e.id + '_score'];
       if (!hasVal(raw) || raw === '—') return;
-      const interpTxt = data[e.id + '_interp'];
+      const interpTxt = scaleReviewNote(data,e.id);
       cards += `<div class="gcv2-ombro-escala-card">
   <div class="gcv2-ombro-escala-nome">${esc(e.titulo)}</div>
   <div class="gcv2-ombro-escala-score">${esc(raw)}</div>
@@ -168,16 +168,13 @@
     return `<h3>Dinamometria — ActivForce 2</h3><div class="gcv2-ombro-dyn-mount" data-dyn-json='${jsonEsc}'></div>`;
   }
 
-  function interpEscala(escCfg, score) {
-    if (!escCfg.interp || !escCfg.interp.length) return '';
-    const dir = escCfg.interpDir || 'asc';
-    const sorted = escCfg.interp.slice().sort(function (a, b) {
-      return dir === 'asc' ? b.threshold - a.threshold : a.threshold - b.threshold;
-    });
-    const match = sorted.find(function (band) {
-      return dir === 'asc' ? score >= band.threshold : score <= band.threshold;
-    });
-    return match ? match.txt : '';
+  function scaleReviewNote(data,id) {
+    var m=data.scale_review && data.scale_review[id];
+    if(!m || m.version!=='2026-12-22-r1')return 'Registo histórico — pontuação original não verificada; não comparar com versões revistas.';
+    if(m.scope==='adapted')return 'Registo adaptado — não corresponde a instrumento digital validado nem a incapacidade médico-legal.';
+    if(m.scope==='transcription')return 'Transcrição da ficha oficial — confirmar a versão de origem.';
+    if(m.scope==='professional')return 'Registo profissional — verificar protocolo aplicado.';
+    return 'Registo não validado.';
   }
 
   function blocoSeccaoEscalas(cfg, data) {
@@ -187,13 +184,13 @@
     escalas.forEach(function (e) {
       const scoreKey = e.id + '_score';
       const s = num(escData[scoreKey]);
-      if (s === null) return;
+      if (s === null || !Number.isFinite(s)) return;
       const maxScore = e.score === 'soma' ? (e.optMax * (e.itens ? e.itens.length : 1)) : 100;
-      const interpTxt = interpEscala(e, s);
+      const interpTxt = scaleReviewNote(data,e.id);
       const evaLine = e.evaInput && hasVal(escData[e.evaInput.id])
         ? `<div class="gcv2-ombro-escala-sub">EVA: ${esc(escData[e.evaInput.id])}</div>` : '';
       cards += `<div class="gcv2-ombro-escala-card">
-  <div class="gcv2-ombro-escala-nome">${esc(e.id.toUpperCase())}</div>
+  <div class="gcv2-ombro-escala-nome">${esc(e.titulo)}</div>
   <div class="gcv2-ombro-escala-score">${s}/${maxScore}</div>
   ${evaLine}
   ${interpTxt ? `<div class="gcv2-ombro-escala-int">${esc(interpTxt)}</div>` : ''}

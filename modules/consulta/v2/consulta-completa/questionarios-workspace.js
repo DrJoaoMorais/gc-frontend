@@ -1,3 +1,4 @@
+import { mountProfessionalPanel } from './questionarios-profissionais.js?v=20261222-groups';
 import { SCALE_CATALOG } from '../../../intake/configs/reumatologia-v2.js?v=20261218-reuma-v2';
 import { PRE, CATALOG, normalized, intakeLabel, intakeState, toggleIntakeSelection, selectedQuestionnaireType, defaultExpiry, activeIntakes } from './questionarios-model.js?v=20261222-whodas';
 import { openIntakeResponseModal } from '../../../relatorios/v2/intake-viewer/intake-viewer.js?v=20261222-whodas';
@@ -15,16 +16,18 @@ function card(item) { return `<label class="gcq-instrument" data-q-id="${esc(ite
 
 /* The host belongs to the existing patient feed; no new entities, tokens or
  * scoring rules are introduced. A detached response host cannot reopen a modal. */
-export function mountQuestionariosWorkspace({ host, patientId, clinicId, sb=window.sb, initialTab='catalog', onClose, openResponse=openIntakeResponseModal } = {}) {
+export function mountQuestionariosWorkspace({ host, patientId, clinicId, sb=window.sb, initialTab='catalog', userRole=null, onClose, openResponse=openIntakeResponseModal } = {}) {
   if (!host || !patientId || !clinicId) throw new Error('Doente ou clínica não identificados.');
-  let selection = new Set(), rows = [], filter='all', activeId=null, tab=initialTab==='history'?'history':'catalog';
+  let selection = new Set(), rows = [], filter='all', activeId=null, tab=['history','professional'].includes(initialTab)?initialTab:'catalog';
   let whodasReady=false;
-  let historyReady=false, busy=false, destroyed=false, activeChoice='', reviewEpoch=0, historyEpoch=0;
+  let historyFailure=false, historyReady=false, busy=false, destroyed=false, activeChoice='', reviewEpoch=0, historyEpoch=0;
   const alive=()=>!destroyed && host.isConnected;
   const $=s=>host.querySelector(s), $$=s=>Array.from(host.querySelectorAll(s));
   host.innerHTML=`
     <header class="gcq-header"><div><button type="button" class="gcq-back" id="gcq-back">← Voltar à ficha do doente</button><h1>Questionários e escalas</h1></div></header>
-    <nav class="gcq-tabs" aria-label="Questionários e escalas"><button type="button" data-q-tab="catalog">Selecionar para enviar</button><button type="button" data-q-tab="history">Histórico e resultados <span id="gcq-total" class="gcq-count">—</span></button></nav>
+    <nav class="gcq-tabs gcq-group-tabs" aria-label="Quem preenche"><button type="button" data-q-group="patient">Preenchidos pelo doente</button><button type="button" data-q-group="professional">Preenchidos por profissionais</button></nav>
+    <nav class="gcq-tabs gcq-patient-tabs" id="gcq-patient-tabs" aria-label="Questionários do doente"><button type="button" data-q-tab="catalog">Selecionar para enviar</button><button type="button" data-q-tab="history">Histórico e resultados <span id="gcq-total" class="gcq-count">—</span></button></nav>
+    <section id="gcq-professional" hidden></section>
     <div id="gcq-history-error" class="gcq-error" role="alert" hidden></div>
     <section class="gcq-catalog-layout" id="gcq-catalog">
       <article class="gcq-panel"><h2>Catálogo</h2><p class="gcq-muted">Escolha os instrumentos que pretende enviar ao doente.</p>
@@ -32,7 +35,7 @@ export function mountQuestionariosWorkspace({ host, patientId, clinicId, sb=wind
         <div data-q-category="pre"><h3>Pré-consulta</h3>${card(CATALOG[0])}</div>
         <div data-q-category="reuma"><div class="gcq-section-title"><h3>Reumatologia / Doença inflamatória</h3><button type="button" class="gcq-link" id="gcq-select-all">Selecionar todas</button></div><div class="gcq-instruments" id="intakeReuma">${CATALOG.filter(s=>s.category==='reuma').map(card).join('')}</div><p class="gcq-note">Formulários digitais adaptados, não formalmente validados. O HAQ-DI tem como referência o instrumento original em inglês.</p></div>
         <div data-q-category="whodas" hidden><h3>Funcionalidade e incapacidade</h3><div class="gcq-instruments">${CATALOG.filter(s=>s.category==='whodas').map(card).join('')}</div><p class="gcq-note">Versões em português do Brasil disponibilizadas pela OMS. Selecione uma versão por pedido.</p></div>
-        <p id="gcq-no-results" class="gcq-muted" hidden>Não foram encontrados instrumentos.</p>
+        <p id="gcq-no-results" class="gcq-muted" hidden>Não foram encontrados instrumentos.</p><p class="gcq-note">Versões oficiais em preparação: QuickDASH (autónomo), LEFS, NDI, ODI e ICIQ-UI SF. Não são ainda novos questionários disponíveis para envio.</p>
       </article>
       <div class="gcq-side"><article class="gcq-panel"><div class="gcq-section-title"><h2>Pedido a enviar</h2><span class="gcq-count" id="gcq-selected-count">0</span></div><div class="gcq-selected" id="gcq-selected"></div>
         <p id="intakeHaqConfirmWrap" class="gcq-note gcq-warning" hidden>HAQ-DI: referência ao original em inglês, não uma tradução validada.</p>
@@ -43,6 +46,7 @@ export function mountQuestionariosWorkspace({ host, patientId, clinicId, sb=wind
       </article><article class="gcq-panel"><div class="gcq-section-title"><h2>Últimos pedidos</h2><button type="button" id="gcq-view-history" class="gcq-link">Ver histórico →</button></div><div id="gcq-latest" class="gcq-muted">A carregar…</div></article></div>
     </section>
     <section id="gcq-history" hidden><div class="gcq-stats"><div><small>Concluídos</small><strong class="gcq-stat-complete" id="gcq-complete">—</strong></div><div><small>Por concluir</small><strong class="gcq-stat-pending" id="gcq-pending">—</strong></div><div><small>Expirados</small><strong class="gcq-stat-expired" id="gcq-expired">—</strong></div></div><div class="gcq-history-layout"><article class="gcq-panel gcq-history-panel"><div class="gcq-history-head"><div class="gcq-section-title"><h2>Pedidos enviados</h2><button type="button" class="gcq-link" id="gcq-refresh">Atualizar</button></div><div class="gcq-filters" aria-label="Filtrar pedidos"><button type="button" data-q-filter="all">Todos</button><button type="button" data-q-filter="complete">Concluídos</button><button type="button" data-q-filter="pending">Pendentes</button><button type="button" data-q-filter="expired">Expirados</button></div></div><div id="gcq-history-list" class="gcq-list">A carregar…</div></article><div id="gcq-result" class="gcq-panel gcq-result" aria-live="polite"><p class="gcq-muted">Selecione um pedido.</p></div></div></section>`;
+  const professionalPanel=mountProfessionalPanel({root:$('#gcq-professional'),sb,patientId,clinicId,role:userRole});
   function showError(text='') {const el=$('#intakeGerarErro');el.hidden=!text;el.textContent=text;}
   function syncActiveChoice() {
     const active = selection.has(PRE) ? activeIntakes(rows,clinicId).find(row=>!isWhodas(row.questionnaire_type)) : null;
@@ -79,11 +83,11 @@ export function mountQuestionariosWorkspace({ host, patientId, clinicId, sb=wind
     try {const response=await openResponse({patientId,clinicId:row.clinic_id||clinicId,tokenRow:row,mount});if(alive()&&epoch===reviewEpoch&&mount.isConnected&&!response)mount.innerHTML='<p class="gcq-error">Não foi possível carregar as respostas deste pedido. Tente novamente.</p>';}
     catch(e){if(alive()&&epoch===reviewEpoch&&mount.isConnected)mount.innerHTML='<p class="gcq-error">Não foi possível carregar as respostas deste pedido. Tente novamente.</p>';}
   }
-  function switchTab(name){tab=name;$$('[data-q-tab]').forEach(b=>{b.classList.toggle('is-active',b.dataset.qTab===name);b.setAttribute('aria-pressed',String(b.dataset.qTab===name));});$('#gcq-catalog').hidden=name!=='catalog';$('#gcq-history').hidden=name!=='history';if(name==='history'&&historyReady){renderList();renderResult();}else if(name!=='history'){++reviewEpoch;$('#gcq-result').innerHTML='<p class="gcq-muted">Selecione um pedido.</p>';}}
+  function switchTab(name){if(!['catalog','history','professional'].includes(name))name='catalog';tab=name;const isProfessional=name==='professional';$$('[data-q-group]').forEach(b=>{const on=(b.dataset.qGroup==='professional')===isProfessional;b.classList.toggle('is-active',on);b.setAttribute('aria-pressed',String(on));});$$('[data-q-tab]').forEach(b=>{b.classList.toggle('is-active',b.dataset.qTab===name);b.setAttribute('aria-pressed',String(b.dataset.qTab===name));});$('#gcq-patient-tabs').hidden=isProfessional;$('#gcq-professional').hidden=!isProfessional;$('#gcq-history-error').hidden=isProfessional||!historyFailure;$('#gcq-catalog').hidden=name!=='catalog';$('#gcq-history').hidden=name!=='history';if(isProfessional)professionalPanel.show();if(name==='history'&&historyReady){renderList();renderResult();}else if(name!=='history'){++reviewEpoch;$('#gcq-result').innerHTML='<p class="gcq-muted">Selecione um pedido.</p>';}}
   async function refreshHistory(){
     const epoch=++historyEpoch;
-    try {const {data,error}=await sb.from('intake_tokens').select('id, clinic_id, questionnaire_type, status, expires_at, created_at, completed_at, rgpd_accepted_at').eq('patient_id',patientId).order('created_at',{ascending:false});if(!alive()||epoch!==historyEpoch)return false;if(error)throw error;rows=data||[];historyReady=true;$('#gcq-history-error').hidden=true;renderCounts();syncSelection();if(tab==='history'){renderList();renderResult();}return true;}
-    catch(e){if(!alive()||epoch!==historyEpoch)return false;historyReady=false;const el=$('#gcq-history-error');el.hidden=false;el.innerHTML='Não foi possível consultar os questionários. <button type="button" class="gcq-link">Tentar novamente</button>';el.querySelector('button').onclick=refreshHistory;$('#gcq-latest').textContent='Histórico indisponível.';$('#gcq-history-list').textContent='Histórico indisponível.';syncSend();return false;}
+    try {const {data,error}=await sb.from('intake_tokens').select('id, clinic_id, questionnaire_type, status, expires_at, created_at, completed_at, rgpd_accepted_at').eq('patient_id',patientId).order('created_at',{ascending:false});if(!alive()||epoch!==historyEpoch)return false;if(error)throw error;rows=data||[];historyReady=true;historyFailure=false;$('#gcq-history-error').hidden=true;renderCounts();syncSelection();if(tab==='history'){renderList();renderResult();}return true;}
+    catch(e){if(!alive()||epoch!==historyEpoch)return false;historyReady=false;historyFailure=true;const el=$('#gcq-history-error');el.hidden=tab==='professional';el.innerHTML='Não foi possível consultar os questionários. <button type="button" class="gcq-link">Tentar novamente</button>';el.querySelector('button').onclick=refreshHistory;$('#gcq-latest').textContent='Histórico indisponível.';$('#gcq-history-list').textContent='Histórico indisponível.';syncSend();return false;}
   }
   async function loadAppointments(){try{const {data,error}=await sb.from('appointments').select('id, start_at').eq('patient_id',patientId).gte('start_at',new Date().toISOString()).order('start_at',{ascending:true}).limit(10);if(!alive())return;if(error)throw error;$('#intakeConsulta').innerHTML='<option value="">Nenhuma</option>'+(data||[]).map(a=>`<option value="${esc(a.id)}">${fmtDate(a.start_at)} ${esc(new Date(a.start_at).toLocaleTimeString('pt-PT',{hour:'2-digit',minute:'2-digit'}))}</option>`).join('');}catch(e){if(alive())$('#gcq-appointment-error').hidden=false;}}
   async function generate(){
@@ -106,9 +110,10 @@ export function mountQuestionariosWorkspace({ host, patientId, clinicId, sb=wind
   $$('.gcq-instrument input').forEach(input=>input.onchange=()=>{selection=toggleIntakeSelection(selection,input.value,input.checked);activeChoice='';showError();syncSelection();});
   $('#gcq-select-all').onclick=()=>{selection=SCALE_CATALOG.every(s=>selection.has(s.id))?new Set():new Set(SCALE_CATALOG.map(s=>s.id));activeChoice='';showError();syncSelection();};
   $('#gcq-search').oninput=catalogFilter;$('#gcq-category').onchange=catalogFilter;
+  $$('[data-q-group]').forEach(b=>b.onclick=()=>switchTab(b.dataset.qGroup==='professional'?'professional':'catalog'));
   $$('[data-q-tab]').forEach(b=>b.onclick=()=>switchTab(b.dataset.qTab));$$('[data-q-filter]').forEach(b=>b.onclick=()=>{filter=b.dataset.qFilter;renderList();renderResult();});
   $('#gcq-back').onclick=()=>onClose?.();$('#gcq-view-history').onclick=()=>switchTab('history');$('#gcq-refresh').onclick=refreshHistory;$('#intakeGerar').onclick=generate;
   async function loadWhodasAvailability(){try{const {data,error}=await sb.rpc('gc_whodas_available',{p_clinic_id:clinicId});if(!alive()||error||data!==true)return;whodasReady=true;$('#gcq-category option[value=whodas]').hidden=false;catalogFilter();}catch{/* Fail closed: no WHODAS link when backend is unavailable. */}}
   syncSelection();switchTab(tab);const ready=Promise.all([refreshHistory(),loadAppointments(),loadWhodasAvailability()]);
-  return {ready,showTab:switchTab,destroy(){destroyed=true;reviewEpoch++;historyEpoch++;host.replaceChildren();}};
+  return {ready,showTab:switchTab,destroy(){destroyed=true;reviewEpoch++;historyEpoch++;professionalPanel.destroy();host.replaceChildren();}};
 }

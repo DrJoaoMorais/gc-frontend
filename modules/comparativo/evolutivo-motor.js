@@ -459,6 +459,20 @@ export function construirEvolutivo(registos, datas) {
 
     const gruposMap = {};
     for (const p of params) {
+      if(p.chave?.startsWith('escalas.')){
+        const id=p.chave.slice(8,-6);
+        for(const revised of [false,true]){
+          const valores=datasComDados.map(d=>{
+            const data=dadosPorData[d];
+            const current=data.scale_review?.[id]?.version==='2026-12-22-r1';
+            return current===revised?normalizar(lerCampo(data,p.chave),p.tipo):null;
+          });
+          if(valores.every(v=>v==null))continue;
+          if(!gruposMap[p.grupo])gruposMap[p.grupo]=[];
+          gruposMap[p.grupo].push({...p,label:p.label+(revised?' (registo adaptado)':' (histórico, não verificado)'),dirBom:null,valores,deltas:valores.map(()=>null)});
+        }
+        continue;
+      }
       let valores, deltas;
 
       if (p.tipo === 'rom_ap') {

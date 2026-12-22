@@ -157,7 +157,8 @@ export default {
   },
 
   escalas: [
-    { id: 'faam_adl', titulo: 'FAAM-ADL', score: 'hoos', optMin: 0, optMax: 4,
+    { id: 'faam_adl', titulo: 'FAAM-ADL', score: 'faam', optMin: 0, optMax: 4,
+      legend: '0 Incapaz · 1 Dificuldade extrema · 2 Moderada · 3 Ligeira · 4 Sem dificuldade; maior = melhor função. Registo adaptado, preencher apenas se todos os itens forem aplicáveis.',
       itens: [
         'Dor/limitação ao caminhar em superfícies planas',
         'Marcha em diferentes ritmos/distâncias',
@@ -182,7 +183,8 @@ export default {
         'Limitação global funcional do tornozelo/pé',
       ],
     },
-    { id: 'faam_sport', titulo: 'FAAM-Sport', score: 'hoos', optMin: 0, optMax: 4,
+    { id: 'faam_sport', titulo: 'FAAM-Sport', score: 'faam', optMin: 0, optMax: 4,
+      legend: '0 Incapaz · 1 Dificuldade extrema · 2 Moderada · 3 Ligeira · 4 Sem dificuldade; maior = melhor função. Registo adaptado, preencher apenas se todos os itens forem aplicáveis.',
       itens: [
         'Correr',
         'Saltar',

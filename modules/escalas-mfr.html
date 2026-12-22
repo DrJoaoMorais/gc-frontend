@@ -79,9 +79,21 @@ h1{font-size:18px;font-weight:500;color:#1a1a1a;margin-bottom:1.5rem;padding-bot
 </section>
 <script type="module">
 import {SCALE_CATALOG} from './intake/configs/reumatologia-v1.js?v=20261218';
+import {referenceForStandalone} from './obj/scale-review.js?v=20261222-r1';
 const root=document.getElementById('reuma-catalog');
 for(const scale of SCALE_CATALOG) {
   const a=document.createElement('a');a.textContent=scale.title;a.href=scale.source;a.target='_blank';a.rel='noopener noreferrer';root.append(a);
+}
+for(const panel of document.querySelectorAll('.scale-panel')) {
+  const ref=referenceForStandalone(panel.id.replace('panel-',''));
+  if(!ref)continue;
+  const div=document.createElement('div');div.className='scale-desc';
+  div.textContent=`Preenchimento de referência: ${ref.group}. ${ref.evidence} ${ref.access} `;
+  for(const [url,label] of [[ref.source,'Fonte / condições'],[ref.study,'Estudo / informação adicional']]){
+    if(!url)continue;
+    const link=document.createElement('a');link.textContent=label;link.href=url;link.target='_blank';link.rel='noopener noreferrer';div.append(link,document.createTextNode(' '));
+  }
+  panel.querySelector('.scale-title')?.after(div);
 }
 </script>
 <div class="tabs" id="tabs"></div>
@@ -107,7 +119,6 @@ for(const scale of SCALE_CATALOG) {
 
 const scales=[
   {id:"dash",name:"DASH",full:"Disabilities of the Arm, Shoulder and Hand",region:"Membro superior",items:30,maxScore:100,higherWorse:true,
-    interpret:s=>s<=20?["Incapacidade ligeira","good"]:s<=40?["Incapacidade moderada","moderate"]:s<=60?["Incapacidade moderada-grave","moderate"]:["Incapacidade grave","severe"],
     questions:[
       {text:"Abrir um frasco novo ou com tampa apertada",opts:["Sem dificuldade","Dificuldade ligeira","Dificuldade moderada","Dificuldade grave","Incapaz"]},
       {text:"Escrever",opts:["Sem dificuldade","Dificuldade ligeira","Dificuldade moderada","Dificuldade grave","Incapaz"]},
@@ -142,19 +153,13 @@ const scales=[
     ],
     calc:vals=>{const n=vals.filter(v=>v!==null).length;if(n<27)return null;const sum=vals.filter(v=>v!==null).reduce((a,b)=>a+b+1,0);return((sum/n-1)/4*100).toFixed(1)}
   },
-  {id:"constant",name:"Constant-Murley",full:"Constant-Murley Score — Ombro",region:"Ombro",items:4,maxScore:100,higherWorse:false,
-    note:"Nota: força (0-25 pts) requer dinamómetro — não incluída nesta versão.",
-    interpret:s=>s>=80?["Excelente","good"]:s>=70?["Bom","good"]:s>=55?["Moderado","moderate"]:["Mau","severe"],
-    questions:[
-      {text:"Dor (0 = dor máxima, 15 = sem dor)",opts:["0 — dor máxima","5","10","15 — sem dor"],vals:[0,5,10,15]},
-      {text:"Atividades de vida diária — nível de atividade",opts:["0 — muito comprometido","2","4","6","8","10 — normal"],vals:[0,2,4,6,8,10]},
-      {text:"Posicionamento da mão — alcance funcional",opts:["Até à cintura (2)","Até ao xifóide (4)","Até ao pescoço (6)","Até ao topo da cabeça (8)","Acima da cabeça (10)"],vals:[2,4,6,8,10]},
-      {text:"Amplitude de movimento — abdução",opts:["< 30° (0)","31–60° (2)","61–90° (4)","91–120° (6)","121–150° (8)","> 150° (10)"],vals:[0,2,4,6,8,10]},
-    ],
-    calc:vals=>{const f=vals.filter(v=>v!==null);if(f.length<4)return null;return Math.min(100,f.reduce((a,b)=>a+b,0)).toFixed(0)}
+  {id:"constant",name:"Constant-Murley",full:"Constant-Murley — transcrição das componentes",region:"Ombro",items:4,maxScore:100,higherWorse:false,
+    note:"Transcrever as quatro pontuações já obtidas com o protocolo de referência. Os pontos de força exigem medição padronizada. Não estimar nenhum componente.",
+    source:"https://www.sralab.org/rehabilitation-measures/constant-murley-score",
+    questions:[["Dor",15],["Atividades da vida diária",20],["Mobilidade",40],["Força",25]].map(([text,max])=>({text:text+" — pontos da ficha de referência",opts:Array.from({length:max+1},(_,v)=>String(v)),vals:Array.from({length:max+1},(_,v)=>v),numeric:true})),
+    calc:vals=>vals.length===4&&vals.every((v,i)=>Number.isInteger(v)&&v>=0&&v<=[15,20,40,25][i])?String(vals.reduce((a,b)=>a+b,0)):null
   },
   {id:"oks",name:"Oxford Knee",full:"Oxford Knee Score — Joelho",region:"Joelho",items:12,maxScore:48,higherWorse:false,
-    interpret:s=>s>=41?["Excelente","good"]:s>=34?["Bom","good"]:s>=27?["Moderado","moderate"]:["Mau / grave","severe"],
     questions:[
       {text:"Dor no joelho em geral",opts:["Sem dor (4)","Muito ligeira (3)","Ligeira (2)","Moderada (1)","Grave (0)"],vals:[4,3,2,1,0]},
       {text:"Dificuldade em lavar e secar",opts:["Nenhuma (4)","Muito pouca (3)","Moderada (2)","Grande (1)","Impossível (0)"],vals:[4,3,2,1,0]},
@@ -172,7 +177,6 @@ const scales=[
     calc:vals=>{const f=vals.filter(v=>v!==null);if(f.length<12)return null;return f.reduce((a,b)=>a+b,0).toFixed(0)}
   },
   {id:"womac",name:"WOMAC",full:"WOMAC — Anca/Joelho",region:"Anca / Joelho",items:24,maxScore:100,higherWorse:true,
-    interpret:s=>s<=20?["Incapacidade ligeira","good"]:s<=40?["Incapacidade moderada","moderate"]:["Incapacidade grave","severe"],
     questions:[
       {text:"[Dor] Ao caminhar em superfície plana",opts:["Nenhuma (0)","Ligeira (1)","Moderada (2)","Intensa (3)","Muito intensa (4)"]},
       {text:"[Dor] Ao subir ou descer escadas",opts:["Nenhuma (0)","Ligeira (1)","Moderada (2)","Intensa (3)","Muito intensa (4)"]},
@@ -202,7 +206,6 @@ const scales=[
     calc:vals=>{const f=vals.filter(v=>v!==null);if(f.length<24)return null;return(f.reduce((a,b)=>a+b,0)/96*100).toFixed(1)}
   },
   {id:"oswestry",name:"Oswestry",full:"Oswestry Disability Index — Coluna Lombar",region:"Coluna lombar",items:10,maxScore:100,higherWorse:true,
-    interpret:s=>s<=20?["Incapacidade mínima","good"]:s<=40?["Incapacidade moderada","moderate"]:s<=60?["Incapacidade grave","moderate"]:s<=80?["Incapacidade muito grave","severe"]:["Acamado / exageração","severe"],
     questions:[
       {text:"Intensidade da dor",opts:["Sem dor (0)","Muito ligeira (1)","Moderada (2)","Intensa (3)","Muito intensa (4)","Insuportável (5)"]},
       {text:"Cuidados pessoais (lavar, vestir)",opts:["Normal sem dor (0)","Normal com dor (1)","Lento e cuidadoso (2)","Com alguma ajuda (3)","Com muita ajuda (4)","Incapaz (5)"]},
@@ -218,7 +221,6 @@ const scales=[
     calc:vals=>{const f=vals.filter(v=>v!==null);if(f.length<10)return null;return(f.reduce((a,b)=>a+b,0)/50*100).toFixed(1)}
   },
   {id:"ndi",name:"NDI",full:"Neck Disability Index — Coluna Cervical",region:"Coluna cervical",items:10,maxScore:100,higherWorse:true,
-    interpret:s=>s<=8?["Sem incapacidade","good"]:s<=28?["Incapacidade ligeira","good"]:s<=48?["Incapacidade moderada","moderate"]:s<=64?["Incapacidade grave","severe"]:["Incapacidade completa","severe"],
     questions:[
       {text:"Intensidade da dor cervical",opts:["Sem dor (0)","Ligeira (1)","Moderada (2)","Intensa (3)","Muito intensa (4)","Insuportável (5)"]},
       {text:"Cuidados pessoais",opts:["Normal sem dor (0)","Normal com dor (1)","Lento e cuidadoso (2)","Com ajuda (3)","Muita ajuda (4)","Incapaz (5)"]},
@@ -234,7 +236,6 @@ const scales=[
     calc:vals=>{const f=vals.filter(v=>v!==null);if(f.length<10)return null;return(f.reduce((a,b)=>a+b,0)/50*100).toFixed(1)}
   },
   {id:"fim",name:"FIM",full:"Functional Independence Measure",region:"Independência funcional",items:18,maxScore:126,higherWorse:false,
-    interpret:s=>s>=108?["Independência completa","good"]:s>=90?["Independência modificada","good"]:s>=72?["Supervisão / assistência mínima","moderate"]:s>=36?["Assistência moderada a máxima","moderate"]:["Dependência total","severe"],
     sections:["Autocuidados","Controlo de esfíncteres","Transferências","Locomoção","Comunicação","Cognição social"],
     questions:[
       {text:"Alimentação",sec:0},{text:"Higiene pessoal",sec:0},{text:"Banho",sec:0},{text:"Vestir metade superior",sec:0},{text:"Vestir metade inferior",sec:0},{text:"Utilização da sanita",sec:0},
@@ -247,7 +248,6 @@ const scales=[
     calc:vals=>{const f=vals.filter(v=>v!==null);if(f.length<18)return null;return f.reduce((a,b)=>a+b,0).toFixed(0)}
   },
   {id:"barthel",name:"Barthel",full:"Índice de Barthel — AVD",region:"Atividades de vida diária",items:10,maxScore:100,higherWorse:false,
-    interpret:s=>s===100?["Independente","good"]:s>=60?["Dependência ligeira","good"]:s>=40?["Dependência moderada","moderate"]:s>=20?["Dependência grave","severe"]:["Dependência total","severe"],
     questions:[
       {text:"Alimentação",opts:["Incapaz (0)","Necessita de ajuda (5)","Independente (10)"],vals:[0,5,10]},
       {text:"Banho",opts:["Dependente (0)","Independente (5)"],vals:[0,5]},
@@ -264,28 +264,33 @@ const scales=[
   }
 ];
 
+const ADAPTED_NOTE='Registo clínico adaptado — não constitui uma versão digital validada do instrumento. Não equivale a incapacidade médico-legal.';
+const TRANSCRIPTION_NOTE='Transcrição de componentes medidas com o protocolo de referência; não equivale a incapacidade médico-legal.';
+const BLOCKED_NOTE='Pontuação indisponível nesta versão. Utilizar o instrumento oficial e confirmar as condições de utilização.';
+for(const scale of scales){
+  scale.reviewNote=scale.id==='constant'?TRANSCRIPTION_NOTE:['dash','fim'].includes(scale.id)?BLOCKED_NOTE:ADAPTED_NOTE;
+  if(['dash','fim'].includes(scale.id)){scale.calc=()=>null;scale.blocked=true;}
+  else {
+    const original=scale.calc;
+    scale.calc=values=>values.length===scale.questions.length&&values.every((v,i)=>v===null||(scale.questions[i].vals||scale.questions[i].opts.map((_,j)=>j)).includes(v))?original(values):null;
+  }
+}
 const state={};
 scales.forEach(s=>{state[s.id]=new Array(s.questions.length).fill(null)});
-
-function getProgressColor(score,max,higherWorse){
-  const p=score/max;
-  if(higherWorse)return p<0.3?'#22c55e':p<0.6?'#f59e0b':'#ef4444';
-  return p>0.7?'#22c55e':p>0.4?'#f59e0b':'#ef4444';
-}
 
 function renderResult(scale){
   const el=document.getElementById('result-'+scale.id);if(!el)return;
   const score=scale.calc(state[scale.id]);
   const total=state[scale.id].filter(v=>v!==null).length;
   document.getElementById('answered-'+scale.id).textContent=`${total} / ${scale.questions.length} perguntas respondidas`;
-  if(score===null){el.innerHTML=`<div style="font-size:13px;color:#666">Pontuação</div><div class="result-score">—</div>`;return}
+  if(score===null){el.innerHTML=`<div style="font-size:13px;color:#666">${scale.blocked?'Pontuação indisponível':'Não calculável — completar os itens necessários'}</div><div class="result-score">—</div><div class="scale-desc">${scale.reviewNote}</div>`;updateCopySummary();return}
   const n=parseFloat(score);
-  const[interp,cls]=scale.interpret(n);
+
   const pct=Math.min(100,n/scale.maxScore*100);
-  const color=getProgressColor(n,scale.maxScore,scale.higherWorse);
+  const color="#64748b";
   el.innerHTML=`<div style="font-size:13px;color:#666">${scale.higherWorse?'Pontuação (maior = mais incapacidade)':'Pontuação (maior = melhor função)'}</div>
     <div style="display:flex;align-items:baseline;gap:8px"><div class="result-score">${score}</div><div style="font-size:14px;color:#666">/ ${scale.maxScore}</div></div>
-    <div class="result-interp ${cls}">${interp}</div>
+    <div class="scale-desc">${scale.reviewNote}</div>
     <div class="progress"><div class="progress-fill" style="width:${pct.toFixed(0)}%;background:${color}"></div></div>`;
   updateCopySummary();
 }
@@ -336,7 +341,7 @@ function buildFormattedText(){
   filled.forEach(s=>{
     const score=s.calc(state[s.id]);
     const n=parseFloat(score);
-    const[interp]=s.interpret(n);
+
     const total=state[s.id].filter(v=>v!==null).length;
     lines.push(`ESCALA: ${s.full}`);
     lines.push(`Região: ${s.region}`);
@@ -344,7 +349,7 @@ function buildFormattedText(){
     lines.push('');
     lines.push(`Itens respondidos: ${total} / ${s.items}`);
     lines.push(`Pontuação: ${score} / ${s.maxScore}${s.higherWorse?' (maior = mais incapacidade)':' (maior = melhor função)'}`);
-    lines.push(`Interpretação: ${interp}`);
+    lines.push(s.reviewNote);
     if(s.note)lines.push(`Nota: ${s.note}`);
     lines.push('─'.repeat(55));lines.push('');
   });
@@ -364,7 +369,7 @@ function pick(scaleId,qIdx,val){
   state[scaleId][qIdx]=val;
   const scale=scales.find(s=>s.id===scaleId);
   const qEl=document.getElementById(`q-${scaleId}-${qIdx}`);
-  if(qEl)qEl.classList.add('answered');
+  if(qEl)qEl.classList.toggle('answered',val!==null);
   renderResult(scale);
 }
 
@@ -372,6 +377,7 @@ function resetScale(scaleId){
   state[scaleId]=new Array(state[scaleId].length).fill(null);
   const scale=scales.find(s=>s.id===scaleId);
   document.querySelectorAll(`input[name^="${scaleId}-q"]`).forEach(el=>el.checked=false);
+  document.querySelectorAll(`select[name^="${scaleId}-q"]`).forEach(el=>el.value="");
   scale.questions.forEach((_,i)=>{const qEl=document.getElementById(`q-${scaleId}-${i}`);if(qEl)qEl.classList.remove('answered')});
   renderResult(scale);
 }
@@ -379,13 +385,13 @@ function resetScale(scaleId){
 function copyScale(scaleId,btn){
   const scale=scales.find(s=>s.id===scaleId);
   const score=scale.calc(state[scaleId]);
-  if(score===null){btn.textContent='Preenche primeiro';setTimeout(()=>{btn.textContent='Copiar esta escala';btn.classList.remove('ok')},2000);return}
+  if(score===null){btn.textContent=scale.blocked?'Pontuação indisponível':'Preenche primeiro';setTimeout(()=>{btn.textContent='Copiar esta escala';btn.classList.remove('ok')},2000);return}
   const name=document.getElementById('pt-name').value.trim()||'(não indicado)';
   const proc=document.getElementById('pt-proc').value.trim()||'—';
   const dateVal=document.getElementById('pt-date').value;
   const date=dateVal?new Date(dateVal).toLocaleDateString('pt-PT',{day:'2-digit',month:'2-digit',year:'numeric'}):new Date().toLocaleDateString('pt-PT',{day:'2-digit',month:'2-digit',year:'numeric'});
   const n=parseFloat(score);
-  const[interp]=scale.interpret(n);
+
   const total=state[scaleId].filter(v=>v!==null).length;
   const sep='─'.repeat(50);
   const lines=[
@@ -398,7 +404,7 @@ function copyScale(scaleId,btn){
     sep,
     `Itens respondidos: ${total} / ${scale.items}`,
     `Pontuação: ${score} / ${scale.maxScore}${scale.higherWorse?' (maior = mais incapacidade)':' (maior = melhor função)'}`,
-    `Interpretação: ${interp}`,
+    scale.reviewNote,
     ...(scale.note?[`Nota: ${scale.note}`]:[]),
     sep,
     `Gerado em: ${new Date().toLocaleString('pt-PT')}`,
@@ -414,13 +420,17 @@ function buildPanel(scale){
   div.className='scale-panel';div.id='panel-'+scale.id;
   let html=`<div class="scale-title">${scale.full}</div>`;
   html+=`<div class="scale-desc">Região: ${scale.region} &nbsp;·&nbsp; ${scale.items} itens &nbsp;·&nbsp; Máx: ${scale.maxScore}</div>`;
+  html+=`<div class="scale-desc" style="color:#92400e;font-weight:600">${scale.reviewNote}</div>`;
+  if(scale.source)html+=`<div class="scale-desc"><a href="${scale.source}" target="_blank" rel="noopener noreferrer">Protocolo de referência</a></div>`;
   if(scale.note)html+=`<div class="scale-desc" style="font-style:italic">${scale.note}</div>`;
   let lastSec=-1;
   scale.questions.forEach((q,i)=>{
     if(scale.sections&&q.sec!==lastSec){html+=`<div class="section-sep">${scale.sections[q.sec]}</div>`;lastSec=q.sec}
     const opts=q.opts,vals=q.vals||opts.map((_,j)=>j);
     html+=`<div class="question" id="q-${scale.id}-${i}"><div class="q-text">${i+1}. ${q.text}</div><div class="options">`;
-    opts.forEach((opt,j)=>{html+=`<label class="opt"><input type="radio" name="${scale.id}-q${i}" value="${vals[j]}" onchange="pick('${scale.id}',${i},${vals[j]},this)"><span class="opt-label">${opt}</span></label>`});
+    if(q.numeric){
+      html+=`<select aria-label="${q.text}" name="${scale.id}-q${i}" onchange="pick('${scale.id}',${i},this.value===''?null:Number(this.value))"><option value="">—</option>${vals.map(v=>`<option value="${v}">${v}</option>`).join('')}</select>`;
+    }else opts.forEach((opt,j)=>{html+=`<label class="opt"><input type="radio" name="${scale.id}-q${i}" value="${vals[j]}" ${scale.blocked?'disabled':''} onchange="pick('${scale.id}',${i},${vals[j]},this)"><span class="opt-label">${opt}</span></label>`});
     html+=`</div></div>`;
   });
   html+=`<div class="result-bar" id="result-${scale.id}"><div style="font-size:13px;color:#666">Pontuação</div><div class="result-score">—</div></div>`;
@@ -431,9 +441,11 @@ function buildPanel(scale){
 
 const tabsEl=document.getElementById('tabs');
 const panelsEl=document.getElementById('panels');
+const requestedScale=new URLSearchParams(location.search).get('scale');
+const initialScale=scales.some(s=>s.id===requestedScale)?requestedScale:scales[0].id;
 scales.forEach((scale,idx)=>{
   const tab=document.createElement('button');
-  tab.className='tab'+(idx===0?' active':'');
+  tab.className='tab'+(scale.id===initialScale?' active':'');
   tab.textContent=scale.name;tab.title=scale.region;
   tab.onclick=()=>{
     document.querySelectorAll('.tab').forEach(t=>t.classList.remove('active'));
@@ -443,7 +455,7 @@ scales.forEach((scale,idx)=>{
   };
   tabsEl.appendChild(tab);
   const panel=buildPanel(scale);
-  if(idx===0)panel.classList.add('active');
+  if(scale.id===initialScale)panel.classList.add('active');
   panelsEl.appendChild(panel);
 });
 </script>
