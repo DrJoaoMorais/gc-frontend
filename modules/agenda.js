@@ -599,6 +599,30 @@ function renderQuickPatientSelected() {
 
 /* ==== 05B — Render dos resultados da pesquisa rápida ==== */
 
+/* A seleção múltipla não designa uma clínica de destino. Nunca usar
+   a primeira clínica da lista como destino de uma transferência. */
+function quickPatientClinicContext(patient) {
+  const selector = document.getElementById("selClinic");
+  const picker = document.getElementById("awClinicPicker");
+  const selectedIds = picker && Array.isArray(G.agendaClinicIds) ? G.agendaClinicIds : null;
+  const selectedClinicId = selectedIds
+    ? (selectedIds.length === 1 ? selectedIds[0] : null)
+    : (selector?.value || null);
+  const patientClinicId = patient?.active_clinic_id || null;
+  const visibleClinicIds = new Set((G.clinics || []).map(c => String(c.id)));
+  const clinicVisible = !!patientClinicId && visibleClinicIds.has(String(patientClinicId));
+  const isSuperadmin = !!window.__GC_IS_SUPERADMIN__ || hasVerifiedGlobalAdmin(G);
+  const canOpenInPatientClinic = !!patientClinicId && (clinicVisible || isSuperadmin);
+  const differs = !!patientClinicId && (!selectedClinicId || String(patientClinicId) !== String(selectedClinicId));
+  return {
+    selectedClinicId, patientClinicId, clinicVisible, differs, canOpenInPatientClinic,
+    // Preserve the existing explicit transfer flow only for a single chosen
+    // clinic and a patient outside the user's visible/authorized clinics.
+    offerTransfer: !!selectedClinicId && differs && !canOpenInPatientClinic,
+    feedClinicId: canOpenInPatientClinic ? patientClinicId : (differs ? null : selectedClinicId),
+  };
+}
+
 /* ---- 05B.1 — renderQuickPatientResults ---- */
 export function renderQuickPatientResults(results) {
   const host = document.getElementById("pQuickResults");
@@ -611,11 +635,6 @@ export function renderQuickPatientResults(results) {
 
   const selectedId = G.patientQuick?.selected?.id ?? null;
 
-  const currentClinicId = G.activeClinicId || G.clinics?.[0]?.id || null;
-  const _isSuperadmin = !!window.__GC_IS_SUPERADMIN__;
-  // Clinics the current user belongs to (for privacy: don't reveal clinic name to outside staff)
-  const _myClinicIds  = new Set((G.clinics || []).map(c => c.id));
-
   host.innerHTML = results.map((p) => {
     const idBits = [];
     if (p.sns)         idBits.push(`SNS:${p.sns}`);
@@ -624,24 +643,25 @@ export function renderQuickPatientResults(results) {
     const line2 = [idBits.join(" / "), p.phone ? `Tel:${p.phone}` : ""].filter(Boolean).join(" • ");
 
     const isSel      = selectedId && p.id === selectedId;
-    // Superadmin sees all patients without clinic distinction
-    const isOther    = !_isSuperadmin && p.active_clinic_id && currentClinicId && p.active_clinic_id !== currentClinicId;
-    // Only reveal clinic name if user also belongs to that clinic
-    const otherName  = isOther
-      ? (_myClinicIds.has(p.active_clinic_id)
-          ? (G.clinicsById?.[p.active_clinic_id]?.name || G.clinicsById?.[p.active_clinic_id]?.display_name || "Outra clínica")
+    const context = quickPatientClinicContext(p);
+    const isOther = context.offerTransfer;
+    // Neutral identification of a visible clinic, not a transfer warning.
+    // Do not expose the identity of a clinic outside the visible clinic list.
+    const otherName = context.differs && (context.clinicVisible || isOther)
+      ? (context.clinicVisible
+          ? (G.clinicsById?.[context.patientClinicId]?.name || G.clinicsById?.[context.patientClinicId]?.display_name || "Outra clínica")
           : "Outra clínica")
       : null;
 
     const bg = isSel    ? "background:#f2f2f2;" : isOther ? "background:#fffbeb;" : "background:#fff;";
     const br = isSel    ? "border:1px solid #cbd5e1;" : isOther ? "border:1px solid #fcd34d;" : "border:1px solid #f0f0f0;";
 
-    const clinicBadge = isOther
-      ? `<span style="font-size:10px;font-weight:700;background:#fef3c7;color:#92400e;border-radius:4px;padding:1px 6px;margin-left:6px;">↗ ${escapeHtml(otherName)}</span>`
+    const clinicBadge = otherName
+      ? `<span style="font-size:10px;font-weight:700;${isOther ? "background:#fef3c7;color:#92400e;" : "background:#eff6ff;color:#1d4ed8;"}border-radius:4px;padding:1px 6px;margin-left:6px;">${isOther ? "↗ " : ""}${escapeHtml(otherName)}</span>`
       : "";
 
     return `
-      <div data-pid="${escapeHtml(p.id)}" data-other-clinic="${isOther ? escapeHtml(p.active_clinic_id) : ""}"
+      <div data-pid="${escapeHtml(p.id)}"
            style="padding:8px; ${br} border-radius:10px; margin-bottom:8px; cursor:pointer; ${bg}; position:relative;">
         <button type="button" data-open-feed-legacy="${escapeHtml(p.id)}" title="Feed antigo"
                 style="position:absolute; top:6px; right:6px; border:none; background:transparent; cursor:pointer; font-size:14px;">⏱️</button>
@@ -676,15 +696,17 @@ export function renderQuickPatientResults(results) {
     const p = (results || []).find((x) => x.id === pid);
     if (!p) return;
 
-    // Se o doente está noutra clínica, oferecer transferência (não para superadmin)
-    const otherClinicId = card.getAttribute("data-other-clinic");
-    if (!window.__GC_IS_SUPERADMIN__ && otherClinicId && currentClinicId) {
-      const fromName = G.clinicsById?.[otherClinicId]?.name || G.clinicsById?.[otherClinicId]?.display_name || "Outra clínica";
-      const toName   = G.clinicsById?.[currentClinicId]?.name || G.clinicsById?.[currentClinicId]?.display_name || currentClinicId;
-      const ok = confirm(`"${p.full_name}" está activo em: ${fromName}\n\nTransferir para: ${toName}?`);
+    // Re-evaluate the live selection and permission context when clicked.
+    const context = quickPatientClinicContext(p);
+    let feedClinicId = context.feedClinicId;
+    if (context.offerTransfer) {
+      const currentClinicId = context.selectedClinicId;
+      const toName = G.clinicsById?.[currentClinicId]?.name || G.clinicsById?.[currentClinicId]?.display_name || currentClinicId;
+      const ok = confirm(`"${p.full_name}" está activo em: Outra clínica\n\nTransferir para: ${toName}?`);
       if (!ok) return;
       try {
         await ensurePatientActiveInClinic({ patientId: pid, targetClinicId: currentClinicId });
+        feedClinicId = currentClinicId;
       } catch (e) {
         alert("Erro ao transferir doente: " + (e?.message || e));
         return;
@@ -708,7 +730,7 @@ export function renderQuickPatientResults(results) {
         return;
       }
       if (typeof window.__gc_openFeedPanel === 'function') {
-        window.__gc_openFeedPanel(pid, G.activeClinicId || null);
+        window.__gc_openFeedPanel(pid, feedClinicId);
       } else {
         await openPatientFeedFromAny({ id: pid });
       }
