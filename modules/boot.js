@@ -46,6 +46,7 @@ import { openClinicalDiary }               from "./diario-clinico.js";
 import { wireQuickPatientSearch }                      from "./pesquisa.js?v=20261220-global-admin";
 import { openCalendarOverlay, openWeekView }           from "./agenda.js?v=20261220-global-admin";
 import { wireLogout, ensureAAL2, __gcForceSessionLock, __gcIsAuthError, __gcSessionLockActive } from "./session.js";
+import { beginNeurologicalDraftSession, endNeurologicalDraftSession } from "./neurological-drafts.js";
 import { fmtDateISO, isoLocalDayRangeFromISODate } from "./helpers.js";
 import { renderDoentePanorama } from "./doente-admin.js";
 import { renderFinancas }                  from "./financas.js?v=20261220-global-admin";
@@ -184,6 +185,7 @@ export async function boot() {
 
       if (["TOKEN_REFRESHED","SIGNED_IN","INITIAL_SESSION","USER_UPDATED"].includes(ev)) {
         if (G.sessionUser?.id !== nextSession.user.id) {
+          endNeurologicalDraftSession();
           resetGlobalAdmin(G);
           setTimeout(() => __gcForceSessionLock("A conta mudou. Volte a iniciar sessão."), 0);
           return;
@@ -222,6 +224,10 @@ export async function boot() {
     /* MFA gate */
     await ensureAAL2();
     if (__gcSessionLockActive) return;
+    beginNeurologicalDraftSession(G.sessionUser.id);
+    window.addEventListener("pageshow", (event) => {
+      if (event.persisted) window.location.reload();
+    });
 
     /* Role */
     try {

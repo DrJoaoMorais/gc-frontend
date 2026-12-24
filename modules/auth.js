@@ -26,6 +26,7 @@ import { hasVerifiedGlobalAdmin } from "./global-admin-session.mjs?v=20261220-gl
 
 import { hardRedirect } from "./helpers.js";
 import { G } from "./state.js";
+import { endNeurologicalDraftSession } from "./neurological-drafts.js";
 
 
 /* ==== 01F — Fetch de role e clínicas visíveis ==== */
@@ -144,6 +145,7 @@ export async function fetchVisibleClinics() {
   async function safeSignOut(reason) {
     if (window.__gcSigningOut) return;
     window.__gcSigningOut = true;
+    endNeurologicalDraftSession();
     console.warn("[SEC] Idle logout:", reason || "inactivity");
     try {
       if (window.sb?.auth) await window.sb.auth.signOut();
@@ -339,6 +341,7 @@ function __gcRenderSessionLockedScreen(reasonText) {
 export async function __gcForceSessionLock(reasonText) {
   if (__gcSessionLockActive) return;
   __gcSessionLockActive = true;
+  endNeurologicalDraftSession();
 
   try {
     if (G?.authStateSubscription?.unsubscribe) G.authStateSubscription.unsubscribe();
@@ -368,6 +371,7 @@ export async function wireLogout() {
   if (!btn) return;
 
   btn.addEventListener("click", async () => {
+    endNeurologicalDraftSession();
     btn.disabled    = true;
     btn.textContent = "A terminar sessão…";
 
@@ -459,6 +463,7 @@ export async function ensureAAL2() {
 
     const btnLogout = document.getElementById("btnMFALogout");
     if (btnLogout) btnLogout.onclick = async () => {
+      endNeurologicalDraftSession();
       try { await sb.auth.signOut(); } catch {}
       hardRedirect("/index.html");
     };

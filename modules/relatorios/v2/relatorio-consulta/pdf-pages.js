@@ -1,4 +1,36 @@
 let library;
+const pdfBase = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.4.299/build/';
+
+async function verifiedModule(file, integrity) {
+  if (!('integrity' in Request.prototype)) throw new Error('O navegador não verifica a integridade do leitor PDF.');
+  const response = await fetch(pdfBase + file, { integrity, credentials: 'omit' });
+  if (!response.ok) throw new Error('Não foi possível carregar o leitor PDF.');
+  return new Blob([await response.arrayBuffer()], { type: 'text/javascript' });
+}
+
+async function loadPdfLibrary() {
+  const [main, worker] = await Promise.all([
+    verifiedModule('pdf.mjs', 'sha384-n0EGU7JQbmHa030diRrGtwVAVwW1LrTrL/zlvPRKbpOB22CU6XNlyMfdCnAvb57R'),
+    verifiedModule('pdf.worker.mjs', 'sha384-ytwpB+gRk9DztxbTtL5f3JCuZw9Q04HOadVLu1jLt1i5sweNfkxHak4DQ8iGDBRz'),
+  ]);
+  const mainUrl = URL.createObjectURL(main);
+  try {
+    const pdfjs = await import(mainUrl);
+    pdfjs.GlobalWorkerOptions.workerSrc = URL.createObjectURL(worker);
+    return pdfjs;
+  } finally {
+    URL.revokeObjectURL(mainUrl);
+  }
+}
+
+function getPdfLibrary() {
+  library ||= loadPdfLibrary().catch(error => {
+    library = null;
+    throw error;
+  });
+  return library;
+}
+
 export function createPdfPages(host) {
   let revision = 0;
   let loading;
@@ -16,9 +48,7 @@ export function createPdfPages(host) {
     async show(blob) {
       clear();
       const expected = revision;
-      library ||= import('https://cdn.jsdelivr.net/npm/pdfjs-dist@6.4.299/build/pdf.mjs').catch(error => { library = null; throw error; });
-      const pdfjs = await library;
-      pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.4.299/build/pdf.worker.mjs';
+      const pdfjs = await getPdfLibrary();
       if (expected !== revision) return null;
       loading = pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), isEvalSupported: false });
       document = await loading.promise;
@@ -60,9 +90,7 @@ export function createPdfPages(host) {
 
 // Contar sem desenhar páginas intermédias ao preparar pedidos de várias modalidades.
 export async function countPdfPages(blob) {
-  library ||= import('https://cdn.jsdelivr.net/npm/pdfjs-dist@6.4.299/build/pdf.mjs').catch(error => { library = null; throw error; });
-  const pdfjs = await library;
-  pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@6.4.299/build/pdf.worker.mjs';
+  const pdfjs = await getPdfLibrary();
   const task = pdfjs.getDocument({ data: new Uint8Array(await blob.arrayBuffer()), isEvalSupported: false });
   try { return (await task.promise).numPages; }
   finally { await task.destroy().catch(() => {}); }

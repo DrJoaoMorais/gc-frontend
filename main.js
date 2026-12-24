@@ -49,7 +49,7 @@ import {
 }                                           from "./modules/agenda.js?v=20261220-global-admin";
 
 // Doente
-import { abrirFichaDoente } from "./modules/abrir-doente.js?v=20261224-neuro-save";
+import { abrirFichaDoente } from "./modules/abrir-doente.js?v=20261224-draft-session";
 import { openNewPatientMainModal } from "./modules/novo-doente.js?v=20261220-global-admin";
 
 // Pesquisa + Calendário
@@ -106,7 +106,7 @@ window.__gc_openAcompanhamentoList = openAcompanhamentoList;
 import "./modules/relatorio-v2-bridge.js?v=2026-10-08-pdf-nomes";
 
 // Boot
-import { boot }                             from "./modules/boot.js?v=20261220-global-admin";
+import { boot }                             from "./modules/boot.js?v=20261224-draft-session";
 
 /* ── pontes window.__gc_* ────────────────────────────────────────────── */
 /*

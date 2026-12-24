@@ -9,6 +9,8 @@ const end = source.indexOf('\n  /* =============================================
 assert.ok(start >= 0 && end > start);
 const modal = source.slice(start, end);
 const report = '#gcNeuroModal iframe';
+const draftModule = readFileSync('modules/neurological-drafts.js', 'utf8');
+const sessionModule = readFileSync('modules/session.js', 'utf8');
 let browser;
 
 before(async () => { browser = await chromium.launch({ channel: 'chrome', headless: true }); });
@@ -17,16 +19,35 @@ after(async () => { await browser?.close(); });
 async function fixture(t) {
   const page = await browser.newPage();
   t.after(() => page.close());
-  await page.route('**/*', route => route.fulfill({
-    contentType: 'text/html', body: '<!doctype html><title>Teste local</title><button id="gc-save-btn">Teste</button>',
-  }));
+  await page.route('**/*', route => {
+    const asset = {
+      '/modules/neurological-drafts.js': draftModule,
+      '/modules/session.js': sessionModule,
+      '/modules/state.js': 'export const G = {};',
+    }[new URL(route.request().url()).pathname];
+    return asset ? route.fulfill({ contentType: 'text/javascript', body: asset }) : route.fulfill({
+      contentType: 'text/html', body: '<!doctype html><title>Teste local</title><button id="btnLogout">Sair</button><button id="gc-save-btn">Teste</button>',
+    });
+  });
   await page.goto('http://gc-neuro.test/');
+  await page.evaluate(async () => {
+    localStorage.setItem('gc_neuro_ficha-antiga', 'rascunho sintético antigo');
+    localStorage.setItem('preferencia-local', 'manter');
+    window.draftStore = await import('/modules/neurological-drafts.js');
+    draftStore.beginNeurologicalDraftSession('conta-sintetica');
+  });
   await page.addScriptTag({ content: `
+    let closeNeurologicalReport;
+    const { neurologicalDraft } = window.draftStore;
     window.writes = [];
-    window.sb = { from(table) { return { async upsert(value, options) {
-      writes.push({ table, ...value, options });
-      return { error: window.writeError || null };
-    } }; } };
+    window.sb = { from(table) { return {
+      select() { return this; }, in() { return this; }, lt() { return this; },
+      order() { return this; }, async limit() { return { data: [] }; },
+      async upsert(value, options) {
+        writes.push({ table, ...value, options });
+        return { error: window.writeError || null };
+      }
+    }; } };
     window.openReport = id => {
       const p = { id };
       ${modal}
@@ -53,12 +74,14 @@ test('saves the original form with the active report ID and restores typed value
   await page.waitForFunction(() => writes.length === 1);
   const result = await page.evaluate(() => ({
     row: writes[0],
-    draft: localStorage.getItem('gc_neuro_ficha-sintetica'),
+    draft: draftStore.neurologicalDraft('ficha-sintetica').read(),
+    persisted: Object.keys(localStorage).some(key => key.startsWith('gc_neuro_')),
   }));
   assert.equal(result.row.table, 'patient_documents');
   assert.equal(result.row.patient_id, 'ficha-sintetica');
   assert.equal(result.row.doc_type, 'relatorio_neurologico');
   assert.equal(result.row.content, result.draft);
+  assert.equal(result.persisted, false);
   assert.ok(Object.values(JSON.parse(result.draft)).includes('Observação sintética'));
   assert.ok(Math.abs(Date.now() - Date.parse(result.row.updated_at)) < 10000);
 
@@ -133,7 +156,7 @@ test('navigating the iframe does not transfer authorization to the replacement d
   await (await replacement).locator('#gc-save-btn').click();
   await page.evaluate(() => oldSave.click());
   assert.equal(await page.evaluate(() => writes.length), 0);
-  assert.equal(await page.evaluate(() => localStorage.length), 0);
+  assert.equal(await page.evaluate(() => draftStore.neurologicalDraft('ficha-sintetica').read()), undefined);
 });
 
 test('the draft remains available when server storage fails, and PDF calls the current frame print', async t => {
@@ -146,8 +169,61 @@ test('the draft remains available when server storage fails, and PDF calls the c
   });
   await form.locator('#gc-save-btn').click();
   await page.waitForFunction(() => writes.length === 1);
-  assert.equal(await form.locator('#gc-toast').textContent(), 'Rascunho guardado neste navegador.');
-  assert.ok(await page.evaluate(() => localStorage.getItem('gc_neuro_ficha-sintetica')));
+  assert.match(await form.locator('#gc-toast').textContent(), /até terminar a sessão/);
+  assert.ok(await page.evaluate(() => draftStore.neurologicalDraft('ficha-sintetica').read()));
   await form.locator('#gc-pdf-btn').click();
   assert.equal(await page.evaluate(() => printed), true);
+});
+
+test('regular logout clears the draft and closes the report before the server sign-out', async t => {
+  const page = await fixture(t);
+  const form = await open(page);
+  await form.locator('#gc-save-btn').click();
+  await page.evaluate(async () => {
+    localStorage.setItem('gc_neuro_segundo-rascunho-antigo', 'conteúdo sintético');
+    window.sb.auth = { async signOut() {
+      const state = {
+        closed: !document.getElementById('gcNeuroModal'),
+        cleared: !draftStore.neurologicalDraft('ficha-sintetica'),
+        legacyRemoved: !Object.keys(localStorage).some(key => key.startsWith('gc_neuro_')),
+        preference: localStorage.getItem('preferencia-local'),
+      };
+      sessionStorage.setItem('test-result', JSON.stringify(state));
+    } };
+    const { wireLogout } = await import('/modules/session.js');
+    await wireLogout();
+  });
+  await page.locator('#btnLogout').dispatchEvent('click');
+  await page.waitForURL('**/index.html');
+  assert.deepEqual(await page.evaluate(() => JSON.parse(sessionStorage.getItem('test-result'))), {
+    closed: true, cleared: true, legacyRemoved: true, preference: 'manter',
+  });
+});
+
+test('switching accounts discards the old draft, including a reference to its form', async t => {
+  const page = await fixture(t);
+  const form = await open(page);
+  await form.locator('#gc-save-btn').click();
+  const result = await page.evaluate(() => {
+    const old = draftStore.neurologicalDraft('ficha-sintetica');
+    draftStore.beginNeurologicalDraftSession('segunda-conta-sintetica');
+    return { stopped: old.signal.aborted, canSave: old.save('outro'), draft: draftStore.neurologicalDraft('ficha-sintetica').read() };
+  });
+  assert.equal(result.stopped, true);
+  assert.equal(result.canSave, false);
+  assert.equal(result.draft, undefined);
+  assert.equal(await (await open(page)).locator('textarea').first().inputValue(), '');
+});
+
+test('a session lock clears the draft even if signing out on the server fails', async t => {
+  const page = await fixture(t);
+  const form = await open(page);
+  await form.locator('#gc-save-btn').click();
+  await page.evaluate(async () => {
+    window.sb.auth = { async signOut() { throw new Error('servidor simulado indisponível'); } };
+    const { __gcForceSessionLock } = await import('/modules/session.js');
+    await __gcForceSessionLock('Bloqueio de teste');
+  });
+  assert.equal(await page.locator(report).count(), 0);
+  assert.equal(await page.evaluate(() => draftStore.neurologicalDraft('ficha-sintetica')), null);
 });

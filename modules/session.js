@@ -12,6 +12,7 @@
  */
 
 import { G } from "./state.js";
+import { endNeurologicalDraftSession } from "./neurological-drafts.js";
 
 /* ====================================================================
    BLOCO 10A — Sessão bloqueada / auth guard
@@ -91,6 +92,7 @@ export function __gcRenderSessionLockedScreen(reasonText) {
 export async function __gcForceSessionLock(reasonText) {
   if (__gcSessionLockActive) return;
   __gcSessionLockActive = true;
+  endNeurologicalDraftSession();
 
   try {
     if (G?.authStateSubscription?.unsubscribe) G.authStateSubscription.unsubscribe();
@@ -262,6 +264,7 @@ export async function wireLogout() {
       }
     }
 
+    endNeurologicalDraftSession();
     btn.disabled = true;
     if (btn.textContent.trim().length < 3) {
       btn.style.opacity = "0.5";
@@ -373,6 +376,7 @@ export async function ensureAAL2() {
       </div>`;
 
     document.getElementById("btnMFALogout")?.addEventListener("click", async () => {
+      endNeurologicalDraftSession();
       try { await sb.auth.signOut(); } catch {}
       window.location.replace("/index.html");
     });

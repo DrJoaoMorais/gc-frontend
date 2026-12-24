@@ -3737,6 +3737,8 @@ ${pendVencidos.length > 0 ? `
     if (!window.Chart) {
       const s = document.createElement("script");
       s.src = "https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js";
+      s.integrity = "sha384-dug+JxfBvklEQdJ4AYuBBAIScUz0bVN73xpy273gcAwHjb3qI0fXmuYNaNfdyYJG";
+      s.crossOrigin = "anonymous";
       s.onload = () => { if (vistaActual === "analise") renderCharts(); };
       document.head.appendChild(s);
     }

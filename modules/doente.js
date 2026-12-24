@@ -28,6 +28,7 @@ import { patientInsurances, insurancePayload, insuranceHeaderHtml, insuranceEdit
 
 import { UI } from "./config.js";
 import { G } from "./state.js";
+import { neurologicalDraft } from "./neurological-drafts.js";
 
 // Expor G para uso em closures (closeModalSafe)
 window.__gc_G = G;
@@ -55,6 +56,7 @@ import { openPrpViscoPanel, closePrpViscoPanel } from "./relatorios/prp-visco.js
    Recebe PDFs enviados de www.joaomorais.pt
    ======================================================== */
 const exameDesportivoUiState = { isOpen: false, onClose: null };
+let closeNeurologicalReport = null;
 
 function closeExameDesportivoPanel() {
   const panel = document.getElementById("gcExameDesportivoPanel");
@@ -5215,10 +5217,10 @@ function openPatientViewModal(patient) {
      RELATÓRIO NEUROLÓGICO — Modal com iframe
      ==================================================================== */
   function openRelatorioNeurologicoModal({ patientBlock, footer, sharedStyles, vinhetaUrl, websiteHtml, phoneHtml, localityDate }) {
-    document.getElementById("gcNeuroModal")?.remove();
-
     const patientId = p?.id ?? null;
-    const draftKey = "gc_neuro_" + (patientId ?? "draft");
+    const draft = neurologicalDraft(patientId);
+    if (!draft) return;
+    closeNeurologicalReport?.();
     // O formulário é criado pela ficha e permanece na mesma origem.
     const htmlContent = `
 <style>
@@ -6765,7 +6767,7 @@ function selSens(el) {
     frame.addEventListener("load", () => {
       const form = frame.contentDocument;
       if (form?.URL !== "about:srcdoc") return;
-      const isCurrentForm = () => frame.isConnected && frame.contentDocument === form;
+      const isCurrentForm = () => !draft.signal.aborted && frame.isConnected && frame.contentDocument === form;
       const fields = Array.from(form.querySelectorAll("input,select,textarea"), (field, index) => {
         const checked = field.type === "radio" || field.type === "checkbox";
         const name = field.id || field.name || ("f" + index);
@@ -6775,11 +6777,11 @@ function selSens(el) {
       });
 
       try {
-        const draft = JSON.parse(localStorage.getItem(draftKey));
-        if (draft) {
+        const savedFields = JSON.parse(draft.read() ?? "null");
+        if (savedFields) {
           for (const { field, key, property } of fields) {
-            if (Object.hasOwn(draft, key) && typeof draft[key] === typeof field[property]) {
-              field[property] = draft[key];
+            if (Object.hasOwn(savedFields, key) && typeof savedFields[key] === typeof field[property]) {
+              field[property] = savedFields[key];
             }
           }
         }
@@ -6789,9 +6791,9 @@ function selSens(el) {
 
       const toast = form.getElementById("gc-toast");
       let toastTimer;
-      function showStatus(message, saved) {
+      function showStatus(message) {
         toast.textContent = message;
-        toast.style.background = saved ? "#0f6e56" : "#b91c1c";
+        toast.style.background = "#0f6e56";
         toast.classList.add("show");
         clearTimeout(toastTimer);
         toastTimer = setTimeout(() => toast.classList.remove("show"), 2800);
@@ -6802,13 +6804,8 @@ function selSens(el) {
         const content = JSON.stringify(Object.fromEntries(
           fields.map(({ field, key, property }) => [key, field[property]])
         ));
-        try {
-          localStorage.setItem(draftKey, content);
-        } catch {
-          showStatus("Não foi possível guardar o rascunho neste navegador.", false);
-          return;
-        }
-        showStatus("Rascunho guardado neste navegador.", true);
+        if (!draft.save(content)) return;
+        showStatus("Rascunho guardado até terminar a sessão ou recarregar a página.");
         if (!patientId) return;
         try {
           const { error } = await window.sb.from("patient_documents").upsert({
@@ -6818,6 +6815,7 @@ function selSens(el) {
             updated_at: new Date().toISOString()
           }, { onConflict: "patient_id,doc_type" });
           if (error) console.error("Erro ao guardar relatório neurológico:", error);
+          else if (isCurrentForm()) showStatus("Relatório guardado na ficha clínica.");
         } catch (error) {
           console.error("Erro ao guardar relatório neurológico:", error);
         }
@@ -6827,9 +6825,17 @@ function selSens(el) {
       });
     }, { once: true });
 
-    bar.querySelector("#gcNeuroClose").addEventListener("click", () => overlay.remove());
+    function close() {
+      draft.signal.removeEventListener("abort", close);
+      overlay.remove();
+      closeNeurologicalReport = null;
+    }
+
+    closeNeurologicalReport = close;
+    draft.signal.addEventListener("abort", close, { once: true });
+    bar.querySelector("#gcNeuroClose").addEventListener("click", close);
     overlay.addEventListener("click", (event) => {
-      if (event.target === overlay) overlay.remove();
+      if (event.target === overlay) close();
     });
     overlay.appendChild(bar);
     overlay.appendChild(frame);
