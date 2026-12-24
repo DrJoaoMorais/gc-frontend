@@ -125,7 +125,7 @@ before(async () => {
   await db.exec(shared.slice(0, shared.indexOf('create or replace function public.gc_patient_entry')));
   await db.exec(current.slice(0, current.indexOf('create or replace function public.wo_reserve_session_image')));
   await db.exec(await migration('20261224133459_enforce_workout_diary_and_document_access.sql'));
-  await db.exec(await migration('20261224133432_restrict_diary_and_document_storage_writes.sql'));
+  await db.exec(await migration('20261224133720_restrict_diary_and_document_storage_writes.sql'));
 });
 
 after(() => db.close());
