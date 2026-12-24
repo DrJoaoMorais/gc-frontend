@@ -612,7 +612,7 @@ export function openConsentModal({ type, patient, clinicId, clinic, onSaved }) {
       const pdfBlob = await renderPdfViaProxy(html);
 
       const ts = Date.now();
-      const storagePath = `consents/${p.id}/${type}_${ts}.pdf`;
+      const storagePath = `clinic_${clinicId}/patient_${p.id}/consents/${type}_${ts}.pdf`;
 
       const { error: uploadErr } = await window.sb.storage
         .from(DOC_BUCKET)

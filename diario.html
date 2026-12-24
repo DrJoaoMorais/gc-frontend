@@ -522,12 +522,21 @@
     } catch(e){ console.warn('Falha de rede ao gravar entrada:', e); return false; }
   }
 
+  const uploadedDiaryPhotos = new WeakMap();
   async function uploadFotos(fileList){
     const paths = [];
     for(const f of fileList){
-      const path = `${token}/${crypto.randomUUID()}-${f.name}`;
-      const { error } = await window.sb.storage.from('patient-diary').upload(path, f, { contentType: f.type });
-      if(!error) paths.push(path); else console.warn('Falha no upload da foto:', error);
+      let path = uploadedDiaryPhotos.get(f);
+      if(!path){
+        const { data, error } = await window.sb.functions.invoke('diary-photo-upload', {
+          body: f,
+          headers: { 'Content-Type': f.type, 'x-gc-diary-token': token },
+        });
+        if(error || typeof data?.path !== 'string' || !data.path) throw new Error('Falha ao carregar foto.');
+        path = data.path;
+        uploadedDiaryPhotos.set(f, path);
+      }
+      paths.push(path);
     }
     return paths;
   }
@@ -888,7 +897,14 @@
     const fotosParaEnviar = fotos;
     const textoFinal = txt.value.trim() || '(foto)';
 
-    const paths = fotosParaEnviar.length ? await uploadFotos(fotosParaEnviar) : [];
+    let paths;
+    try {
+      paths = await uploadFotos(fotosParaEnviar);
+    } catch {
+      avisarFalha('Falha ao carregar as fotos. Tenta novamente.');
+      btn.disabled = false; btn.textContent = 'Enviar';
+      return;
+    }
     const ok = await persistirEntrada(textoFinal, paths);
 
     if(ok){
