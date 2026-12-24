@@ -5217,7 +5217,9 @@ function openPatientViewModal(patient) {
   function openRelatorioNeurologicoModal({ patientBlock, footer, sharedStyles, vinhetaUrl, websiteHtml, phoneHtml, localityDate }) {
     document.getElementById("gcNeuroModal")?.remove();
 
-    // HTML do formulário embebido como Blob — não interfere com o router da SPA
+    const patientId = p?.id ?? null;
+    const draftKey = "gc_neuro_" + (patientId ?? "draft");
+    // O formulário é criado pela ficha e permanece na mesma origem.
     const htmlContent = `
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
@@ -6681,77 +6683,6 @@ function clearSensMarkers() {
 }
 
 
-/* ==== GRAVAR + PDF ==== */
-(function(){
-  function toast(msg, ok) {
-    var t = document.getElementById('gc-toast');
-    if (!t) return;
-    t.textContent = msg;
-    t.style.background = ok ? '#0f6e56' : '#b91c1c';
-    t.classList.add('show');
-    setTimeout(function(){ t.classList.remove('show'); }, 2800);
-  }
-
-  function serialize() {
-    var d = {};
-    document.querySelectorAll('input,select,textarea').forEach(function(el, i) {
-      var k = el.id || el.name || ('f'+i);
-      if (el.type === 'radio' || el.type === 'checkbox') {
-        d[k + '_' + i] = el.checked;
-      } else {
-        d[k] = el.value;
-      }
-    });
-    return d;
-  }
-
-  function restore(d) {
-    if (!d) return;
-    document.querySelectorAll('input,select,textarea').forEach(function(el, i) {
-      var k = el.id || el.name || ('f'+i);
-      if (el.type === 'radio' || el.type === 'checkbox') {
-        var v = d[k + '_' + i];
-        if (v !== undefined) el.checked = v;
-      } else {
-        if (d[k] !== undefined) el.value = d[k];
-      }
-    });
-  }
-
-  function gravar() {
-    try {
-      var pid = window._gcPatientId || 'draft';
-      var data = serialize();
-      localStorage.setItem('gc_neuro_' + pid, JSON.stringify(data));
-      window.parent.postMessage({ type:'gc_neuro_save', patientId:pid, data:data, ts:new Date().toISOString() }, '*');
-      toast('Guardado', true);
-    } catch(e) {
-      toast('Erro: ' + e.message, false);
-    }
-  }
-
-  function exportPdf() {
-    window.print();
-  }
-
-  // Ligar botões
-  var bs = document.getElementById('gc-save-btn');
-  var bp = document.getElementById('gc-pdf-btn');
-  if (bs) bs.addEventListener('click', gravar);
-  if (bp) bp.addEventListener('click', exportPdf);
-
-  // Receber patientId e restaurar
-  window.addEventListener('message', function(ev) {
-    if (ev.data && ev.data.type === 'gc_set_patient') {
-      window._gcPatientId = ev.data.patientId;
-      try {
-        var raw = localStorage.getItem('gc_neuro_' + ev.data.patientId);
-        if (raw) restore(JSON.parse(raw));
-      } catch(e) {}
-    }
-  });
-})();
-
 </script>
 
 // Dados dermatomais aproximados por posição relativa (x%,y%) por mapa
@@ -6801,9 +6732,6 @@ function selSens(el) {
 
 
 </script>`;
-    const blob = new Blob([htmlContent], { type: "text/html" });
-    const blobUrl = URL.createObjectURL(blob);
-
     const overlay = document.createElement("div");
     overlay.id = "gcNeuroModal";
     Object.assign(overlay.style, {
@@ -6825,7 +6753,7 @@ function selSens(el) {
       <button id="gcNeuroClose" class="gcBtnGhost">✕ Fechar</button>`;
 
     const frame = document.createElement("iframe");
-    frame.src = blobUrl;
+    frame.srcdoc = htmlContent;
     Object.assign(frame.style, {
       width: "min(1200px, 100%)",
       height: "calc(92vh - 52px)",
@@ -6833,57 +6761,79 @@ function selSens(el) {
       borderRadius: "0 0 12px 12px", flexShrink: "0"
     });
 
-    // Libertar Blob URL quando o modal fechar
-    function closeNeuro() {
-      URL.revokeObjectURL(blobUrl);
-      overlay.remove();
-    }
+    // Os eventos ficam ligados ao documento original, mesmo que o iframe navegue.
+    frame.addEventListener("load", () => {
+      const form = frame.contentDocument;
+      if (form?.URL !== "about:srcdoc") return;
+      const isCurrentForm = () => frame.isConnected && frame.contentDocument === form;
+      const fields = Array.from(form.querySelectorAll("input,select,textarea"), (field, index) => {
+        const checked = field.type === "radio" || field.type === "checkbox";
+        const name = field.id || field.name || ("f" + index);
+        const key = checked ? name + "_" + index : name;
+        const property = checked ? "checked" : "value";
+        return { field, key, property };
+      });
 
+      try {
+        const draft = JSON.parse(localStorage.getItem(draftKey));
+        if (draft) {
+          for (const { field, key, property } of fields) {
+            if (Object.hasOwn(draft, key) && typeof draft[key] === typeof field[property]) {
+              field[property] = draft[key];
+            }
+          }
+        }
+      } catch {
+        // Um rascunho ilegível não impede preencher um novo relatório.
+      }
+
+      const toast = form.getElementById("gc-toast");
+      let toastTimer;
+      function showStatus(message, saved) {
+        toast.textContent = message;
+        toast.style.background = saved ? "#0f6e56" : "#b91c1c";
+        toast.classList.add("show");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toast.classList.remove("show"), 2800);
+      }
+
+      form.getElementById("gc-save-btn").addEventListener("click", async () => {
+        if (!isCurrentForm()) return;
+        const content = JSON.stringify(Object.fromEntries(
+          fields.map(({ field, key, property }) => [key, field[property]])
+        ));
+        try {
+          localStorage.setItem(draftKey, content);
+        } catch {
+          showStatus("Não foi possível guardar o rascunho neste navegador.", false);
+          return;
+        }
+        showStatus("Rascunho guardado neste navegador.", true);
+        if (!patientId) return;
+        try {
+          const { error } = await window.sb.from("patient_documents").upsert({
+            patient_id: patientId,
+            doc_type: "relatorio_neurologico",
+            content,
+            updated_at: new Date().toISOString()
+          }, { onConflict: "patient_id,doc_type" });
+          if (error) console.error("Erro ao guardar relatório neurológico:", error);
+        } catch (error) {
+          console.error("Erro ao guardar relatório neurológico:", error);
+        }
+      });
+      form.getElementById("gc-pdf-btn").addEventListener("click", () => {
+        if (isCurrentForm()) frame.contentWindow.print();
+      });
+    }, { once: true });
+
+    bar.querySelector("#gcNeuroClose").addEventListener("click", () => overlay.remove());
+    overlay.addEventListener("click", (event) => {
+      if (event.target === overlay) overlay.remove();
+    });
     overlay.appendChild(bar);
     overlay.appendChild(frame);
     document.body.appendChild(overlay);
-
-    // Passar patientId ao iframe quando estiver pronto
-    frame.addEventListener("load", () => {
-      try {
-        frame.contentWindow.postMessage({ type: "gc_set_patient", patientId: p?.id || null }, "*");
-      } catch(_) {}
-    });
-
-    // Receber dados gravados do iframe
-    function onNeuroMessage(ev) {
-      if (!ev.data || ev.data.type !== "gc_neuro_save") return;
-      const payload = ev.data;
-      // Guardar em Supabase na tabela patient_documents (ou similar)
-      (async () => {
-        try {
-          const { error } = await window.sb
-            .from("patient_documents")
-            .upsert({
-              patient_id: p?.id,
-              doc_type: "relatorio_neurologico",
-              content: JSON.stringify(payload.data),
-              updated_at: payload.ts
-            }, { onConflict: "patient_id,doc_type" });
-          if (error) console.error("Erro ao guardar relatório neurológico:", error);
-          // relatório neurológico guardado
-        } catch(e) {
-          console.error("Erro Supabase relatório neurológico:", e);
-        }
-      })();
-    }
-    window.addEventListener("message", onNeuroMessage);
-
-    document.getElementById("gcNeuroClose").addEventListener("click", closeNeuro);
-    overlay.addEventListener("click", (ev) => { if (ev.target === overlay) closeNeuro(); });
-
-    // Limpar listener ao fechar
-    function closeNeuroFull() {
-      window.removeEventListener("message", onNeuroMessage);
-      closeNeuro();
-    }
-    document.getElementById("gcNeuroClose").removeEventListener("click", closeNeuro);
-    document.getElementById("gcNeuroClose").addEventListener("click", closeNeuroFull);
   }
 
 

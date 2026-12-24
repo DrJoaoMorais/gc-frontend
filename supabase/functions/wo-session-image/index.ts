@@ -11,7 +11,7 @@ const corsFor = (req: Request) => {
   const origin = req.headers.get("origin") || "";
   return {
     "Access-Control-Allow-Origin": ALLOWED_ORIGINS.has(origin) ? origin : "https://gc.joaomorais.pt",
-    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+    "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-gc-device-secret",
     "Vary": "Origin",
   };
 };
@@ -79,9 +79,20 @@ serve(async (req) => {
     if (!(file instanceof File) || !token || !sessionId) return reply({ error: "pedido incompleto" }, 400);
     if (!TYPES.has(file.type) || file.size <= 0 || file.size > MAX_IMAGE) return reply({ error: "imagem inválida" }, 400);
 
-    const { data: reserved, error: reserveError } = await admin
+    // The patient device credential is sent only to the reservation RPC.
+    const deviceSecret = req.headers.get("x-gc-device-secret");
+    const reservationClient = deviceSecret
+      ? createClient(url, serviceKey, {
+        auth: { persistSession: false },
+        global: { headers: { "x-gc-device-secret": deviceSecret } },
+      })
+      : admin;
+    const { data: reserved, error: reserveError } = await reservationClient
       .rpc("wo_reserve_session_image", { p_token: token, p_session_id: sessionId, p_byte_size: file.size, p_mime_type: file.type });
     if (reserveError || !reserved?.[0]) {
+      if (reserveError?.code === "42501") {
+        return reply({ error: "O acesso a este treino está indisponível neste navegador." }, 403);
+      }
       const code = reserveError?.message || "";
       const friendly = code.includes("session_image_limit") ? "Este treino já tem 3 imagens."
         : code.includes("plan_storage_limit") ? "Este plano atingiu o limite de 50 MB."

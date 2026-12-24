@@ -49,7 +49,7 @@ import {
 }                                           from "./modules/agenda.js?v=20261220-global-admin";
 
 // Doente
-import { abrirFichaDoente } from "./modules/abrir-doente.js?v=20261220-global-admin";
+import { abrirFichaDoente } from "./modules/abrir-doente.js?v=20261224-neuro-save";
 import { openNewPatientMainModal } from "./modules/novo-doente.js?v=20261220-global-admin";
 
 // Pesquisa + Calendário
