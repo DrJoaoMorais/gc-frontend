@@ -5,6 +5,10 @@
  */
 
 import { buildReportShell } from "./_shared/report-shell.js";
+import { clinicalHTML } from "../clinical-editor/content.js";
+
+const EDITOR_URL = new URL("../../assets/vendor/quill/quill-2.0.3-gc.1.js", import.meta.url).href;
+const EDITOR_INTEGRITY = "sha384-ZLTMNfuBeY0xsAbm6+PYjMOjMOGZPkv5Zsrn2hKMX5PX6wKIHa+82Dyy3sFLz7Ae";
 
 export function closePrpViscoPanel() {
   document.getElementById("gcPrpViscoModal")?.remove();
@@ -240,10 +244,20 @@ renderDynamic();
     /* escapar texto simples */
     function esc(s){ return String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;"); }
 
+    const conteudoInicial = `<h2 style="text-align:center;font-weight:900;font-size:20px;margin:2px 0 12px 0;">Pedido de Comparticipação — ${proc}</h2>
+<p><strong>PROCEDIMENTO</strong><br>${proc}</p>
+<p><strong>INDICAÇÃO CLÍNICA</strong><br>${esc(indLabel)}${state.localizacao?" — "+esc(state.localizacao):""}${state.grau?" ("+esc(state.grau)+")":""}</p>
+${state.hda ? `<p><strong>HDA / EXAME OBJECTIVO</strong><br>${esc(state.hda).replace(/\n/g,"<br>")}</p>` : ""}
+<p><strong>TRATAMENTOS CONSERVADORES REALIZADOS</strong><br>${trats.map(t=>"✓ "+esc(t)).join(" &nbsp; ")}</p>
+<p><strong>Nº DE INFILTRAÇÕES PREVISTAS</strong><br>${esc(state.infiltracoes)}</p>
+<p><strong>JUSTIFICAÇÃO TERAPÊUTICA</strong><br>${esc(justificacao)}</p>
+<p><strong>CONCLUSÃO / PEDIDO DE AUTORIZAÇÃO</strong><br>
+Solicita-se autorização para realização de <strong>${esc(state.infiltracoes)}</strong> infiltração(ões) com <strong>${proc}</strong>${state.localizacao?" em <strong>"+esc(state.localizacao.toLowerCase())+"</strong>":""}, no contexto de <strong>${esc(indLabel.toLowerCase())}</strong>${state.grau?" grau <strong>"+esc(state.grau)+"</strong>":""}, refratária a tratamento conservador optimizado.${state.observacoes?"<br><br>"+esc(state.observacoes):""}</p>`;
+
     const htmlEditavel = `<!DOCTYPE html>
 <html lang="pt"><head><meta charset="utf-8">
-<link href="https://cdn.quilljs.com/1.3.7/quill.snow.css" rel="stylesheet">
-<script src="https://cdn.jsdelivr.net/npm/quill@1.3.7/dist/quill.min.js" integrity="sha384-QUJ+ckWz1M+a7w0UfG1sEn4pPrbQwSxGm/1TIPyioqXBrwuT9l4f9gdHWLDLbVWI" crossorigin="anonymous"><\/script>
+<link href="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.snow.css" rel="stylesheet">
+<script src="${EDITOR_URL}" integrity="${EDITOR_INTEGRITY}" crossorigin="anonymous"><\/script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;font-size:14px;color:#111;background:#f1f5f9;height:100vh;display:flex;flex-direction:column}
@@ -270,11 +284,13 @@ body{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-s
 <div class="editor-wrap">
   <div class="page">
     <div id="editor"></div>
+    <template id="initial-content">${conteudoInicial}</template>
   </div>
 </div>
 <script>
 const quill = new Quill("#editor", {
   theme: "snow",
+  formats: ["bold", "italic", "underline", "header", "list", "indent", "link"],
   modules: { toolbar: [
     ["bold","italic","underline"],
     [{header:[1,2,3,false]}],
@@ -283,17 +299,7 @@ const quill = new Quill("#editor", {
   ]}
 });
 
-const conteudoInicial = \`<h2 style="text-align:center;font-weight:900;font-size:20px;margin:2px 0 12px 0;">Pedido de Comparticipação — ${proc}</h2>
-<p><strong>PROCEDIMENTO</strong><br>${proc}</p>
-<p><strong>INDICAÇÃO CLÍNICA</strong><br>${esc(indLabel)}${state.localizacao?" — "+esc(state.localizacao):""}${state.grau?" ("+esc(state.grau)+")":""}</p>
-${state.hda ? `<p><strong>HDA / EXAME OBJECTIVO</strong><br>${esc(state.hda).replace(/\n/g,"<br>")}</p>` : ""}
-<p><strong>TRATAMENTOS CONSERVADORES REALIZADOS</strong><br>${trats.map(t=>"✓ "+esc(t)).join(" &nbsp; ")}</p>
-<p><strong>Nº DE INFILTRAÇÕES PREVISTAS</strong><br>${esc(state.infiltracoes)}</p>
-<p><strong>JUSTIFICAÇÃO TERAPÊUTICA</strong><br>${esc(justificacao)}</p>
-<p><strong>CONCLUSÃO / PEDIDO DE AUTORIZAÇÃO</strong><br>
-Solicita-se autorização para realização de <strong>${esc(state.infiltracoes)}</strong> infiltração(ões) com <strong>${proc}</strong>${state.localizacao?" em <strong>"+esc(state.localizacao.toLowerCase())+"</strong>":""}, no contexto de <strong>${esc(indLabel.toLowerCase())}</strong>${state.grau?" grau <strong>"+esc(state.grau)+"</strong>":""}, refratária a tratamento conservador optimizado.${state.observacoes?"<br><br>"+esc(state.observacoes):""}</p>\`;
-
-quill.clipboard.dangerouslyPasteHTML(conteudoInicial);
+quill.clipboard.dangerouslyPasteHTML(document.getElementById("initial-content").innerHTML);
 
 document.getElementById("btnVoltar").addEventListener("click",()=>{
   window.parent.__gc_prpViscoBack();
@@ -362,7 +368,7 @@ document.getElementById("btnGuardar").addEventListener("click",()=>{
 ${header}
 <div class="prp-title">Pedido de Comparticipação — ${proc}</div>
 ${patientBlock}
-${htmlEditado}
+${clinicalHTML(htmlEditado)}
 ${footer}
 </div></body></html>`;
 
