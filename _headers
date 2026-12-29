@@ -39,3 +39,8 @@
   Referrer-Policy: no-referrer
 /patient-access.js
   Cache-Control: no-store
+
+# Private links must not use a stale signing client or disclose their referrer.
+/consent-sign.html
+  Cache-Control: no-store
+  Referrer-Policy: no-referrer

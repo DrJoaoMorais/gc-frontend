@@ -86,7 +86,19 @@ async function _fetchAllConsentRows(patientId, clinicId) {
     ]);
     if (oldErr)   console.warn("checkConsentStatus/Printed (consents):", oldErr);
     if (tokenErr) console.warn("checkConsentStatus/Printed (consent_tokens):", tokenErr);
-    return { oldRows: oldRows || [], tokenRows: tokenRows || [] };
+    const rows = (tokenRows || []).map(row=>({...row}));
+    const signedIds = rows.filter(r=>r.status==="signed").map(r=>r.id);
+    // Archived evidence is required for a completed digital consent.
+    // Paper records and prior complete RGPD episodes keep their usual semantics.
+    if (signedIds.length) {
+      const {data: signatures,error: signatureErr} = await window.sb.from("consent_signatures")
+        .select("token_id,pdf_path,pdf_url").in("token_id",signedIds);
+      const archived=new Set((signatures||[]).filter(r=>!!r.pdf_path||typeof r.pdf_url==="string"&&r.pdf_url.startsWith(window.SUPABASE_URL+"/storage/v1/object/public/documents/")).map(r=>r.token_id));
+      for(const row of rows) if(row.status==="signed"&&!archived.has(row.id)) row.status=signatureErr?"pdf_unverified":"pdf_review";
+      if(signatureErr) console.warn("Consent archive check failed:",signatureErr);
+    }
+    for(const row of rows) if(row.status==="pending"&&row.signed_at) row.status="pdf_pending";
+    return { oldRows: oldRows || [], tokenRows: rows };
   })();
 
   _consentFetchCache.set(key, promise);

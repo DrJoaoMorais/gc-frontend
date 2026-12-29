@@ -71,6 +71,15 @@ export async function createConsentToken({ patient, clinicId, docType }) {
   return row; // { id, token }
 }
 
+export async function resumeConsentToken({id,patientId,clinicId,docType}) {
+  const {data,error}=await window.sb.from("consent_tokens").select("id,token,expires_at,signed_at")
+    .eq("id",id).eq("patient_id",patientId).eq("clinic_id",clinicId)
+    .eq("document_type",docType).eq("status","pending").single();
+  if(error||!data?.token||!data.signed_at) throw new Error("Não foi possível retomar este consentimento.");
+  if(!data.expires_at||Date.parse(data.expires_at)<=Date.now()) throw new Error("O link original expirou. O consentimento deve ser revisto pela clínica.");
+  return {id:data.id,token:data.token};
+}
+
 export function watchConsentTokenSigned(tokenId, onSigned) {
   let signed = false;
   const timer = setInterval(async () => {
@@ -84,6 +93,10 @@ export function watchConsentTokenSigned(tokenId, onSigned) {
 
       if (error) { console.warn("QR poll:", error); return; }
       if (data?.status === "signed") {
+        const {data: signatures,error: pdfErr} = await window.sb.from("consent_signatures")
+          .select("pdf_path,pdf_url").eq("token_id",tokenId).limit(1);
+        if(pdfErr||!(signatures||[]).some(r=>!!r.pdf_path||typeof r.pdf_url==="string"&&r.pdf_url.startsWith(window.SUPABASE_URL+"/storage/v1/object/public/documents/"))) return;
+        if(signed) return;
         signed = true;
         clearInterval(timer);
         onSigned();

@@ -306,6 +306,12 @@
     </div>
   </div>
 
+  <div id="state-archive" style="display:none;max-width:560px;margin:40px auto;padding:24px;text-align:center;">
+    <div class="state-title" id="archive-title">A guardar o consentimento…</div>
+    <p id="archive-message" class="state-sub">A assinatura foi registada. Aguarde a confirmação do PDF.</p>
+    <button class="submit-btn" id="archive-retry" style="display:none;">Tentar guardar novamente</button>
+  </div>
+
   <!-- ESTADO: FORMULÁRIO -->
   <div id="state-form">
     <div class="form-wrap">
@@ -470,6 +476,8 @@
     // ── Estado global ───────────────────────────────────────────────────────────
     let tokenData = null;
     let signatureHasContent = false;
+    let archiveRequest = null;
+    let archiveBusy = false;
 
     // ── Utilitários ─────────────────────────────────────────────────────────────
     const show = id => { const el = document.getElementById(id); if (el) el.style.display = 'block'; };
@@ -509,7 +517,18 @@
         return;
       }
 
-      // Já assinado (digital ou em papel)?
+      if (ctx.status === 'signed' && ctx.document_data?.archive_state === 'pending') {
+        archiveRequest = { signatureId: ctx.document_data.signature_id, signedAt: ctx.signed_at };
+        await archiveConsent();
+        return;
+      }
+      if (ctx.status === 'signed' && ctx.document_data?.archive_state !== 'complete') {
+        hide('state-form'); hide('state-signed'); show('state-archive');
+        document.getElementById('archive-title').textContent = 'Assinatura registada — documento por confirmar';
+        document.getElementById('archive-message').textContent = 'O PDF deste consentimento não está disponível. Contacte a clínica para revisão. Não volte a assinar sem indicação.';
+        hide('archive-retry');
+        return;
+      }
       if (ctx.status === 'signed' || ctx.status === 'paper_signed') {
         renderSigned(ctx);
         return;
@@ -529,6 +548,7 @@
 
     // ── Renderizar estado "já assinado" ─────────────────────────────────────────
     function renderSigned(data) {
+      hide('state-form'); hide('state-archive');
       document.getElementById('signed-name').textContent = data.document_data?.patient_name || '';
       document.getElementById('signed-time').textContent =
         data.signed_at ? 'Assinado em ' + formatDateTime(data.signed_at) : '';
@@ -587,11 +607,11 @@
           <div class="form-section-title">Autorizo</div>
           ${checkboxes.map(cb => `
             <div class="checkbox-row">
-              <input type="checkbox" id="${cb.id}" name="${cb.id}" checked>
-              <label class="checkbox-label" for="${cb.id}">
-                ${cb.label}
-                <span>${cb.sub}</span>
-              </label>
+              <div class="checkbox-label">${cb.label}<span>${cb.sub}</span></div>
+              <div style="display:flex;gap:12px;flex-shrink:0;">
+                <label><input type="radio" name="${cb.id}" value="yes" required> Sim</label>
+                <label><input type="radio" name="${cb.id}" value="no" required> Não</label>
+              </div>
             </div>
           `).join('')}
         </div>
@@ -731,6 +751,20 @@
       }
 
       const type = tokenData.document_type;
+      const rgpdKeys = ['rgpd_health_care','rgpd_contact','rgpd_billing','rgpd_digital_storage','rgpd_digital_sign','rgpd_reminders','rgpd_communications','rgpd_research'];
+      const responses = {};
+      if (type === 'rgpd') {
+        for (const key of rgpdKeys) {
+          const selected = document.querySelector('input[name="'+key+'"]:checked');
+          if (!selected) {
+            errorEl.textContent = 'Responda Sim ou Não a todas as opções de consentimento.';
+            errorEl.style.display = 'block';
+            document.querySelector('input[name="'+key+'"]')?.focus();
+            return;
+          }
+          responses[key] = selected.value === 'yes';
+        }
+      }
 
       // Validar articulação (procedimentos)
       if (type !== 'rgpd') {
@@ -750,27 +784,26 @@
       try {
         // Capturar assinatura como PNG base64
         const canvas = document.getElementById('sig-canvas');
-        const sigDataUrl = canvas.toDataURL('image/png');
+        const normalized = document.createElement('canvas');
+        const ratio = Math.min(1, 1000 / canvas.width, 420 / canvas.height);
+        normalized.width = Math.max(1, Math.round(canvas.width * ratio));
+        normalized.height = Math.max(1, Math.round(canvas.height * ratio));
+        normalized.getContext('2d').drawImage(canvas,0,0,normalized.width,normalized.height);
+        const sigDataUrl = normalized.toDataURL('image/png');
+        if (sigDataUrl.length > 300000) throw new Error('Assinatura demasiado grande. Limpe e assine novamente.');
 
         // Construir payload da assinatura
         const payload = {
           token_id: tokenData.id,
-          pdf_upload_mode: 'server-v1',
+          pdf_upload_mode: 'server-v2',
+          signature_png: sigDataUrl,
           patient_name_typed: name,
           user_agent: navigator.userAgent,
           signed_at: new Date().toISOString(),
-          // signature_image: sigDataUrl  // opcional — guardar imagem da assinatura
         };
 
         if (type === 'rgpd') {
-          payload.rgpd_health_care    = document.getElementById('rgpd_health_care')?.checked ?? false;
-          payload.rgpd_contact        = document.getElementById('rgpd_contact')?.checked ?? false;
-          payload.rgpd_billing        = document.getElementById('rgpd_billing')?.checked ?? false;
-          payload.rgpd_digital_storage= document.getElementById('rgpd_digital_storage')?.checked ?? false;
-          payload.rgpd_digital_sign   = document.getElementById('rgpd_digital_sign')?.checked ?? false;
-          payload.rgpd_reminders      = document.getElementById('rgpd_reminders')?.checked ?? false;
-          payload.rgpd_communications = document.getElementById('rgpd_communications')?.checked ?? false;
-          payload.rgpd_research       = document.getElementById('rgpd_research')?.checked ?? false;
+          Object.assign(payload, responses);
         } else {
           payload.joint_treated      = document.getElementById('joint-treated')?.value || null;
           payload.patient_questions  = document.getElementById('patient-questions')?.value || null;
@@ -792,17 +825,8 @@
         const sigId = signatureResult.signature_id;
         payload.signed_at = signatureResult.signed_at;
 
-        // Mostrar estado de sucesso imediatamente
-        hide('state-form');
-        document.getElementById('signed-name').textContent = name;
-        document.getElementById('signed-time').textContent =
-          'Assinado em ' + formatDateTime(payload.signed_at);
-        showFlex('state-signed');
-
-        // Gerar PDF em background (não bloqueia o UI)
-        generateAndStorePdf({ sigId, payload, type, name }).catch(e =>
-          console.warn('PDF generation failed (non-fatal):', e)
-        );
+        archiveRequest = { signatureId: sigId, signedAt: payload.signed_at, name };
+        await archiveConsent();
 
       } catch (err) {
         console.error('Erro ao submeter consentimento:', err);
@@ -818,74 +842,29 @@
       }
     });
 
-    // ── Geração de PDF ───────────────────────────────────────────────────────────
-    const PDF_PROXY = 'https://gc-pdf-proxy.dr-joao-morais.workers.dev/pdf';
-
-    function escapeConsentPdfText(value) {
-      return String(value ?? '').replace(/[&<>"']/g, char => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[char]);
+    async function archiveConsent() {
+      if (!archiveRequest || archiveBusy) return;
+      archiveBusy = true;
+      hide('state-form'); hide('state-signed'); show('state-archive'); hide('archive-retry');
+      const title = document.getElementById('archive-title');
+      const message = document.getElementById('archive-message');
+      title.textContent = 'A guardar o consentimento…';
+      message.textContent = 'Assinatura registada. Aguarde a confirmação do PDF.';
+      try {
+        const form = new FormData();
+        form.set('token', new URLSearchParams(location.search).get('token') || '');
+        form.set('signature_id', archiveRequest.signatureId);
+        form.set('archive_mode', 'server-v2');
+        const { data, error } = await supabase.functions.invoke('consent-pdf-upload',{body:form});
+        if (error || data?.ok !== true) throw new Error('Arquivo por confirmar');
+        renderSigned({document_data:{patient_name:archiveRequest.name||''},signed_at:archiveRequest.signedAt});
+      } catch (_) {
+        title.textContent = 'Assinatura registada — PDF por guardar';
+        message.textContent = 'Não foi possível confirmar o arquivo. Tente novamente, sem repetir a assinatura. Também pode reabrir este link enquanto estiver válido.';
+        show('archive-retry');
+      } finally { archiveBusy = false; }
     }
-
-    async function generateAndStorePdf({ sigId, payload, type, name }) {
-      if (!sigId) return;
-
-      const content = CONSENT_CONTENT[type] || CONSENT_CONTENT.rgpd;
-      const signedAt = new Date(payload.signed_at).toLocaleDateString('pt-PT', {
-        day: '2-digit', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit'
-      });
-
-      const html = `<!doctype html><html><head><meta charset="utf-8">
-      <style>
-        body{font-family:Arial,sans-serif;font-size:10pt;color:#111;padding:12mm 14mm;}
-        @page{size:A4;margin:0;}
-        .hdr{border-bottom:2px solid #0f2d52;padding-bottom:10px;margin-bottom:16px;text-align:center;}
-        .hdr-name{font-size:15pt;font-weight:900;color:#0f2d52;}
-        .hdr-sub{font-size:9pt;color:#475569;}
-        .title{background:#0f2d52;color:#fff;text-align:center;font-weight:700;font-size:11pt;padding:6px 10px;margin:10px 0;}
-        .sec{font-weight:700;font-size:9pt;background:#f1f5f9;padding:4px 8px;margin:8px 0 4px;}
-        .field{border-bottom:1px solid #bbb;padding:2px 0;margin-bottom:4px;font-size:9.5pt;}
-        .body{font-size:9pt;line-height:1.5;margin-bottom:8px;}
-        .sig{margin-top:16px;border-top:1px solid #ddd;padding-top:10px;}
-        .sig-grid{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:8px;}
-        .sig-line{border-bottom:1px solid #555;min-height:40px;}
-        .sig-lbl{font-size:8pt;color:#64748b;margin-top:3px;}
-        .footer{text-align:center;font-size:8pt;color:#94a3b8;margin-top:14px;border-top:1px solid #e2e8f0;padding-top:5px;}
-        .digital-note{background:#d1fae5;border:1px solid #059669;border-radius:4px;padding:6px 10px;font-size:9pt;margin-top:8px;}
-      </style></head><body>
-      <div class="hdr">
-        <div class="hdr-name">Dr. João Morais</div>
-        <div class="hdr-sub">Medicina Física e de Reabilitação | Medicina Desportiva</div>
-        <div class="hdr-sub" style="font-size:8pt;margin-top:3px;">Cédula: 44380 · 916 390 074 · Dr.Joao.Morais@gmail.com</div>
-      </div>
-      <div class="title">${content.title.toUpperCase()}</div>
-      <div class="sec">Identificação</div>
-      <div class="field"><b>Nome:</b> ${escapeConsentPdfText(name)}</div>
-      <div class="field"><b>Data de assinatura:</b> ${signedAt}</div>
-      <div class="sec">Conteúdo do consentimento</div>
-      <div class="body">${content.body}</div>
-      <div class="digital-note">
-        ✅ <b>Assinatura digital verificada</b> — Assinado electronicamente em ${signedAt}.<br>
-        Referência: ${payload.token_id} · User-Agent registado.
-      </div>
-      <div class="footer">Gestão Clínica · gc.joaomorais.pt · Versão 2.0</div>
-      </body></html>`;
-
-      // Chamar proxy PDF
-      const res = await fetch(PDF_PROXY, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ html, consentToken: new URLSearchParams(window.location.search).get("token"), consentId: payload.token_id }),
-      });
-      if (!res.ok) throw new Error(`PDF proxy ${res.status}`);
-      const pdfBlob = new Blob([await res.arrayBuffer()], { type: 'application/pdf' });
-
-      // O servidor valida o link e guarda/associa o PDF num caminho fixo.
-      const form = new FormData();
-      form.set('token', new URLSearchParams(window.location.search).get('token') || '');
-      form.set('signature_id', sigId);
-      form.set('file', pdfBlob, 'consentimento.pdf');
-      const { data: saved, error: uploadError } = await supabase.functions.invoke('consent-pdf-upload', { body: form });
-      if (uploadError || !saved?.ok) throw new Error('Não foi possível guardar o PDF. Contacte a clínica.');
-    }
+    document.getElementById('archive-retry').addEventListener('click', archiveConsent);
 
     // ── Arranque ─────────────────────────────────────────────────────────────────
     init();

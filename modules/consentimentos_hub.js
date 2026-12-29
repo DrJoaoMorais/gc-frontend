@@ -17,7 +17,7 @@
    ======================================================== */
 
 import { openConsentModal, getConsentEpisodes, latestConsentOfType, latestSignedConsentOfType, rgpdEverSigned, confirmPaperSigned } from "./consentimentos.js";
-import { createConsentToken, watchConsentTokenSigned, buildSignUrl, buildQrImgUrl } from "./consentimentos_qr.js";
+import { createConsentToken, resumeConsentToken, watchConsentTokenSigned, buildSignUrl, buildQrImgUrl } from "./consentimentos_qr.js";
 
 /* ======================================================== */
 /*  01 — Helpers                                            */
@@ -32,6 +32,9 @@ const STATUS_LABELS_PT = {
   printed:      "PDF gerado — por assinar",
   paper_sent:   "PDF gerado — por assinar",
   pending:      "Pendente",
+  pdf_pending: "Assinatura registada — PDF por guardar",
+  pdf_review: "Assinatura registada — PDF em falta",
+  pdf_unverified: "Arquivo por confirmar",
   expired:      "Expirado",
 };
 
@@ -171,6 +174,11 @@ export function openConsentHub({ type, patient, clinicId, clinic, onChanged }) {
           <div style="font-weight:700;color:#065f46;font-size:13px;">✓ Consentimento assinado</div>
           <div style="font-size:12px;color:#047857;margin-top:2px;">${escH(fmtDatePt(signedRow?.signed_at || signedRow?.created_at) || "—")}</div>
         </div>`;
+    } else if (latest && ["pdf_pending","pdf_review","pdf_unverified"].includes(latest.status)) {
+      statusHtml = `<div style="background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:12px 14px;">
+        <div style="font-weight:700;color:#92400e;font-size:13px;">${escH(STATUS_LABELS_PT[latest.status])}</div>
+        <div style="font-size:12px;color:#b45309;margin-top:3px;">${latest.status==="pdf_pending"?"Reabrir o link original para concluir o arquivo, sem repetir a assinatura.":"Rever o registo antes de o considerar concluído."}</div>
+      </div>`;
     } else if (isPaperPending) {
       statusHtml = `
         <div style="background:#fffbeb;border:1px solid #fde68a;border-radius:10px;padding:12px 14px;">
@@ -214,8 +222,9 @@ export function openConsentHub({ type, patient, clinicId, clinic, onChanged }) {
 
     wireClose();
 
-    document.getElementById("gcHubQr")?.addEventListener("click", () => renderQrOrLink("qr"));
-    document.getElementById("gcHubLink")?.addEventListener("click", () => renderQrOrLink("link"));
+    const pendingArchive=latest?.status==="pdf_pending"?latest:null;
+    document.getElementById("gcHubQr")?.addEventListener("click", () => renderQrOrLink("qr",pendingArchive));
+    document.getElementById("gcHubLink")?.addEventListener("click", () => renderQrOrLink("link",pendingArchive));
     document.getElementById("gcHubPaper")?.addEventListener("click", () => {
       if (isPaperPending) {
         renderPaperConfirm(latest);
@@ -244,19 +253,21 @@ export function openConsentHub({ type, patient, clinicId, clinic, onChanged }) {
   }
 
   /* ── QR / LINK — mesmo token nesta sessão do hub ────── */
-  async function renderQrOrLink(mode) {
+  async function renderQrOrLink(mode, pendingArchive=null) {
     overlay.innerHTML = shell(`<div style="padding:40px;text-align:center;color:#64748b;font-size:13px;">A gerar…</div>`);
     wireClose();
 
     if (!activeToken) {
       try {
-        activeToken = await createConsentToken({ patient, clinicId, docType });
+        activeToken = pendingArchive
+          ? await resumeConsentToken({id:pendingArchive.id,patientId:patient?.id,clinicId,docType})
+          : await createConsentToken({ patient, clinicId, docType });
         stopPolling = watchConsentTokenSigned(activeToken.id, () => {
           renderSignedSuccess();
         });
       } catch (e) {
         console.error("openConsentHub — createConsentToken:", e);
-        overlay.innerHTML = shell(`<div style="padding:32px;text-align:center;color:#dc2626;font-size:13px;">Erro ao gerar token. Tente de novo.</div>`);
+        overlay.innerHTML = shell(`<div style="padding:32px;text-align:center;color:#dc2626;font-size:13px;">${escH(pendingArchive?e.message:"Erro ao gerar token. Tente de novo.")}</div>`);
         wireClose();
         return;
       }
@@ -282,7 +293,7 @@ export function openConsentHub({ type, patient, clinicId, clinic, onChanged }) {
 
         <div style="display:flex;align-items:center;gap:8px;font-size:13px;font-weight:600;color:#f59e0b;">
           <span style="width:12px;height:12px;border:2px solid #f59e0b;border-top-color:transparent;border-radius:50%;display:inline-block;animation:gcHubSpin 0.8s linear infinite;"></span>
-          A aguardar assinatura…
+          A aguardar assinatura e arquivo do PDF…
         </div>
 
         <button id="gcHubBack" style="background:none;border:none;color:#64748b;font-size:12px;cursor:pointer;">‹ Voltar</button>
@@ -309,7 +320,7 @@ export function openConsentHub({ type, patient, clinicId, clinic, onChanged }) {
     overlay.innerHTML = shell(`
       <div style="padding:40px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px;">
         <span style="font-size:32px;">✅</span>
-        <div style="color:#16a34a;font-weight:700;font-size:14px;">Consentimento assinado!</div>
+        <div style="color:#16a34a;font-weight:700;font-size:14px;">Consentimento assinado e arquivado!</div>
       </div>
     `);
     wireClose();
