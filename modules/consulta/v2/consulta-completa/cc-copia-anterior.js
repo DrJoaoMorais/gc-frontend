@@ -1,3 +1,5 @@
+import { mergeTreatmentPlan } from '../../../consultation-treatment-plan.js?v=20261229-tratamentos';
+
 // A cópia só lê a origem. A gravação continua a pertencer ao formulário.
 export function juntarSemDuplicar(atuais, origem) {
   const resultado = atuais.map(item => ({ ...item }));
@@ -45,13 +47,9 @@ export async function carregarCopiaAnterior(sb, patientId, destinoId) {
   }
   const tratamentos = (tx.data || []).map(r => ({ id: r.treatment_id, qty: r.qty, ...r.treatments_catalog }));
   if (tratamentos.some(t => !Number.isInteger(t.qty) || t.qty < 1)) throw new Error('Quantidade anterior inválida.');
-  let plano = {};
-  try { plano = JSON.parse(anterior.plan_text || '{}') || {}; } catch (_) { /* registos antigos em texto livre */ }
-  const ordem = Array.isArray(plano.treat_order) ? plano.treat_order.map(String) : [];
-  const posicao = id => { const i = ordem.indexOf(String(id)); return i < 0 ? ordem.length : i; };
-  tratamentos.sort((a, b) => posicao(a.id) - posicao(b.id));
+
   return {
     dx: (dx.data || []).map(r => ({ id: r.diagnosis_id, ...r.diagnoses_catalog })),
-    tx: tratamentos,
+    tx: mergeTreatmentPlan(tratamentos, anterior.plan_text),
   };
 }

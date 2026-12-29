@@ -1,3 +1,4 @@
+import { mergeTreatmentPlan } from "../../../consultation-treatment-plan.js?v=20261229-tratamentos";
 import { createPdfPages } from "./pdf-pages.js";
 import { createPdfDraft } from "./pdf-draft.js";
 import { clinicalHTML } from "../../../clinical-editor/content.js";
@@ -72,7 +73,7 @@ async function loadConsultation(consultationId) {
   if (!consultationId) return null;
   const { data, error } = await window.sb
     .from('consultations')
-    .select('id, clinic_id, patient_id, report_date, hda, objectives, created_at, updated_at')
+    .select('id, clinic_id, patient_id, report_date, hda, objectives, plan_text, created_at, updated_at')
     .eq('id', consultationId)
     .single();
   if (error) { console.error('[rc] erro a obter consulta:', error); return null; }
@@ -108,23 +109,25 @@ async function loadDiagnoses(consultationId) {
   return (cat || []).map(d => ({ id: d.id, code: d.code || "", label: d.label || "" }));
 }
 
-async function loadPlano(consultationId) {
+async function loadPlano(consultationId, planText) {
   const { data: links, error } = await window.sb
     .from("consultation_treatments")
     .select("treatment_id, qty")
     .eq("consultation_id", consultationId);
-  if (error || !links?.length) return [];
+  if (error) throw error;
+  if (!links?.length) return mergeTreatmentPlan([], planText);
 
   const ids = [...new Set(links.map(l => l.treatment_id).filter(Boolean))];
-  if (!ids.length) return [];
+  if (!ids.length) return mergeTreatmentPlan([], planText);
 
-  const { data: cat } = await window.sb
+  const { data: cat, error: catalogError } = await window.sb
     .from("treatments_catalog")
     .select("id, code, label, sort_order")
     .in("id", ids);
 
+  if (catalogError) throw catalogError;
   const byId = Object.fromEntries((cat || []).map(t => [t.id, t]));
-  return links
+  return mergeTreatmentPlan(links
     .map(l => ({
       id: l.treatment_id,
       code: byId[l.treatment_id]?.code || "",
@@ -132,7 +135,7 @@ async function loadPlano(consultationId) {
       qty: l.qty || null,
       sort_order: byId[l.treatment_id]?.sort_order ?? 999
     }))
-    .sort((a, b) => a.sort_order - b.sort_order);
+    .sort((a, b) => a.sort_order - b.sort_order), planText);
 }
 
 async function loadAssessments(consultationId) {
@@ -195,7 +198,7 @@ export async function openRelatorioConsultaModal({ patientId, consultationId, on
     loadCurrentDoctor(),
     getVinhetaDataUrl(),
     loadDiagnoses(consultationId),
-    loadPlano(consultationId),
+    loadPlano(consultationId, consultation.plan_text),
     loadAssessments(consultationId),
   ]);
 

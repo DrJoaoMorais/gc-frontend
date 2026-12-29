@@ -1077,8 +1077,9 @@
     import { mountAssistantPanel } from "../../../clinical-editor/assistant-panel.js?v=2026-10-06-assistente-bloqueado";
     import { mountRecordingBar } from "../../../clinical-editor/recording-bar.js";
     import { patientInsurances, insurancePayload, insuranceHeaderHtml, insuranceEditorHtml, bindInsuranceEditor } from "../../../patient-insurances.js";
-    import { carregarConsulta, carregarConsultasEmLote } from './cc-queries.js';
-    import { carregarCopiaAnterior, juntarSemDuplicar } from './cc-copia-anterior.js';
+    import { carregarConsulta, carregarConsultasEmLote } from './cc-queries.js?v=20261229-tratamentos';
+    import { newFreeTreatmentId, splitTreatmentPlan, mergeTreatmentPlan, readFreeTreatments } from '../../../consultation-treatment-plan.js?v=20261229-tratamentos';
+    import { carregarCopiaAnterior, juntarSemDuplicar } from './cc-copia-anterior.js?v=20261229-tratamentos';
     import { mount as pdv2Mount, unmount as pdv2Unmount } from '../../../pedidos/pedidos-v2.js?v=2026-10-24-exames-preview';
     import { checkConsentStatus, checkConsentPrinted } from '../../../consentimentos.js';
     import { openConsentHub } from '../../../consentimentos_hub.js';
@@ -2684,7 +2685,10 @@
         dadosPorId = {};
       }
       consultas.forEach(c => {
-        if (dadosPorId[c.id]) dadosPorId[c.id].consulta = c;
+        if (dadosPorId[c.id]) {
+          dadosPorId[c.id].consulta = c;
+          dadosPorId[c.id].tratamentos = mergeTreatmentPlan(dadosPorId[c.id].tratamentos, c.plan_text);
+        }
       });
 
       /* documentos (PDFs) do doente, já carregados no Promise.all — agrupar por consulta */
@@ -3210,7 +3214,7 @@
         btnCustom.addEventListener('click', () => {
           const label = inpCustom.value.trim();
           if (!label) return;
-          const id = 'custom_' + Date.now();
+          const id = newFreeTreatmentId();
           if (!fdTreatSelecionados.find(t => t.label === label)) {
             fdTreatSelecionados.push({ id, code: '—', label });
             fdRenderTreatChips();
@@ -3272,10 +3276,12 @@
       try {
         /* update do rascunho já criado */
         const objetivosSaida = fdObjetivos ? fdObjetivos.getObjetivos() : [];
+        const total = Number(document.getElementById('fd-sessoes-total')?.value || 20);
+        const tratamentos = splitTreatmentPlan(fdTreatSelecionados, total);
         const payloadConsulta = {
           hda:            hda,
           objectives_data: objetivosSaida,
-          plan_text:      JSON.stringify({ treat_order: fdTreatSelecionados.map(t => t.id), sessoes_total: Number(document.getElementById('fd-sessoes-total')?.value || 20), sessoes_semana: Number(document.getElementById('fd-sessoes-semana')?.value || 3) }),
+          plan_text:      JSON.stringify({ ...tratamentos.plan, sessoes_total: total, sessoes_semana: Number(document.getElementById('fd-sessoes-semana')?.value || 3) }),
         };
         /* só reescreve o texto de objectives se o catálogo desta sessão
            tiver alguma coisa — se o médico não tocou nos objetivos,
@@ -3292,14 +3298,6 @@
         if (insErr) throw insErr;
         const consultId = fdRascunhoId;
 
-        if (TODAY_APPT_ID && TODAY_APPT_MODE !== 'bloqueio') {
-          const { error: apptErr } = await sb
-            .from('appointments')
-            .update({ status: 'done' })
-            .eq('id', TODAY_APPT_ID);
-          if (apptErr) console.error('[fd] erro a marcar appointment como done:', apptErr);
-        }
-
         /* 2. diagnósticos */
         if (fdDiagSelecionados.length) {
           const { error: dErr } = await sb.rpc('save_consultation_diagnoses', {
@@ -3310,13 +3308,21 @@
         }
 
         /* 3. tratamentos */
-        if (fdTreatSelecionados.length) {
+        if (tratamentos.catalog.length || fdModoEdicao) {
           const { error: tErr } = await sb.rpc('save_consultation_treatments', {
             p_consultation_id: consultId,
-            p_treatment_ids:   fdTreatSelecionados.map(t => t.id),
-            p_qtys:            fdTreatSelecionados.map(t => t.qty ?? Number(document.getElementById('fd-sessoes-total')?.value || 20)),
+            p_treatment_ids: tratamentos.catalog.map(t => t.id),
+            p_qtys: tratamentos.catalog.map(t => t.qty),
           });
           if (tErr) throw tErr;
+        }
+
+        if (TODAY_APPT_ID && TODAY_APPT_MODE !== 'bloqueio') {
+          const { error: apptErr } = await sb
+            .from('appointments')
+            .update({ status: 'done' })
+            .eq('id', TODAY_APPT_ID);
+          if (apptErr) console.error('[fd] erro a marcar appointment como done:', apptErr);
         }
 
         fdGuard.reset();
@@ -3352,7 +3358,7 @@
       const sb = window.sb;
       try {
         fdDiz('A carregar…', 'var(--suave)');
-        const [{ data: c }, { data: dRows }, { data: tRows }] = await Promise.all([
+        const [{ data: c, error: cErr }, { data: dRows, error: dErr }, { data: tRows, error: tErr }] = await Promise.all([
           sb.from('consultations')
             .select('hda, objectives, objectives_data, plan_text, report_date, clinic_id')
             .eq('id', consultationId).single(),
@@ -3360,10 +3366,12 @@
             .select('diagnosis_id, diagnoses_catalog(system, code, label)')
             .eq('consultation_id', consultationId),
           sb.from('consultation_treatments')
-            .select('qty, treatments_catalog(id, code, label)')
+            .select('treatment_id, qty, treatments_catalog(id, code, label)')
             .eq('consultation_id', consultationId),
         ]);
 
+        if (cErr || dErr || tErr || !c) throw cErr || dErr || tErr || new Error('Consulta indisponível.');
+        if ((tRows || []).some(r => !r.treatments_catalog)) throw new Error('Catálogo de tratamentos indisponível.');
         fdRascunhoId = consultationId;
         fdModoEdicao = true;
         ++fdCopiaPedido;
@@ -3377,12 +3385,12 @@
           code:   r.diagnoses_catalog?.code   || '',
           label:  r.diagnoses_catalog?.label  || '',
         }));
-        fdTreatSelecionados = (tRows || []).map(r => ({
-          id:    r.treatments_catalog?.id,
+        fdTreatSelecionados = mergeTreatmentPlan((tRows || []).map(r => ({
+          id:    r.treatment_id,
           qty:   r.qty,
           code:  r.treatments_catalog?.code  || '',
           label: r.treatments_catalog?.label || '',
-        }));
+        })), c.plan_text);
 
         const wrap = document.getElementById('fd-nova-wrap');
         wrap?.classList.add('visivel');
@@ -3498,7 +3506,7 @@
 
         const { data: existente, error: existErr } = await sb
           .from('consultations')
-          .select('id, consultation_diagnoses(id), consultation_treatments(id)')
+          .select('id, plan_text, consultation_diagnoses(id), consultation_treatments(id)')
           .eq('patient_id', PATIENT_ID)
           .eq('clinic_id', clinicId)
           .eq('report_date', hoje)
@@ -3508,7 +3516,7 @@
           .maybeSingle();
         if (existErr) throw existErr;
 
-        if (existente && !existente.consultation_diagnoses?.length && !existente.consultation_treatments?.length) {
+        if (existente && !existente.consultation_diagnoses?.length && !existente.consultation_treatments?.length && !readFreeTreatments(existente.plan_text).length) {
           fdRascunhoId = existente.id;
         } else {
           const { data: ins, error: insErr } = await sb

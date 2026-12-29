@@ -1,3 +1,4 @@
+import { newFreeTreatmentId, splitTreatmentPlan, mergeTreatmentPlan } from "./consultation-treatment-plan.js?v=20261229-tratamentos";
 import { clinicalHTML, editorHTML, loadClinicalHTML } from "./clinical-editor/content.js";
 import { enhanceClinicalEditor } from "./clinical-editor/editor.js";
 import { buildDoctorSignature, fetchPrivatePdf } from "./relatorios/_shared/doctor-signature.js";
@@ -2621,17 +2622,7 @@ function openPatientViewModal(patient) {
     }
 
     consultRows = rows.map(r => {
-      const order = getTreatOrderFromPlan(r.plan_text);
-      let treatments = treatByConsult[r.id] || [];
-
-      if (order && order.length) {
-        const pos = new Map(order.map((id, i) => [String(id), i]));
-        treatments = (treatments || []).slice().sort((a, b) => {
-          const pa = pos.has(String(a.id)) ? pos.get(String(a.id)) : 1e9;
-          const pb = pos.has(String(b.id)) ? pos.get(String(b.id)) : 1e9;
-          return pa - pb;
-        });
-      }
+      const treatments = mergeTreatmentPlan(treatByConsult[r.id] || [], r.plan_text);
 
       const a1 = (r.author_display_name || "").trim();
       const a2 = (authorMap[r.author_user_id] || "").trim();
@@ -3744,7 +3735,7 @@ function openPatientViewModal(patient) {
     function addCustomTreat() {
       const label = String(inputCustom?.value || "").trim();
       if (!label) return;
-      const customId = `custom_${Date.now()}`;
+      const customId = newFreeTreatmentId();
       addTreatment({ id: customId, label, code: "" });
       if (inputCustom) inputCustom.value = "";
     }
@@ -3823,9 +3814,12 @@ function openPatientViewModal(patient) {
         }
       }
 
+      let tratamentos;
+      try { tratamentos = splitTreatmentPlan(selectedTreat || [], 1); }
+      catch (err) { alert(err.message); return false; }
       const planPayload = {
         prescriptionText,
-        treat_order: (selectedTreat || []).map(x => x.id),
+        ...tratamentos.plan,
         sessoes_total: (sessoesTotal === "" || sessoesTotal == null) ? null : Number(sessoesTotal),
         sessoes_semana: (sessoesSemana === "" || sessoesSemana == null) ? null : Number(sessoesSemana)
       };
@@ -3906,8 +3900,8 @@ function openPatientViewModal(patient) {
         return false;
       }
 
-      const treatIds = (selectedTreat || []).map(x => x.id);
-      const treatQtys = (selectedTreat || []).map(x => Number(x.qty || 1));
+      const treatIds = tratamentos.catalog.map(x => x.id);
+      const treatQtys = tratamentos.catalog.map(x => x.qty);
       // [debug removido] selectedTreat → treatIds
 
       const { error: treatRpcErr } = await window.sb.rpc("save_consultation_treatments", {

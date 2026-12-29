@@ -1,3 +1,5 @@
+import { mergeTreatmentPlan } from '../../../consultation-treatment-plan.js?v=20261229-tratamentos';
+
 /* ============================================================
    Consulta Completa (V2) — cc-queries.js (ficheiro 2)
    Lê as tabelas reais em modo LEITURA. Não escreve nada.
@@ -39,7 +41,7 @@ export async function carregarConsulta({ consultationId, patientId }) {
 
     sb
       .from('consultation_treatments')
-      .select('qty, treatments_catalog ( code, label )')
+      .select('treatment_id, qty, treatments_catalog ( code, label )')
       .eq('consultation_id', consultationId),
 
     sb
@@ -67,11 +69,12 @@ export async function carregarConsulta({ consultationId, patientId }) {
     label: r.diagnoses_catalog?.label || '(sem descrição)',
   }));
 
-  const tratamentos = (tratRows || []).map(r => ({
+  const tratamentos = mergeTreatmentPlan((tratRows || []).map(r => ({
+    id: r.treatment_id,
     code: r.treatments_catalog?.code || '',
     label: r.treatments_catalog?.label || '(sem descrição)',
     qty: r.qty ?? 1,
-  }));
+  })), consulta.plan_text);
 
   const exames = examRows || [];
 
@@ -122,7 +125,7 @@ export async function carregarConsultasEmLote({ consultationIds, patientId }) {
     )),
     Promise.all(blocosIds.map(bloco =>
       sb.from('consultation_treatments')
-        .select('consultation_id, qty, treatments_catalog ( code, label )')
+        .select('consultation_id, treatment_id, qty, treatments_catalog ( code, label )')
         .in('consultation_id', bloco)
     )),
     sb
@@ -172,6 +175,7 @@ export async function carregarConsultasEmLote({ consultationIds, patientId }) {
     }));
 
     const tratamentos = (tratPorId[id] || []).map(r => ({
+      id: r.treatment_id,
       code: r.treatments_catalog?.code || '',
       label: r.treatments_catalog?.label || '(sem descrição)',
       qty: r.qty ?? 1,

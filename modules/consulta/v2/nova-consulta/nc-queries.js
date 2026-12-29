@@ -5,6 +5,8 @@
    Não escreve nada. Não toca em cc-queries.js.
    ============================================================ */
 
+import { mergeTreatmentPlan } from '../../../consultation-treatment-plan.js?v=20261229-tratamentos';
+
 export async function carregarFeedDoente(patientId) {
   const sb = window.sb;
   if (!sb) throw new Error('Supabase (window.sb) não inicializado.');
@@ -63,7 +65,7 @@ export async function carregarFeedDoente(patientId) {
 
     /* c. Tratamentos */
     sb.from('consultation_treatments')
-      .select('consultation_id, qty, treatments_catalog ( code, label )')
+      .select('consultation_id, treatment_id, qty, treatments_catalog ( code, label )')
       .in('consultation_id', ids),
 
   ]);
@@ -92,6 +94,7 @@ export async function carregarFeedDoente(patientId) {
     const cid = r.consultation_id;
     if (!tratMap.has(cid)) tratMap.set(cid, []);
     tratMap.get(cid).push({
+      id: r.treatment_id,
       code:  r.treatments_catalog?.code  || '',
       label: r.treatments_catalog?.label || '(sem descrição)',
       qty:   r.qty ?? 1,
@@ -125,7 +128,7 @@ export async function carregarFeedDoente(patientId) {
     return {
       consulta:    c,
       diagnosticos: diagMap.get(c.id)   || [],
-      tratamentos:  tratMap.get(c.id)   || [],
+      tratamentos:  mergeTreatmentPlan(tratMap.get(c.id) || [], c.plan_text),
       exames:       assessMap.get(c.id) || [],
       protocolo: pr ? {
         id:     pr.id,
